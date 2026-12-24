@@ -20,11 +20,11 @@ With a computer instead: turn on USB debugging on the phone, then `adb install -
 
 | To | Do |
 |---|---|
-| Walk | Drag the left thumb anywhere on the left |
-| Look | Drag on the right; dragging from **Break** or **Jump** looks too |
+| Walk | The **Move** stick on the left, or a drag anywhere on that side |
+| Look | The **Look** stick on the right, or a drag anywhere clear of it; dragging from **Break** or **Jump** looks too |
 | Break, put down, use | **Break** (hold), **Place**, **Use** |
 | Jump; fly up in creative | **Jump**; tap twice to start or stop flying, hold to rise |
-| Crouch; fly down | Hold **Crouch** |
+| Crouch; fly down | Tap **Crouch** to stay down and again to stand up, or hold it; hold it to fly down |
 | Run | Tap **Run** |
 | Change what's in hand | Tap the hotbar |
 | Everything else | The row along the top: **Menu**, **Bag**, **Inside**, **Map**, **Chat** |
@@ -55,6 +55,6 @@ A file called `args.txt` in that `files` folder stands in for the command line, 
 | Path | What |
 |---|---|
 | `crates/potluck-android/` | The game's own `main.rs` as the library the app loads, and Android's way in (`android_main`) |
-| `crates/potluck/src/touch.rs` | The stick, the buttons and menus by touch. `cargo run --bin potluck -- --touch` tries it at a desk, the mouse being one finger |
+| `crates/potluck/src/touch.rs` | The sticks, the buttons and menus by touch. `cargo run --bin potluck -- --touch` tries it at a desk, the mouse being one finger |
 | `mobile/android/` | The app round it: the loading screen and the report after a crash (`StartActivity`), the game's window in a process of its own (`MainActivity`), and the Gradle build |
 | `mobile/android/test.keystore` | A key for test builds that anyone can read, so a new build installs over the last. Never sign anything for a store or a release with it |

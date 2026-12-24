@@ -1,6 +1,6 @@
-//! Playing by touch: a stick under the left thumb, looking with a drag of
-//! the right, buttons for the rest, and menus that scroll with a drag and
-//! choose on a tap. On for phones and tablets (Android), and anywhere with
+//! Playing by touch: two sticks as on a pad, moving under the left thumb and
+//! looking under the right, buttons round them, and menus that scroll with a
+//! drag and choose on a tap. On for phones and tablets (Android), and anywhere with
 //! `--touch`, which also lets a mouse stand in for one finger.
 //!
 //! Fingers are taken before Bevy sees them (`fingers`), so a finger moving
@@ -25,8 +25,15 @@ use crate::ui::{Focus, Fonts, Screen, WorldInfo};
 /// drawn for a 720-line window, and on a phone 720 lines of its own small
 /// points would be most of a tablet.
 const LINES: f32 = 720.0;
-/// How far the stick goes from where the thumb came down.
+/// How far a stick goes from its middle.
 const STICK: f32 = 95.0;
+/// How far from its screen edge and the bottom each stick's middle is: clear
+/// of the hotbar, on a tablet too.
+const REST: Vec2 = Vec2::new(230.0, 190.0);
+/// How far from the Look stick's middle the buttons round it are.
+const ROUND: f32 = 195.0;
+/// Holding Crouch this long lets go of it with the finger; a tap keeps it.
+const TAP: f32 = 0.35;
 /// A finger that moves less than this is a tap.
 const SLOP: f32 = 18.0;
 /// A drag this long is one notch of the wheel.
@@ -102,16 +109,22 @@ impl Button {
 
     /// Its middle and half its width, on a screen this big.
     pub fn place(self, win: Vec2) -> (Vec2, f32) {
-        let right = |x: f32, y: f32, r: f32| (Vec2::new(win.x - x, win.y - y), r);
+        // round a stick, from straight out toward the middle of the screen (0)
+        // by way of straight up (90)
+        let round = |middle: Vec2, side: f32, degrees: f32, r: f32| {
+            let a = degrees.to_radians();
+            (middle + Vec2::new(side * a.cos(), -a.sin()) * ROUND, r)
+        };
+        let [left, right] = rests(win);
         // the row along the top, clear of the minimap and the world's line
         let top = |n: f32| (Vec2::new(win.x / 2.0 + (n - 2.0) * 92.0, 46.0), 38.0);
         match self {
-            Button::Jump => right(105.0, 110.0, 58.0),
-            Button::Break => right(110.0, 250.0, 62.0),
-            Button::Place => right(240.0, 200.0, 54.0),
-            Button::Use => right(250.0, 82.0, 46.0),
-            Button::Crouch => right(362.0, 140.0, 42.0),
-            Button::Run => (Vec2::new(70.0, win.y - 350.0), 44.0),
+            Button::Jump => round(right, -1.0, 0.0, 54.0),
+            Button::Use => round(right, -1.0, 45.0, 50.0),
+            Button::Place => round(right, -1.0, 90.0, 54.0),
+            Button::Break => round(right, -1.0, 135.0, 58.0),
+            Button::Crouch => round(left, 1.0, 45.0, 46.0),
+            Button::Run => round(left, 1.0, 90.0, 46.0),
             Button::Menu => top(0.0),
             Button::Bag => top(1.0),
             Button::Inside => top(2.0),
@@ -129,6 +142,11 @@ impl Button {
     }
 }
 
+/// Where the sticks rest: Move, then Look.
+fn rests(win: Vec2) -> [Vec2; 2] {
+    [Vec2::new(REST.x, win.y - REST.y), win - REST]
+}
+
 /// The hotbar slot under a finger: nine, 56 wide and 6 apart, 16 from the
 /// bottom (`ui::spawn_hud`).
 pub fn slot_at(win: Vec2, p: Vec2) -> Option<usize> {
@@ -139,9 +157,12 @@ pub fn slot_at(win: Vec2, p: Vec2) -> Option<usize> {
 /// What a finger is doing, from where it came down until it lifts.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Job {
-    /// Moving the player, from where it came down.
+    /// Moving the player, from the stick's middle: where it rests, or where
+    /// the thumb came down if that was elsewhere on the left.
     Stick(Vec2),
-    /// Turning the view.
+    /// On the Look stick: the view turns for as long as it's pushed.
+    Turn(Vec2),
+    /// Dragging the view round, on the right clear of the stick.
     Look,
     /// On a button; a drag from one turns the view too, to aim while digging.
     Press(Button),
@@ -167,20 +188,29 @@ pub struct Fingers {
     tap: Option<Vec2>,
     /// Taps to let go of next frame, so a press lasts one.
     letting_go: Vec<TouchInput>,
+    /// Crouching since a tap on Crouch, until another, and how long a finger
+    /// has been on it.
+    low: bool,
+    crouched: f32,
     playing: bool,
 }
 
+/// How far a stick is pushed from its middle to a thumb, y up.
+fn pushed((from, at): (Vec2, Vec2)) -> Vec2 {
+    let d = (at - from) / STICK;
+    let d = Vec2::new(d.x, -d.y).clamp_length_max(1.0);
+    if d.length() < 0.12 { Vec2::ZERO } else { d }
+}
+
 impl Fingers {
-    /// Which way the stick is pushed, -1 to 1, y forward.
+    /// Which way the Move stick is pushed, -1 to 1, y forward.
     pub fn stick(&self) -> Vec2 {
-        self.down.values().find_map(|(j, at)| match j {
-            Job::Stick(from) => {
-                let d = (*at - *from) / STICK;
-                let d = Vec2::new(d.x, -d.y).clamp_length_max(1.0);
-                Some(if d.length() < 0.12 { Vec2::ZERO } else { d })
-            }
-            _ => None,
-        }).unwrap_or(Vec2::ZERO)
+        self.stick_at().map_or(Vec2::ZERO, pushed)
+    }
+
+    /// Which way the Look stick is pushed, -1 to 1, y up.
+    pub fn look_stick(&self) -> Vec2 {
+        self.turn_at().map_or(Vec2::ZERO, pushed)
     }
 
     pub fn holds(&self, b: Button) -> bool {
@@ -189,6 +219,10 @@ impl Fingers {
 
     fn stick_at(&self) -> Option<(Vec2, Vec2)> {
         self.down.values().find_map(|(j, at)| if let Job::Stick(from) = j { Some((*from, *at)) } else { None })
+    }
+
+    fn turn_at(&self) -> Option<(Vec2, Vec2)> {
+        self.down.values().find_map(|(j, at)| if let Job::Turn(from) = j { Some((*from, *at)) } else { None })
     }
 
     /// One finger's news. Gives back what Bevy should hear: only taps in
@@ -208,7 +242,10 @@ impl Fingers {
                     self.slot = Some(s);
                     Job::Idle
                 } else if p.x < win.x * 0.42 && self.stick_at().is_none() {
-                    Job::Stick(p)
+                    let rest = rests(win)[0];
+                    Job::Stick(if rest.distance(p) <= STICK + SLOP { rest } else { p })
+                } else if rests(win)[1].distance(p) <= STICK + SLOP && self.turn_at().is_none() {
+                    Job::Turn(rests(win)[1])
                 } else {
                     Job::Look
                 };
@@ -240,7 +277,7 @@ impl Fingers {
                             self.drag += d;
                         }
                     }
-                    Job::Stick(_) | Job::Idle => {}
+                    Job::Stick(_) | Job::Turn(_) | Job::Idle => {}
                 }
                 None
             }
@@ -261,6 +298,18 @@ impl Fingers {
         }
     }
 
+    /// Whether the player crouches: while a finger is on Crouch, and after a
+    /// tap on it until the next, so the left thumb can go back to moving.
+    fn crouch(&mut self, on: bool, dt: f32) -> bool {
+        if on {
+            self.crouched += dt;
+        } else if self.crouched > 0.0 {
+            self.low = !self.low && self.crouched < TAP;
+            self.crouched = 0.0;
+        }
+        on || self.low
+    }
+
     /// A menu opened or closed: what fingers were doing is over.
     fn turn_over(&mut self, playing: bool) {
         if self.playing != playing {
@@ -270,6 +319,7 @@ impl Fingers {
             }
             self.pressed.clear();
             self.turned = Vec2::ZERO;
+            (self.low, self.crouched) = (false, 0.0);
         }
     }
 }
@@ -314,7 +364,7 @@ fn mouse_finger(buttons: Res<ButtonInput<MouseButton>>, windows: Query<(Entity, 
 }
 
 /// What the fingers come to, on top of the keyboard, the mouse and the pad.
-pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focus>, settings: Res<Settings>, keys: Res<ButtonInput<KeyCode>>) {
+pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focus>, settings: Res<Settings>, keys: Res<ButtonInput<KeyCode>>, me: Res<crate::player::Me>, time: Res<Time<Real>>) {
     if !f.down.is_empty() || f.tap.is_some() || !f.letting_go.is_empty() {
         c.pad = false;
     }
@@ -348,6 +398,12 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
         look.y = -look.y;
     }
     c.look += look;
+    let push = f.look_stick();
+    if push != Vec2::ZERO {
+        // gentle near the middle, to aim
+        let speed = 3.2 * settings.stick_sensitivity * push.length();
+        c.look += Vec2::new(push.x, if settings.invert_y { push.y } else { -push.y }) * speed * time.delta_secs().min(0.05);
+    }
     if slot.is_some() {
         c.hotbar_slot = slot;
     }
@@ -357,8 +413,14 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
     c.break_held |= held(Button::Break);
     c.place_held |= held(Button::Place);
     c.interact_held |= held(Button::Use);
-    c.crouch |= held(Button::Crouch);
     c.sprint |= held(Button::Run);
+    let on = held(Button::Crouch);
+    // flying, it goes down only while it's held, and a jump stands up
+    if me.flying || pressed.contains(&Button::Jump) {
+        f.low = false;
+        f.crouched = if on { TAP } else { 0.0 };
+    }
+    c.crouch |= f.crouch(on, time.delta_secs());
     for b in pressed {
         match b {
             Button::Jump => c.jump_pressed = true,
@@ -380,14 +442,16 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
 struct Pad;
 #[derive(Component)]
 struct Shown(Button);
-/// The stick: its ring, or the knob in it.
+/// A stick: its ring, or the knob in it, which says what it does.
 #[derive(Component)]
 struct StickPart {
+    look: bool,
     knob: bool,
 }
 
 const LINE: Color = Color::srgba(1.0, 1.0, 1.0, 0.45);
 const FILL: Color = Color::srgba(0.0, 0.0, 0.0, 0.22);
+const KNOB: Color = Color::srgba(0.3, 0.3, 0.3, 0.5);
 const HELD: Color = Color::srgba(0.62, 0.89, 0.75, 0.45);
 
 fn circle(at: Vec2, r: f32) -> Node {
@@ -409,8 +473,11 @@ fn spawn(mut commands: Commands, fonts: Res<Fonts>) {
     commands
         .spawn((Pad, Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE, Visibility::Hidden))
         .with_children(|p| {
-            for knob in [false, true] {
-                p.spawn((StickPart { knob }, circle(Vec2::ZERO, 40.0), BorderColor::all(LINE), BackgroundColor(if knob { LINE } else { FILL }), Pickable::IGNORE));
+            for look in [false, true] {
+                p.spawn((StickPart { look, knob: false }, circle(Vec2::ZERO, 40.0), BorderColor::all(LINE), BackgroundColor(FILL), Pickable::IGNORE));
+                p.spawn((StickPart { look, knob: true }, circle(Vec2::ZERO, 40.0), BorderColor::all(LINE), BackgroundColor(KNOB), Pickable::IGNORE)).with_children(|t| {
+                    t.spawn((Text::new(if look { "Look" } else { "Move" }), TextFont { font: fonts.lines.clone().into(), font_size: FontSize::Px(19.0), ..default() }, TextColor(Color::srgba(1.0, 1.0, 1.0, 0.92)), crate::map::shadow(), Pickable::IGNORE));
+                });
             }
             for b in Button::ALL {
                 let size = if b.place(Vec2::ZERO).1 > 50.0 { 21.0 } else { 17.0 };
@@ -426,6 +493,7 @@ fn draw(
     f: Res<Fingers>,
     focus: Res<Focus>,
     info: Res<WorldInfo>,
+    me: Res<crate::player::Me>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut root: Query<&mut Visibility, With<Pad>>,
     mut buttons: Query<(&Shown, &mut Node, &mut BackgroundColor), Without<StickPart>>,
@@ -440,12 +508,13 @@ fn draw(
     for (b, mut node, mut bg) in &mut buttons {
         let (at, r) = b.0.place(win);
         node.set_if_neq(circle(at, r));
-        bg.set_if_neq(BackgroundColor(if f.holds(b.0) { HELD } else { FILL }));
+        // Run and Crouch stay lit while they're on
+        let on = f.holds(b.0) || b.0 == Button::Run && me.sprint || b.0 == Button::Crouch && f.low;
+        bg.set_if_neq(BackgroundColor(if on { HELD } else { FILL }));
     }
-    // resting where a thumb would find it until one comes down
-    let rest = Vec2::new(190.0, win.y - 190.0);
-    let (from, at) = f.stick_at().unwrap_or((rest, rest));
     for (part, mut node) in &mut stick {
+        let rest = rests(win)[part.look as usize];
+        let (from, at) = if part.look { f.turn_at() } else { f.stick_at() }.unwrap_or((rest, rest));
         node.set_if_neq(if part.knob { circle(from + (at - from).clamp_length_max(STICK), 42.0) } else { circle(from, STICK) });
     }
 }
@@ -564,14 +633,53 @@ mod tests {
     #[test]
     fn two_thumbs_walk_and_look() {
         let mut f = Fingers::default();
-        assert!(f.hear(&touch(TouchPhase::Started, 1, 200.0, 500.0), WIN, &Screen::Playing).is_none());
-        f.hear(&touch(TouchPhase::Started, 2, 1100.0, 300.0), WIN, &Screen::Playing);
-        f.hear(&touch(TouchPhase::Moved, 1, 200.0, 350.0), WIN, &Screen::Playing);
-        f.hear(&touch(TouchPhase::Moved, 2, 1140.0, 300.0), WIN, &Screen::Playing);
+        assert!(f.hear(&touch(TouchPhase::Started, 1, 420.0, 300.0), WIN, &Screen::Playing).is_none());
+        f.hear(&touch(TouchPhase::Started, 2, 1000.0, 300.0), WIN, &Screen::Playing);
+        f.hear(&touch(TouchPhase::Moved, 1, 420.0, 150.0), WIN, &Screen::Playing);
+        f.hear(&touch(TouchPhase::Moved, 2, 1040.0, 300.0), WIN, &Screen::Playing);
         assert_eq!(f.stick(), Vec2::new(0.0, 1.0));
         assert_eq!(f.turned, Vec2::new(40.0, 0.0));
-        f.hear(&touch(TouchPhase::Ended, 1, 200.0, 350.0), WIN, &Screen::Playing);
+        f.hear(&touch(TouchPhase::Ended, 1, 420.0, 150.0), WIN, &Screen::Playing);
         assert_eq!(f.stick(), Vec2::ZERO);
+    }
+
+    #[test]
+    fn the_sticks_are_apart_and_clear_of_everything() {
+        for w in [960.0, 1152.0, 1280.0, 1600.0, 1680.0] {
+            let win = Vec2::new(w, 720.0);
+            let [left, right] = rests(win);
+            assert!(right.x - left.x >= w - 2.0 * REST.x - 0.1 && right.x - left.x > 4.0 * STICK, "{w}");
+            for at in [left, right] {
+                assert_eq!(slot_at(win, at + Vec2::Y * STICK), None, "a stick is over the hotbar on a {w} wide screen");
+                for b in Button::ALL {
+                    let (bt, r) = b.place(win);
+                    assert!(at.distance(bt) >= STICK + r, "{b:?} is on a stick on a {w} wide screen");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_right_stick_turns_while_it_is_pushed() {
+        let mut f = Fingers::default();
+        let [left, right] = rests(WIN);
+        f.hear(&touch(TouchPhase::Started, 1, right.x, right.y), WIN, &Screen::Playing);
+        f.hear(&touch(TouchPhase::Moved, 1, right.x + 200.0, right.y), WIN, &Screen::Playing);
+        // both at once, and a thumb on the left stick pushes it from its middle
+        f.hear(&touch(TouchPhase::Started, 2, left.x, left.y - STICK / 2.0), WIN, &Screen::Playing);
+        assert_eq!(f.look_stick(), Vec2::new(1.0, 0.0));
+        assert_eq!(f.turned, Vec2::ZERO);
+        assert_eq!(f.stick(), Vec2::new(0.0, 0.5));
+        f.hear(&touch(TouchPhase::Ended, 1, right.x, right.y), WIN, &Screen::Playing);
+        assert_eq!(f.look_stick(), Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_tap_on_crouch_stays_and_a_hold_does_not() {
+        let mut f = Fingers::default();
+        assert!(f.crouch(true, 0.1) && f.crouch(false, 0.1) && f.crouch(false, 0.1), "a tap stays down");
+        assert!(f.crouch(true, 0.1) && !f.crouch(false, 0.1), "until another");
+        assert!(f.crouch(true, 0.3) && f.crouch(true, 0.3) && !f.crouch(false, 0.1), "a hold ends with the finger");
     }
 
     #[test]
