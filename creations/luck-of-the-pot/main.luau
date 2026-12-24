@@ -120,8 +120,8 @@ local HALL = vector.create(180, 64, 188)
 -- changes: no breaking, no building (areas aren't saved, so say it every start).
 world.after(1, function()
 	arena.area("hall", {
-		min = vector.create(HALL.x - 7, 0, HALL.z - 7),
-		max = vector.create(HALL.x + 7, 120, HALL.z + 7),
+		min = vector.create(HALL.x - 3, 0, HALL.z - 3),
+		max = vector.create(HALL.x + 3, 120, HALL.z + 3),
 		rule = "all",
 	})
 end)
@@ -133,7 +133,7 @@ local CAMP_X, CAMP_Z = 181, 190
 local function surface(x: number, z: number): number
 	for y = 120, -60, -1 do
 		local b = world.block(vector.create(x, y, z))
-		if b ~= "Air" and b ~= "Water" then
+		if b ~= "Air" and b ~= "Water" and not string.find(string.lower(b), "leaves") and not string.find(string.lower(b), "log") then
 			return y
 		end
 	end
@@ -358,7 +358,7 @@ world.after(2, function()
 	local ground = world.top(HALL.x, HALL.z)
 	for y = 120, -60, -1 do
 		local b = world.block(vector.create(HALL.x, y, HALL.z))
-		if b ~= "Air" and b ~= "Water" then
+		if b ~= "Air" and b ~= "Water" and not string.find(string.lower(b), "leaves") and not string.find(string.lower(b), "log") then
 			ground = y
 			break
 		end
