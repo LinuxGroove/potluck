@@ -18,7 +18,7 @@ fn official() -> Keeper {
 }
 
 fn said(a: &Ask, state: &str, rev: i64, data: Option<Json>) -> Answer {
-    Answer { place: a.place.clone(), tag: a.tag, state: state.into(), rev, data }
+    Answer { place: a.place.clone(), tag: a.tag, state: state.into(), rev, data, away: None }
 }
 
 #[test]
@@ -49,6 +49,41 @@ fn progress_is_opened_kept_as_it_changes_and_given_back() {
     k.turn(&mut s, &[], 41.0, vec![], game);
     assert_eq!((k.out[0].act.as_str(), k.out[0].data.clone()), ("close", Some(json!({ "n": 7 }))));
     assert!(s.sheets.is_empty());
+}
+
+#[test]
+fn how_long_a_player_was_away_comes_from_the_market_or_the_file() {
+    let (mut k, mut s) = (official(), wanted());
+    k.turn(&mut s, &[ada(7)], 0.0, vec![], game);
+    let open = k.out.remove(0);
+    let mut ok = said(&open, "ok", 4, Some(json!({ "n": 5 })));
+    ok.away = Some(3600);
+    k.turn(&mut s, &[ada(7)], 0.2, vec![ok], game);
+    s.settled("coins");
+    assert_eq!(s.sheet("coins", 7).unwrap().away(), Some(3600));
+    // a new player has none, and the market sending none is fine
+    let (mut k, mut s) = (official(), wanted());
+    k.turn(&mut s, &[ada(8)], 0.0, vec![], game);
+    let open = k.out.remove(0);
+    k.turn(&mut s, &[ada(8)], 0.2, vec![said(&open, "ok", 1, None)], game);
+    s.settled("coins");
+    assert_eq!(s.sheet("coins", 8).unwrap().away(), None);
+    // a host's file says how long ago it was written, by its own clock
+    let game = |id: &str| Some((format!("mine:{id}-away-{}", std::process::id()), 1));
+    let (mut k, mut s) = (Keeper::default(), wanted());
+    let bo = Who { pid: 3, name: "Bo".into(), handle: None, own: false };
+    for round in 0..2 {
+        k.turn(&mut s, std::slice::from_ref(&bo), 0.0, vec![], game);
+        s.settled("coins");
+        let sheet = s.sheet("coins", 3).unwrap();
+        match round {
+            0 => assert_eq!(sheet.away(), None, "nothing kept before"),
+            _ => assert!(sheet.away().is_some_and(|a| a < 60), "{:?}", sheet.away()),
+        }
+        sheet.set("n", Some(json!(round))).unwrap();
+        k.turn(&mut s, &[], 1.0, vec![], game);
+    }
+    let _ = std::fs::remove_dir_all(folder(&game("coins").unwrap().0));
 }
 
 #[test]
@@ -167,7 +202,7 @@ fn the_desk_sends_in_order_until_the_market_answers() {
 fn a_games_own_tests_can_leave_and_come_back_with_their_progress() {
     const TOML: &str = "name = \"Coins\"\nby = \"Ada\"\nkind = \"game\"\nmain = \"main.luau\"\n";
     const MAIN: &str = r##"
-local saves = require("@potluck/saves@0.1")
+local saves = require("@potluck/saves@0.2")
 local world = require("@potluck/world")
 local early = 0
 world.on("player_joined", function(player)
@@ -185,20 +220,22 @@ world.on("player_left", function(player)
 end)
 "##;
     const TEST: &str = r##"
-local test = require("@potluck/test@0.18")
+local test = require("@potluck/test@0.19")
 local saves = require("@potluck/saves")
 test.case("progress follows a player", function()
 	local p = test.player("Ada", { saved = { coins = 5 } })
 	test.wait(0.3)
 	test.same(saves.get(p, "coins"), 6)
 	test.same(saves.kind(p), "here")
+	test.same(saves.away(p), nil)
 	test.leave(p)
 	test.wait(0.3)
 	test.same(test.saved(p).left, true)
-	local again = test.player("Ada")
+	local again = test.player("Ada", { away = 5400 })
 	test.check(again.id ~= p.id)
 	test.wait(0.3)
 	test.same(test.saved(again).coins, 7)
+	test.same(saves.away(again), 5400)
 	test.check(saves.used(again) > 10 and #saves.keys(again) == 3)
 end)
 test.case("and one nothing's kept for still plays", function()

@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.55, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1, @potluck/shop 0.1
+-- @potluck/world 0.55, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.19, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.2, @potluck/shop 0.1
 
 export type Position = vector | { number }
 
@@ -273,7 +273,7 @@ export type Store = {
 	used: () -> number,
 }
 
--- @potluck/saves 0.1: what a game keeps for each player, wherever and
+-- @potluck/saves 0.2: what a game keeps for each player, wherever and
 -- whenever they play it, up to 64 KB each. Wait for `ready`: it's called once
 -- for each player when their progress is here. `kept` is false when nothing
 -- can be kept this time (they aren't signed in, or it couldn't be reached):
@@ -286,6 +286,8 @@ export type Saves = {
 	used: (player: Player | number) -> number,
 	-- "official" with their account, "here" on the host's computer, "nowhere", or nil until it's ready
 	kind: (player: Player | number) -> string?,
+	-- 0.2: whole seconds since their progress was last kept, as it opened; nil for a player with nothing kept before
+	away: (player: Player | number) -> number?,
 }
 
 -- @potluck/shop 0.1: what players have for good in your game, as
@@ -374,6 +376,7 @@ export type TestPlayerOptions = {
 	survival: boolean?,
 	carrying: { [string]: number }?,
 	saved: ({ [string]: any } | boolean)?, -- 0.18
+	away: number?, -- 0.19: seconds they've been away, for saves.away
 }
 
 export type Test = {

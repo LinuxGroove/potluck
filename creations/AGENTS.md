@@ -534,7 +534,7 @@ print(store.used() .. " bytes of 65536")
 - `store.keys()` lists the keys; `store.used()` is the bytes they take as JSON. Each creation has 64 KB in each world, and `store.set` fails with an error past it.
 - Each world keeps its own: a server saves it with the world (`store.json`), and so does each world a player keeps in the game (My worlds). A friend's world keeps it on the friend's game.
 
-### `@potluck/saves` 0.1
+### `@potluck/saves` 0.2
 
 What your game keeps for each player, up to 64 KB each: coins, levels, what they unlocked. Unlike `store`, which belongs to one world, it follows the player to the next round, another copy of your game and your next version.
 
@@ -551,8 +551,9 @@ end)
 - `saves.get(player, key)` is what was kept, or nil. `saves.set(player, key, value)` keeps it; nil forgets it. Keys and values are as `store`'s. It's kept every 10 seconds while it changes, and as they leave (in `player_left` you can still `set`).
 - `saves.keys(player)` lists the keys and `saves.used(player)` is the bytes they take of 65536. Past that `set` is an error.
 - `saves.kind(player)` is `"official"` on Potluck's own servers, where it's kept with the player's account; `"here"` when somebody hosts your game, whose computer keeps its own (a host could change it, so it never mixes with the real one); `"nowhere"`, or nil before it's ready.
+- `saves.away(player)` (new in 0.2) is how many whole seconds it was since the player's progress was last kept, as it opened: nil for a player with nothing kept before. On Potluck's own servers it's the market's clock, which a host can't change; kept "here" it's the host's computer's. Call it from `saves.ready`, work out what happened while they were gone (an incremental game's earnings), cap it (8 hours at full rate is common) and never take anything away because they were gone long. A player who plays two copies one after the other has been away only seconds.
 - Players start over themselves, on the market's website. Never make them lose something because a key is missing: a new version of your game meets old progress, so give every `get` an `or`. If you change what a key means, keep a `version` key and bring old progress up to date in `ready`. If an update does spoil someone's progress, they can go back to how it was before it.
-- Tests: `test.player("Ada", { saved = { coins = 5 } })` comes with progress, `test.saved(player)` is what's kept, and `test.leave(player)` followed by `test.player` with the same name is the next round.
+- Tests: `test.player("Ada", { saved = { coins = 5 }, away = 3600 })` comes with progress and an hour gone (`away` is new in test 0.19), `test.saved(player)` is what's kept, and `test.leave(player)` followed by `test.player` with the same name is the next round.
 
 <!-- page: shop | Things players have for good in your game (`shop`): passes and things to wear -->
 
@@ -977,7 +978,7 @@ end
 
 <!-- page: tests | A creation's own tests (`test`) -->
 
-### `@potluck/test` 0.18
+### `@potluck/test` 0.19
 
 A creation's own tests, in `test.luau` beside `main.luau`. They run only when asked for: the dev bridge's `test` tool, or `potluck-server --test=balloon` (an id or a folder, or `all` for every creation that has tests; it ends with 1 if any failed, for scripts). Each case plays in a world of its own: a copy of the world with only this creation in it, its knobs as its code sets them, and players made for the test. Nothing a test does reaches the world anyone plays in. It needn't be in `[needs]`. The base game's balloon and woolly have tests to read.
 

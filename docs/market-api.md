@@ -46,6 +46,10 @@ A fleet node draws each of its worlds from above (`webmap.rs`, tiles of 256 x 25
 
 The public calls follow the same all-ages rule as the others: a world the market hasn't marked for all ages, or that staff hid, answers 404. The tiles show the surface and nothing else: no caves, ores, signs, notes, creatures or players, and nothing a younger player did is marked on them.
 
+## Saves and time away
+
+A server's `/api/servers/saves` asks (`open`, `keep`, `close`) are answered with a state, a revision and the player's data. **An `ok` answer to an `open` also says `away`** (saves 0.2): the whole seconds since the market last had that player's progress kept or spoken for, worked out by the market's own clock when the open arrives, and left out when nothing was ever kept before. It is additive: games that don't know it ignore it, and a market that doesn't send it makes `saves.away` nil. A host can't set it for a player on LinuxGroove's servers; a world hosted elsewhere keeps its progress in its own files and says how long ago the file was written.
+
 ## Test mode
 
 The game's tests that need a market don't start one in their own process. They run **the market's own program in test mode**:
