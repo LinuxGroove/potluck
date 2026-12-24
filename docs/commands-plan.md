@@ -1,6 +1,6 @@
 # Commands: a plan
 
-**Status:** plan for review, nothing built (2026-12-24). Kaden's ask, for Drew (Andrew) and Ken to review. Section 14 has the decisions we need from you.
+**Status:** plan for review, nothing built (2026-12-24). Ken's first review is worked in, and his answers are in section 14. Kaden's ask, for Drew (Andrew) and Ken to review. Section 14 has the decisions we need from you.
 
 Potluck already has about 25 slash commands. This plan turns them into a full command system in Minecraft's style: one command tree that parses, completes and hides what you may not run; selectors such as `@a[distance=..10]`; `/execute`; scoreboards, tags and stored data; functions, tick hooks and events; four tiers of permission; and a record of every command, which staff can search and undo from.
 
@@ -94,6 +94,8 @@ If a line fails on several branches, the one that got furthest wins. When two go
 
 The same tree says what can come next. The host sends each player **only the part of the tree they may run** when they join and whenever their permissions change, so literals and simple values complete at once on their own game. Changing lists (players, objectives, tags, functions) are asked of the host. Suggestions show in the list the chat box already has, which works on a controller and with the on-screen keyboard. The host parses the line again when it arrives.
 
+The tree also changes while people play: a creation starts, stops or reloads with different commands. So **each version of the tree has a number**. When it changes, the host sends each player the branches that are different for them, with the new number, and `Msg::Command` says which number the line was typed against. The host always parses against the tree it has now. If a line from an older tree fails, the answer is `The commands here just changed. Try again.` and the new branches come with it. These messages are part of the same `PROTOCOL` bump as `Msg::Command` below.
+
 ### Hidden commands
 
 A command you may not run isn't suggested, isn't in `/help`, and gives the same error as a word that doesn't exist. The log still records the attempt with its real reason.
@@ -127,6 +129,8 @@ They keep what they have now and get nothing gated: `/help`, `/msg`, `/r`, `/p`,
 
 Everything that acts on their world, and nothing that reaches out of it. `cheats = false` keeps its meaning: operators' game-changing commands are off, though `/log`, `/undo`, `/kick` and `/ban` still work.
 
+**Commands don't see more than the runner would.** A listed server hides its ores even from ops (`hide_ores`), and a command that reads blocks would undo that: `/execute if block`, `/data get block`, `/clone` and `/fill ... replace` could all be used to scan for ore. So for everyone but staff, a hidden ore reads as the rock it's shown as, by the same rule as a guest's own view (`Voxels::seen_ores`). That covers conditions, counts, filters, copies, error messages, `/log` and what `/undo` previews, and functions too. The undo data keeps the real block, so an undo still puts the ore back.
+
 Today any op can make another. We suggest that only the world's **owner** (its host, or whoever runs the server) and Potluck developers can use `/op` and `/deop`, so one bad op can't make more. That changes how it works now, so it's question 1.
 
 ### Creation developers
@@ -156,16 +160,18 @@ One limit we can't remove: a server or a game somebody has changed can ignore us
 
 ### Proving who someone is
 
-`by` in `potluck.toml` is only text the maker typed, and a player's name proves nothing, so neither can grant anything. The market's **pass** already carries a signed handle, tied to one server and good for 300 seconds. We'd add:
+`by` in `potluck.toml` is only text the maker typed, and a player's name proves nothing, so neither can grant anything. The market's **pass** already carries a signed handle, tied to one server and good for 300 seconds. We'd add two things:
 
-| Field | Meaning |
+| What | Meaning |
 |---|---|
-| `staff` | This account is a Potluck developer |
-| `owns` | Codes of the creations running in this world that this account owns (the market already knows both) |
+| `staff`, a field in the pass | This account is a Potluck developer |
+| A call the host makes to the market with a player's pass | Which of the creations running here this account owns. Asked once as they join, and again for a creation that starts later |
+
+Asking keeps the pass the same size however many creations a world runs. **A pass without `staff`, or a market that doesn't know the call, means no grants**, so older builds and a newer market (or the other way round) keep working together.
 
 Passes are checked on joining only, so a long session would outlive a removed grant. The host therefore asks for a fresh pass when `/staff on` is used, and every 15 minutes while someone uses a grant from the market. **If the market can't be reached, those grants lapse and world operators carry on as normal.**
 
-The pass is one of the shared promises in `docs/market-api.md`: changing it is Ken's decision and needs a matching change in the private market repository.
+The pass is one of the shared promises in `docs/market-api.md`. The field and the call are written there in the same pull request that changes the game, with a matching change in the private market repository.
 
 On a home world with no market, `name:Ken` entries still work for operators, with the warning they have today.
 
@@ -295,12 +301,14 @@ They live in a creation's `functions/` folder, or in the world's own `functions/
 | Limit | To start | Minecraft's default |
 |---|---|---|
 | Commands one trigger may run in a tick | 1,000 | 65,536 |
-| Time all commands may take in a tick | 5 ms of the server's 33 | none |
+| Time all commands may take in a tick | 5 ms, **out of** the 25 ms creations share (`ALL_TICK_BUDGET`) | none |
 | Functions inside functions | 32 deep | counted in the total |
 | Blocks one command may change | 32,768, spread over ticks | 32,768 |
 | Targets of one command | 1,000 | none |
 
-Each run of `/execute as @a run ...` counts once per target. At a limit the trigger stops, says which function and line it reached, and doesn't pick up again next tick. A tick function that hits the limit 20 times in a row is switched off until someone reloads it. Our numbers are starting guesses: phase 1 measures them before we fix them.
+Each run of `/execute as @a run ...` counts once per target. At a limit the trigger stops, says which function and line it reached, and doesn't pick up again next tick. A tick function that hits the limit 20 times in a row is switched off until someone reloads it. Our numbers are starting guesses: phase 1c measures them before we fix them.
+
+**The time isn't extra.** An idle survival world already averages 5.5 ms a tick (`docs/market-discovery.md`), so commands draw on the same budget as creations' code. When a server falls behind, tick functions **skip** the runs they missed instead of catching up, so a slow moment never becomes a pile of work. The log's entry for that minute says how many were skipped.
 
 ### With Luau
 
@@ -330,7 +338,15 @@ As in Minecraft, other operators see a small gray line when one of them changes 
 
 ### What is recorded
 
-**Every command that anyone types or sends**, public or gated, from chat, the console or Luau, whether it worked, failed or was refused.
+**Every command that anyone types or sends**, public or gated, from chat, the console or Luau, whether it worked, failed or was refused. How much is kept depends on the command:
+
+| Command | Kept |
+|---|---|
+| **Gated**, including attempts that were refused | Everything below: the full line, where they stood, the targets, the undo data |
+| **Public** (`/home`, `/msg`, your own `/tp`...) | Who, when, which command, the result, and the other player if it names one. No position, and not the line |
+| Not a command at all (a typo) | That there was one, without the words |
+
+So the log can always answer "who did this", without keeping a record of where every player, younger ones included, has been. A gated entry looks like this:
 
 ```json
 {"id":4127,"at":1798147375,"world":"riverbend","session":88,"save":1412,
@@ -341,7 +357,7 @@ As in Minecraft, other operators see a small gray line when one of them changes 
 ```
 
 - **Written before it runs**, then finished with the result. If the server stops halfway, the entry shows `started`, so nothing slips through.
-- **If the log can't be written, gated commands are refused** until it can. Public ones still work.
+- **If the log can't be written, gated commands are refused** until it can, and tick, event and scheduled functions **pause**. They start again by themselves when it can be written, without running what they missed. Load functions wait for it. Public commands still work.
 - `save` ties an entry to the world's save. After a crash, commands newer than the last save are marked `lost`, because the world went back without them.
 - **Private messages:** the log says who wrote to whom, not the words, which `chat.jsonl` already keeps on servers. `/p` goes through the market and not this world, so only its use is noted.
 
@@ -360,11 +376,13 @@ This is the one place where a command doesn't get a line of its own (question 3)
 
 | World | Kept | Can its operators change it? |
 |---|---|---|
-| Alone, or shared from home | The world's folder, `commands/`, a file a day | Yes: it's their computer. Each entry carries the hash of the one before, so an edit shows |
+| Alone, or shared from home | The world's folder, `commands/`, a file a day | Yes: it's their computer. Each entry carries the hash of the one before, so a careless edit shows |
 | Someone's own server | The same, in the server's data folder | The same |
 | LinuxGroove's servers | The same, **and copied to the market every 15 seconds** with the heartbeat | No: the market only ever adds to its copy |
 
-Older days are compressed. As an estimate, 100 players each running a command a minute make about 60 MB a day before that. We suggest keeping entries 90 days and undo data 30, with staff entries kept a year (question 4). Unlike `chat.jsonl`, nothing is dropped early for size. If a disk fills, operators are told and the rule above applies.
+On a computer somebody else controls, the hashes make changes visible, not impossible: the whole chain could be written again. `/help log` says so in plain words, so nobody treats a home world's log as proof.
+
+Older days are compressed. As an estimate, 100 players each running a command a minute make about 60 MB a day before that. We suggest keeping entries 90 days and undo data 30, with staff entries kept a year (question 4). Staff entries include what we did in other people's worlds, and the owner of that world can see those for the whole year. Unlike `chat.jsonl`, nothing is dropped early for size. If a disk fills, operators are told and the rule above applies.
 
 ### Who can look
 
@@ -375,11 +393,11 @@ Older days are compressed. As an estimate, 100 players each running a command a 
 | Creation developer | What was done under their creation's scope |
 | Potluck developer | Everything |
 
-- **In the game:** `/log`, with filters `by`, `command`, `since`, `near`, `failed` and `id`, and a **Command log** page in the pause menu: a list, an entry's details and an Undo button, all of it usable with a controller.
+- **In the game:** `/log`, with filters `by`, `command`, `since`, `near` (gated commands only), `failed` and `id`, and a **Command log** page in the pause menu: a list, an entry's details and an Undo button, all of it usable with a controller.
 - **On the web:** a page in the fleet console for LinuxGroove's servers, across every world. It joins the audit log and roles planned in `docs/multi-world-plan.md`, section 12.
 - **In a terminal:** `potluck-server --log [--by=NAME] [--since=2h]`, which also checks that the chain of hashes is unbroken.
 
-`/log` and `/undo` are commands, so looking is logged too. Some entries belong to younger players, so none ever go to public pages. An entry holds an account's number, and names and handles are kept beside the log, so they can be removed when an account is deleted without breaking the chain of hashes.
+`/log` and `/undo` are commands, so looking is logged too. Some entries belong to younger players, so none ever go to public pages. An entry holds an account's number, and names and handles are kept beside the log, so they can be removed when an account is deleted without breaking the chain of hashes. The market does the same with its own copy: it removes the name and handle, and what's left is a number that leads to nobody.
 
 ## 11. Undo
 
@@ -391,7 +409,7 @@ Older days are compressed. As an estimate, 100 players each running a command a 
 | Items given | What the player still has. Used or traded items are listed, not chased |
 | Items cleared | Yes, or kept for the player until they return |
 | Creatures removed or changed | Yes, from a snapshot of the body and its Luau fields |
-| Scores, tags, data, teams, rules, modes, time, weather, ops, bans | Yes |
+| Scores, tags, data, teams, rules, modes, time, weather, ops, bans | Yes, but not a player's own `/trigger` answer |
 | Where a player stood | They're offered the trip back |
 | Messages, sounds, a trip to another world, health lost in a fight | No. The log marks these commands `can't be undone` before anyone relies on it |
 
@@ -426,32 +444,36 @@ For anything too tangled to undo, LinuxGroove's servers can go back to a fleet b
 | `/gamerule`, `/difficulty`, `/spawnpoint`, `/xp`, `/effect` | W | yes | 3 |
 | `/scoreboard`, `/tag`, `/team`, `/data` | W C | yes | 4 |
 | `/function`, `/schedule`, `/reload` | W C | by what it runs | 5 |
-| `/trigger OBJECTIVE`: a player answers a creation, only for objectives opened to them | P | yes | 5 |
+| `/trigger OBJECTIVE`: a player answers a creation, only for objectives opened to them | P | no | 5 |
 | `/creation enable`, `disable`, `knob` | W C | yes | 5 |
 
 `/gamerule` covers `fire_spreads`, `mob_griefing`, `pvp`, `keep_inventory` and the new `command_feedback`. A creation developer's `/give` is `/give` with their creation's own items only, from phase 2. Stopping, moving and backing up worlds stays in the fleet console, which asks for confirmation.
 
 ## 13. Building it
 
-Each phase is a pull request or two that works by itself.
+Each phase is a pull request or two that works by itself. Every one also updates `CLAUDE.md`: its `chat.rs` and `commands.rs` rows and its Commands notes.
+
+**One change players could feel:** for guests, 1b turns `/fly`, `/gamemode` and `/tp X Y Z` from instant into a round trip to the host. The Fly control and the Survival switch in Settings stay as they are.
 
 | Phase | What | Size | Done when |
 |---|---|---|---|
-| **1. Tree and log** | `crates/commands`: tree, types, errors, suggestions, `Outcome`. Today's commands move onto it with the same behavior. Every command goes through the host and into the log. `/log` and `--log`. Measure the limits | L | Every existing command test passes, `HELP`, `OPS`, `COMMANDS` and `OP_COMMANDS` are gone, and every command in the tests has a log entry |
-| **2. Who and what** | Selectors, context, `/execute`. Grants and scopes. The market's pass fields and `/staff`. Operators' moderation commands | L | A test for every command at every tier, including refused ones |
+| **1a. Tree** | `crates/commands`: tree, types, errors, suggestions, `Outcome`. Today's commands move onto it and behave the same | M | Every existing command test passes, and `HELP`, `OPS`, `COMMANDS` and `OP_COMMANDS` are gone |
+| **1b. Through the host** | `Msg::Command`, the numbered tree, and `/fly`, `/gamemode` and `/tp X Y Z` decided by the host | M | No command is carried out before the host has heard it |
+| **1c. Log** | The log and its hashes, `/log`, `--log`. Measure the limits | M | Every command in the tests has an entry |
+| **2. Who and what** | Selectors, context, `/execute`. Grants and scopes. The market's `staff` field and ownership call, and `/staff`. Operators' moderation commands | L | A test for every command at every tier, including refused ones |
 | **3. Undo** | Undo data, `/undo`, the Command log page, then the commands that change a lot of the world | L | `/fill` then `/undo` gives back the same world, byte for byte |
 | **4. State** | Scoreboards, tags, teams, data, and saving them | M | They survive a save, a restart and a move between fleet nodes |
 | **5. Functions** | Files, load, tick, events, schedule, limits, `@potluck/command` | L | A small game made with functions alone, and a runaway loop that leaves the tick within budget |
 | **6. The market's side** | The market's copy of the log, the console page, checks on function files. In the private repository | M | Staff find and undo a command from the web |
 | **Later** | Command blocks, function macros, block history | | Their own plans |
 
-The market's pass change in phase 2 has to be live before a game that needs it is released. Until it is, phase 2 works with players and world operators only.
+The market's changes in phase 2 have to be live before a game that needs it is released. Until they are, phase 2 works with players and world operators only.
 
 **Tests that matter most**
 
-- **Permissions:** a table of every command against every tier and scope, so a new command with no row fails the build. A creation developer reaching for another creation's creatures, a player outside their area, or a wider `@e`. `/execute as` and functions not lending power. A changed game sending gated commands. Expired, copied and tampered passes.
-- **Parsing:** random lines never crash it or run long, and every suggestion it offers parses.
-- **The log:** stopping the server between `started` and `done`, a full disk, an edited line.
+- **Permissions:** a table of every command against every tier and scope, so a new command with no row fails the build. A creation developer reaching for another creation's creatures, a player outside their area, or a wider `@e`. `/execute as` and functions not lending power. A changed game sending gated commands. Expired, copied and tampered passes, and ones without `staff`. **Hidden ores:** every command that reads blocks, run by an op beside a buried ore, answers as if it were rock.
+- **Parsing:** a line typed against an old tree, random lines never crash it or run long, and every suggestion it offers parses.
+- **The log:** no position or line in a public command's entry, stopping the server between `started` and `done`, a full disk, an edited line.
 - **Undo:** blocks changed since, players who left, doors and beds, a command half done.
 - **Limits:** a function that calls itself, `/execute as @e` inside itself, and a 50 bot soak with tick functions running.
 
@@ -463,7 +485,7 @@ The market's pass change in phase 2 has to be live before a game that needs it i
 
 ## 14. Questions for Drew and Ken
 
-Each has a suggestion we'd go with if you agree.
+Each has a suggestion we'd go with if you agree. **Ken agreed with all eight on 2026-12-24**, number 4 as long as public commands keep less (section 10 now does) and number 7 with the note on older passes (section 5). Drew's answers are still to come.
 
 1. **Who can make operators?** Today any op can. *Suggested: only the world's owner and Potluck developers.*
 2. **Potluck developers in worlds with cheats off?** Kaden's rule is every command everywhere, but `docs/multi-world-plan.md` says the console obeys `cheats = false`. *Suggested: staff may, with `/staff on` and a reason, and the console follows the same rule.*
@@ -471,5 +493,5 @@ Each has a suggestion we'd go with if you agree.
 4. **How long is the log kept?** *Suggested: entries 90 days, undo data 30, staff entries a year.*
 5. **Creation developers in other people's worlds?** *Suggested: on, held to their creation, and the world's owner can turn it off.*
 6. **Should staff be able to teleport to or move a younger player?** *Suggested: not from the game. Use the console's Kick and Broadcast.*
-7. **Ken: adding `staff` and `owns` to the market's pass?** It's a shared promise and needs work in the private repository. *Suggested: yes, both together in phase 2.*
+7. **Adding `staff` to the market's pass, and a call that says which creations an account owns?** The pass is a shared promise, and both need work in the private repository. *Suggested: yes, both together in phase 2.*
 8. **Who is a Potluck developer?** Someone has to keep the list. *Suggested: a role on market accounts that only an owner can give, separate from moderators.*
