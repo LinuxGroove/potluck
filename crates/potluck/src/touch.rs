@@ -15,11 +15,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy::ecs::message::Messages;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
+use bevy::ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 use bevy::window::{AppLifecycle, PrimaryWindow};
 
 use crate::input::Controls;
 use crate::settings::Settings;
-use crate::ui::{Focus, Fonts, Screen, WorldInfo};
+use crate::ui::{Focus, Fonts, MenuButton, Screen, TouchBar, TouchView, WorldInfo};
 
 /// How tall the screen counts as, whatever its pixels: menus and the HUD are
 /// drawn for a 720-line window, and on a phone 720 lines of its own small
@@ -168,8 +169,9 @@ enum Job {
     Press(Button),
     /// In a menu: where it came down, how far it has gone since the last
     /// notch, whether it's a drag by now, and whether it scrolls (not on the
-    /// map, which it moves).
-    Menu { from: Vec2, gone: f32, dragged: bool, scrolls: bool },
+    /// map, which it moves), and once it's a drag, whether it goes across (a
+    /// slider's) rather than up and down (the list's).
+    Menu { from: Vec2, gone: f32, dragged: bool, scrolls: bool, across: Option<bool> },
     /// Nothing (a slot already chosen, or a menu that closed under it).
     Idle,
 }
@@ -186,6 +188,12 @@ pub struct Fingers {
     drag: Vec2,
     pinch: f32,
     tap: Option<Vec2>,
+    /// A tap passed on to the menus this frame.
+    pub tapped: Option<Vec2>,
+    /// How far the list was pulled down since `scroll` last looked, and how
+    /// fast it's going (it glides on when let go).
+    pull: f32,
+    speed: f32,
     /// Taps to let go of next frame, so a press lasts one.
     letting_go: Vec<TouchInput>,
     /// Crouching since a tap on Crouch, until another, and how long a finger
@@ -203,6 +211,11 @@ fn pushed((from, at): (Vec2, Vec2)) -> Vec2 {
 }
 
 impl Fingers {
+    /// A finger dragging across a menu: where it came down and where it is.
+    pub fn across(&self) -> Option<(Vec2, Vec2)> {
+        self.down.values().find_map(|(j, at)| if let Job::Menu { from, across: Some(true), .. } = j { Some((*from, *at)) } else { None })
+    }
+
     /// Which way the Move stick is pushed, -1 to 1, y forward.
     pub fn stick(&self) -> Vec2 {
         self.stick_at().map_or(Vec2::ZERO, pushed)
@@ -234,7 +247,9 @@ impl Fingers {
                 let p = t.position;
                 let job = if !playing {
                     let map = *screen == Screen::Map && p.x < win.x - crate::map::panel(win.y);
-                    Job::Menu { from: p, gone: 0.0, dragged: false, scrolls: !map }
+                    // a finger that stops a gliding list chooses nothing
+                    let stops = std::mem::take(&mut self.speed).abs() > 60.0;
+                    Job::Menu { from: p, gone: 0.0, dragged: stops, scrolls: !map, across: None }
                 } else if let Some(b) = Button::at(win, p) {
                     self.pressed.push(b);
                     Job::Press(b)
@@ -260,11 +275,18 @@ impl Fingers {
                 let d = t.position - was;
                 match job {
                     Job::Look | Job::Press(_) => self.turned += d,
-                    Job::Menu { from, gone, dragged, scrolls } => {
+                    Job::Menu { from, gone, dragged, scrolls, across } => {
                         if from.distance(t.position) > SLOP {
                             *dragged = true;
+                            let far = (t.position - *from).abs();
+                            across.get_or_insert(far.x > far.y);
                         }
-                        if *scrolls {
+                        if *across == Some(true) && *scrolls {
+                            // a slider's, not the list's
+                        } else if *scrolls {
+                            if across.is_some() {
+                                self.pull += d.y;
+                            }
                             // the list follows the finger: up is further down it
                             *gone -= d.y;
                             let n = (*gone / NOTCH).trunc();
@@ -319,6 +341,7 @@ impl Fingers {
             }
             self.pressed.clear();
             self.turned = Vec2::ZERO;
+            (self.pull, self.speed) = (0.0, 0.0);
             (self.low, self.crouched) = (false, 0.0);
         }
     }
@@ -327,6 +350,7 @@ impl Fingers {
 /// Takes the fingers before Bevy reads them.
 pub fn fingers(mut f: ResMut<Fingers>, mut news: ResMut<Messages<TouchInput>>, windows: Query<&Window, With<PrimaryWindow>>, focus: Res<Focus>) {
     f.turn_over(focus.playing());
+    f.tapped = None;
     let Ok(win) = windows.single().map(|w| w.size()) else { return };
     let heard: Vec<TouchInput> = news.drain().filter(|t| t.id & PASSED_ON == 0).collect();
     for t in std::mem::take(&mut f.letting_go) {
@@ -337,8 +361,64 @@ pub fn fingers(mut f: ResMut<Fingers>, mut news: ResMut<Messages<TouchInput>>, w
     }
     for t in heard {
         if let Some(tap) = f.hear(&t, win, &focus.screen) {
+            f.tapped = Some(tap.position);
             news.write(tap);
         }
+    }
+}
+
+/// Moves the menu's list with the finger, and lets it glide on after.
+pub fn scroll(
+    mut f: ResMut<Fingers>,
+    mut focus: ResMut<Focus>,
+    mut lists: Query<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform), With<TouchView>>,
+    mut bars: Query<&mut Node, With<TouchBar>>,
+    buttons: Query<(&MenuButton, &ComputedNode, &UiGlobalTransform)>,
+    time: Res<Time<Real>>,
+) {
+    let pull = std::mem::take(&mut f.pull);
+    let Ok((mut pos, node, at)) = lists.single_mut() else {
+        f.speed = 0.0;
+        return;
+    };
+    // not laid out yet
+    if node.size().y <= 0.0 {
+        return;
+    }
+    let k = node.inverse_scale_factor;
+    let (view, all) = (node.size().y * k, node.content_size().y * k);
+    let most = (all - view).max(0.0);
+    let dt = time.delta_secs().clamp(0.001, 0.05);
+    let mut y = focus.touch.y;
+    if focus.touch.find {
+        focus.touch.find = false;
+        // opened with the choice further down: far enough to show it
+        if let Some((_, n, t)) = buttons.iter().find(|b| b.0.0 == focus.sel) {
+            let top = at.translation.y - node.size().y / 2.0;
+            let low = (t.translation.y + n.size().y / 2.0 - top) * k;
+            y += (low - view).max(0.0);
+        }
+    } else if f.down.values().any(|(j, _)| matches!(j, Job::Menu { .. })) {
+        y -= pull;
+        f.speed = f.speed.lerp(-pull / dt, 0.4);
+    } else {
+        y += -pull + f.speed * dt;
+        f.speed *= (-4.0 * dt).exp();
+    }
+    let to = y.clamp(0.0, most);
+    if to != y || f.speed.abs() < 20.0 && f.down.is_empty() {
+        f.speed = 0.0;
+    }
+    if to != focus.touch.y {
+        focus.touch.y = to;
+    }
+    if pos.y != to {
+        pos.y = to;
+    }
+    for mut n in &mut bars {
+        let long = if most > 1.0 { view * view / all } else { 0.0 };
+        n.top = px(if most > 1.0 { to / most * (view - long) } else { 0.0 });
+        n.height = px(long);
     }
 }
 
@@ -364,7 +444,7 @@ fn mouse_finger(buttons: Res<ButtonInput<MouseButton>>, windows: Query<(Entity, 
 }
 
 /// What the fingers come to, on top of the keyboard, the mouse and the pad.
-pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focus>, settings: Res<Settings>, keys: Res<ButtonInput<KeyCode>>, me: Res<crate::player::Me>, time: Res<Time<Real>>) {
+pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focus>, settings: Res<Settings>, keys: Res<ButtonInput<KeyCode>>, me: Res<crate::player::Me>, time: Res<Time<Real>>, lists: Query<(&ComputedNode, &UiGlobalTransform), With<TouchView>>, windows: Query<&Window, With<PrimaryWindow>>) {
     if !f.down.is_empty() || f.tap.is_some() || !f.letting_go.is_empty() {
         c.pad = false;
     }
@@ -384,6 +464,16 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
     let pressed = std::mem::take(&mut f.pressed);
     let slot = f.slot.take();
     if !focus.playing() {
+        // a list that follows the finger needs no steps down it; beside the
+        // one in Look inside is the code, which does
+        let scale = windows.single().map(|w| w.scale_factor()).unwrap_or(1.0);
+        let on_list = lists.iter().any(|(n, t)| {
+            !matches!(focus.screen, Screen::Inside(_)) || f.down.values().any(|(j, _)| matches!(j, Job::Menu { from, .. } if from.x <= (t.translation.x + n.size().x / 2.0) / scale))
+        });
+        if on_list {
+            return;
+        }
+        f.pull = 0.0;
         c.wheel += wheel;
         // Look inside scrolls its code by the hotbar's step
         c.hotbar_step += wheel;
@@ -590,11 +680,15 @@ pub fn add(app: &mut App, args: &[String]) {
     if !on() {
         return;
     }
+    // for fingers from the first screen, before one has touched it
+    let mut c = app.world_mut().get_resource_or_init::<Controls>();
+    c.pad = false;
     app.init_resource::<Fingers>()
         .add_systems(Startup, spawn.after(crate::ui::fonts))
         .add_systems(PreUpdate, fingers.before(bevy::input::InputSystems))
         .add_systems(Update, controls.after(crate::input::read).before(crate::keyboard::input))
         .add_systems(Update, away.before(crate::ui::menu_input))
+        .add_systems(Update, scroll.after(controls).before(crate::ui::menu_input))
         .add_systems(Update, draw.after(crate::Sim));
     if cfg!(target_os = "android") {
         app.add_systems(First, fit).add_systems(Last, first_pictures);
@@ -744,5 +838,143 @@ mod tests {
         assert_eq!(slot_at(WIN, Vec2::new(left + 28.0, 676.0)), Some(0));
         assert_eq!(slot_at(WIN, Vec2::new(left + 8.0 * 62.0 + 28.0, 676.0)), Some(8));
         assert_eq!(slot_at(WIN, Vec2::new(left - 20.0, 676.0)), None);
+    }
+
+    /// The menus with fingers on them, laid out for real.
+    struct Hand(App);
+
+    impl Hand {
+        fn on(screen: Screen, page: usize) -> Hand {
+            crate::tests::home();
+            let mut app = crate::ui::fits::app((1600, 720));
+            app.init_resource::<Fingers>()
+                .init_resource::<crate::ui::Acts>()
+                .init_resource::<crate::KnobEdits>()
+                .init_resource::<crate::sound::Heard>()
+                .init_resource::<crate::player::Me>()
+                .add_systems(PreUpdate, fingers.before(bevy::input::InputSystems))
+                .add_systems(Update, (controls, scroll, crate::ui::menu_input, clear).chain().before(crate::ui::draw_menu));
+            fn clear(mut c: ResMut<Controls>) {
+                *c = Controls::default();
+                c.pad = false;
+            }
+            let mut f = app.world_mut().resource_mut::<Focus>();
+            f.go(screen);
+            f.settings_page = page;
+            f.touch.always = true;
+            app.world_mut().resource_mut::<Controls>().pad = false;
+            let mut hand = Hand(app);
+            hand.wait(4);
+            hand
+        }
+        fn wait(&mut self, frames: usize) {
+            for _ in 0..frames {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                self.0.update();
+            }
+        }
+        fn send(&mut self, phase: TouchPhase, at: Vec2) {
+            let window = self.0.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.0.world()).unwrap();
+            self.0.world_mut().write_message(TouchInput { phase, position: at, window, force: None, id: 1 });
+            self.wait(1);
+        }
+        fn drag(&mut self, from: Vec2, to: Vec2) {
+            self.send(TouchPhase::Started, from);
+            for n in 1..=10 {
+                self.send(TouchPhase::Moved, from.lerp(to, n as f32 / 10.0));
+            }
+            self.send(TouchPhase::Ended, to);
+        }
+        fn tap(&mut self, at: Vec2) {
+            self.send(TouchPhase::Started, at);
+            self.send(TouchPhase::Ended, at);
+            self.wait(2);
+        }
+        fn item(&self, label: &str) -> usize {
+            self.focus().items.iter().position(|i| i.label == label).unwrap()
+        }
+        fn focus(&self) -> &Focus {
+            self.0.world().resource()
+        }
+        fn settings(&self) -> &Settings {
+            self.0.world().resource()
+        }
+        /// Where a row is, and the slider or the choice on it.
+        fn row(&mut self, label: &str) -> Rect {
+            let n = self.item(label);
+            let w = self.0.world_mut();
+            w.query::<(&MenuButton, &ComputedNode, &UiGlobalTransform)>().iter(w).find(|b| b.0.0 == n).map(|(_, n, t)| Rect::from_center_size(t.translation, n.size())).unwrap()
+        }
+        fn track(&mut self, label: &str) -> Rect {
+            let n = self.item(label);
+            let w = self.0.world_mut();
+            w.query::<(&crate::ui::SliderTrack, &ComputedNode, &UiGlobalTransform)>().iter(w).find(|b| b.0.0 == n).map(|(_, n, t)| Rect::from_center_size(t.translation, n.size())).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_list_follows_the_finger_and_glides_to_its_end() {
+        let mut h = Hand::on(Screen::Settings, 0);
+        let sel = h.focus().sel;
+        let was = h.row("Link a device");
+        h.drag(Vec2::new(700.0, 600.0), Vec2::new(700.0, 500.0));
+        let y = h.focus().touch.y;
+        assert!(y > 60.0, "the list came along: {y}");
+        assert!(h.row("Link a device").min.y < was.min.y - 60.0, "and is drawn there");
+        assert_eq!(h.focus().sel, sel, "dragging chooses nothing");
+        for _ in 0..3 {
+            h.drag(Vec2::new(700.0, 600.0), Vec2::new(700.0, 200.0));
+        }
+        h.wait(3);
+        // its last row is in view, and no further
+        let last = h.row("About Potluck");
+        assert!(last.max.y <= 720.0 && last.max.y > 600.0, "{last:?}");
+        for _ in 0..4 {
+            h.drag(Vec2::new(700.0, 200.0), Vec2::new(700.0, 600.0));
+        }
+        h.wait(3);
+        assert_eq!(h.focus().touch.y, 0.0, "and back to the top");
+    }
+
+    #[test]
+    fn a_slider_goes_where_the_finger_does() {
+        let mut h = Hand::on(Screen::Settings, 2);
+        let t = h.track("Sound volume");
+        h.drag(Vec2::new(t.max.x - 60.0, t.center().y), Vec2::new(t.min.x + t.width() * 0.25, t.center().y + 6.0));
+        assert_eq!(h.settings().volume, 0.25);
+        assert_eq!(h.focus().touch.y, 0.0, "the list stays");
+        // a tap on it goes there, and one on its name changes nothing
+        h.tap(Vec2::new(t.min.x + t.width() * 0.6, t.center().y));
+        assert_eq!(h.settings().volume, 0.6);
+        h.tap(Vec2::new(t.min.x - 200.0, t.center().y));
+        assert_eq!(h.settings().volume, 0.6);
+        // past its end is its end
+        h.drag(t.center(), Vec2::new(t.max.x + 200.0, t.center().y));
+        assert_eq!(h.settings().volume, 1.0);
+    }
+
+    #[test]
+    fn a_choice_has_an_arrow_each_way() {
+        let mut h = Hand::on(Screen::Maker, 0);
+        let made = |h: &Hand| h.0.world().resource::<crate::ui::Acts>().0.iter().filter_map(|a| if let crate::ui::Act::Make(_, by) = a { Some(*by) } else { None }).collect::<Vec<_>>();
+        let r = h.row("Body");
+        let (left, right) = {
+            let w = h.0.world_mut();
+            let c = w.query::<(&crate::ui::ChoiceBox, &ComputedNode, &UiGlobalTransform)>().iter(w).map(|(_, n, t)| Rect::from_center_size(t.translation, n.size())).find(|c| r.contains(c.center())).unwrap();
+            (Vec2::new(c.min.x + 27.0, c.center().y), Vec2::new(c.max.x - 27.0, c.center().y))
+        };
+        h.tap(left);
+        assert_eq!(made(&h), [-1]);
+        h.tap(right);
+        assert_eq!(made(&h), [-1, 1]);
+    }
+
+    #[test]
+    fn back_is_at_the_top_left_and_goes_back_once() {
+        let mut h = Hand::on(Screen::Settings, 0);
+        let r = h.row("Back");
+        assert!(r.min.y < 60.0 && r.min.x < 120.0 && r.height() >= 60.0, "{r:?}");
+        h.tap(r.center());
+        assert_eq!(h.0.world().resource::<crate::ui::Acts>().0.iter().filter(|a| matches!(a, crate::ui::Act::Back)).count(), 1);
     }
 }

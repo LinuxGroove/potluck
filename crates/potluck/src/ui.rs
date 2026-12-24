@@ -818,6 +818,8 @@ pub struct Crumb {
 
 #[derive(Resource)]
 pub struct Focus {
+    /// The list as a finger scrolls it (`touch::scroll`).
+    pub touch: TouchList,
     /// What Arrange the HUD is changing (`arrange`).
     pub arrange: crate::arrange::State,
     pub screen: Screen,
@@ -1078,6 +1080,7 @@ pub struct SharedWorld {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            touch: TouchList::default(),
             arrange: Default::default(),
             seat: None,
             stands: None,
@@ -1205,6 +1208,12 @@ impl Default for Focus {
 }
 
 impl Focus {
+    /// Whether the menus are laid out for fingers: by touch, until a pad is
+    /// picked up.
+    pub fn by_touch(&self, pad: bool) -> bool {
+        (crate::touch::on() || self.touch.always) && !pad
+    }
+
     /// The piece the painter has open, if it does.
     pub fn painting_piece(&self) -> Option<&crate::pieces::Piece> {
         if self.screen == Screen::Maker {
@@ -3680,10 +3689,10 @@ pub fn menu_input(
     mut acts: ResMut<Acts>,
     mut lib_mut: ResMut<crate::KnobEdits>,
     buttons: Query<(&Interaction, &MenuButton), Changed<Interaction>>,
-    choice_boxes: Query<(&ComputedNode, &UiGlobalTransform), With<ChoiceBox>>,
+    (choice_boxes, tracks): (Query<(&ComputedNode, &UiGlobalTransform), With<ChoiceBox>>, Query<(&ComputedNode, &UiGlobalTransform, &SliderTrack)>),
     clicks: Query<(&Interaction, Option<&MenuTab>, Option<&MenuPrompt>), (Changed<Interaction>, Or<(With<MenuTab>, With<MenuPrompt>)>)>,
     time: Res<Time>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (windows, fingers): (Query<&Window, With<bevy::window::PrimaryWindow>>, Option<Res<crate::touch::Fingers>>),
     mut last_cursor: Local<Option<Vec2>>,
     mut heard: ResMut<crate::sound::Heard>,
 ) {
@@ -3857,6 +3866,33 @@ pub fn menu_input(
             }
             Interaction::Hovered => {}
             Interaction::None => {}
+        }
+    }
+    // by touch: the slider a finger is on goes to it, and a tap on a choice
+    // steps back only from its left arrow
+    let mut slid = None;
+    if let Some(f) = &fingers {
+        let scale = windows.single().map(|w| w.scale_factor()).unwrap_or(1.0);
+        let on = |n: &ComputedNode, t: &UiGlobalTransform| {
+            let r = Rect::from_center_size(t.translation / scale, n.size() / scale);
+            (r, r.inflate(24.0))
+        };
+        if let Some((from, at)) = f.across().or(f.tapped.map(|p| (p, p))) {
+            for (n, t, track) in &tracks {
+                let (r, near) = on(n, t);
+                if near.contains(from)
+                    && let Some(p) = selectable.iter().position(|&i| i == track.0)
+                {
+                    pos = p;
+                    slid = Some(((at.x - r.min.x) / r.width().max(1.0)).clamp(0.0, 1.0) as f64);
+                }
+            }
+        }
+        if let Some(at) = f.tapped {
+            click_back = clicked && choice_boxes.iter().any(|(n, t)| {
+                let (r, _) = on(n, t);
+                at.x >= r.min.x - 12.0 && at.x <= r.min.x + r.height() + 6.0 && at.y >= r.min.y - 12.0 && at.y <= r.max.y + 12.0
+            });
         }
     }
     // the wheel in the item guide scrolls the squares a row at a time and
@@ -4133,7 +4169,10 @@ pub fn menu_input(
         Kind::Slider { key, value, min, max } => {
             let range = max - min;
             let mut v = *value + step * range / 20.0 + c.slide as f64 * range * time.delta_secs() as f64 * 0.6;
-            if clicked {
+            if let Some(at) = slid {
+                // the same steps as the arrows take
+                v = min + (at * 20.0).round() / 20.0 * range;
+            } else if clicked && fingers.as_ref().is_none_or(|f| f.tapped.is_none()) {
                 v = *value + range / 10.0;
                 if v > *max + 1e-6 {
                     v = *min;
@@ -4462,6 +4501,29 @@ pub struct MenuButton(pub usize);
 /// on its left half steps back, on its right half steps on.
 #[derive(Component)]
 pub struct ChoiceBox;
+
+/// A slider to drag by touch, of the item with this number.
+#[derive(Component)]
+pub struct SliderTrack(pub usize);
+
+/// A list by touch, all of it, scrolled in its view; and the bar beside it.
+#[derive(Component)]
+pub struct TouchView;
+#[derive(Component)]
+pub struct TouchBar;
+
+/// Where a list a finger scrolls has got to.
+#[derive(Default)]
+pub struct TouchList {
+    /// Laid out for fingers whatever the device (the tests).
+    pub always: bool,
+    /// How far down it is.
+    pub y: f32,
+    /// Whose it is: another screen's or page's starts afresh.
+    pub key: String,
+    /// Just opened: the choice is brought into view.
+    pub find: bool,
+}
 
 /// One of a screen's pages, to click.
 #[derive(Component)]

@@ -242,7 +242,7 @@ pub fn draw(
     let win_h = windows.single().map(|w| w.height()).unwrap_or(720.0);
     let s = (win_h / 720.0).clamp(0.75, 2.5);
     if parts.is_none() {
-        let ctx = Ctx { s, fonts: fonts.clone(), qr: None, pad: controls.pad, logo_aspect: 4.0 };
+        let ctx = Ctx { s, fonts: fonts.clone(), qr: None, pad: controls.pad, logo_aspect: 4.0, touch: false, wide: 0.0 };
         let sq_image = images.add(image(SQUARE, SQUARE, square_data(h)));
         let mut strip = vec![];
         for y in 0..180u32 {
