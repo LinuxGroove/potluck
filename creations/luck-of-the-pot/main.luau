@@ -126,6 +126,34 @@ world.after(1, function()
 	})
 end)
 
+-- The camp where a story player respawns (the game starts them at CAMP_X,
+-- CAMP_Z): braziers round it, because creatures that fear light keep off,
+-- and standing there heals, so a night death isn't a loop.
+local CAMP_X, CAMP_Z = 199, 189
+local function surface(x: number, z: number): number
+	for y = 120, -60, -1 do
+		if world.block(vector.create(x, y, z)) ~= "Air" then
+			return y
+		end
+	end
+	return world.top(x, z)
+end
+world.after(3, function()
+	for _, d in { { -2, -2 }, { 2, -2 }, { -2, 2 }, { 2, 2 } } do
+		local x, z = CAMP_X + d[1], CAMP_Z + d[2]
+		world.set_block(vector.create(x, surface(x, z) + 1, z), "Brazier")
+	end
+end)
+world.every(2, function()
+	for _, p in world.players() do
+		local at = p.position
+		local dx, dz = at.x - CAMP_X, at.z - CAMP_Z
+		if dx * dx + dz * dz < 36 and world.health(p) < 20 then
+			world.heal(p, 1)
+		end
+	end
+end)
+
 -- The next undone story beat of a player's, or nil when the act is done.
 local function next_beat(p: world.Player): (string?, string)
 	for _, beat in STORY do
