@@ -18,7 +18,7 @@
   box.appendChild(read);
   var ctx = cv.getContext('2d');
   box.style.position = 'relative';
-  var KINDS = { green: ['The Green', '#7fe3b4'], arch: ['Arches', '#c9a0ff'], village: ['Villages', '#ffd166'], ruin: ['Ruins found', '#ff7a7a'] };
+  var KINDS = { green: ['The Green', '#7fe3b4'], arch: ['Arches', '#c9a0ff'], village: ['Villages', '#ffd166'], ruin: ['Ruins found', '#ff7a7a'], player: ['Players (a few minutes ago)', '#4cc9f0'] };
   var marks = [], shown = { green: true, arch: true, village: true, ruin: true };
   var layer = document.createElement('div');
   layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
@@ -225,7 +225,7 @@
   fetch(base).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
     if (!d) { read.textContent = 'There is no map for this world yet.'; return; }
     info = d;
-    marks = (d.markers || []).filter(function (m) { return m && typeof m.x === 'number' && typeof m.z === 'number' && typeof m.name === 'string'; });
+    marks = (d.markers || []).concat((d.players || []).map(function (p) { return { kind: 'player', name: p && p.name, x: p && p.x, z: p && p.z }; })).filter(function (m) { return m && typeof m.x === 'number' && typeof m.z === 'number' && typeof m.name === 'string'; });
     makeDots(); places();
     var b = d.bounds;
     view.x = (b[0] + b[2]) / 2; view.z = (b[1] + b[3]) / 2;

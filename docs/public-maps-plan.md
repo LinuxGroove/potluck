@@ -139,3 +139,9 @@ So **the whole island redraws in about 75 ms of one core**, and a nightly full r
 - **The real cost of "every world" is privacy and moderation, not CPU.** So the rule: every *official* world gets a map. Worlds we host for players are **off until the owner turns Share the map on** (one toggle; all-ages only, same rules as above). Maps are always rendered cheaply, but a player's private build shouldn't become public by default. If Ken wants it on by default for all-ages player worlds, that's one flag, and it needs the Hide controls (M4) first.
 
 Cost knobs, if a node ever feels it: `map_every` (default 5 minutes), a cap on tiles uploaded per hour per world, and `map = false` per world in `server.toml`.
+
+
+## Decisions from Ken (2026-12-24)
+
+- Only regular worlds get a map. Mini games (a world with no land, or one that runs only mini games) never do (`ServerConfig::has_map`).
+- Whether a world is all ages no longer decides if its map is public: every regular world on the fleet has one, unless `map = false` or staff hide it. Players still never show unless an adult turns on Show me on world maps, so this changes nothing about who can be seen. The market's filter is `SHOWN` in `maps.rs`.

@@ -321,3 +321,36 @@ pub fn markers(store: &crate::script::Store) -> Vec<Marker> {
     }
     out
 }
+
+/// How late a player shows on the public map, and how coarsely.
+pub const DOT_DELAY: f64 = 300.0;
+pub const DOT_GRID: i32 = 8;
+
+/// Where adults who asked to be on the public map were, kept so they can be
+/// shown late: a place is given out only once it is `DOT_DELAY` seconds
+/// old, and rounded to `DOT_GRID` blocks. Someone who has left or turned it off is
+/// dropped at once, whatever the old samples say. Callers pass only players who
+/// are adults, signed in and opted in; younger players never get here.
+#[derive(Default)]
+pub struct Dots {
+    seen: std::collections::VecDeque<(f64, Vec<(String, i32, i32)>)>,
+}
+
+impl Dots {
+    /// Notes who is where at `now` (seconds) and returns who to show.
+    pub fn step(&mut self, now: f64, here: Vec<(String, f32, f32)>) -> Vec<Marker> {
+        let now_here: Vec<String> = here.iter().map(|(h, _, _)| h.clone()).collect();
+        let here = here.into_iter().map(|(h, x, z)| (h, x.floor() as i32, z.floor() as i32)).collect();
+        self.seen.push_back((now, here));
+        // the newest sample that is old enough; older ones can go
+        while self.seen.len() > 1 && self.seen[1].0 <= now - DOT_DELAY {
+            self.seen.pop_front();
+        }
+        let Some((at, list)) = self.seen.front() else { return vec![] };
+        if *at > now - DOT_DELAY {
+            return vec![];
+        }
+        let round = |v: i32| v.div_euclid(DOT_GRID) * DOT_GRID + DOT_GRID / 2;
+        list.iter().filter(|(h, _, _)| now_here.contains(h)).map(|(h, x, z)| Marker { kind: "player", name: h.clone(), x: round(*x), z: round(*z) }).collect()
+    }
+}

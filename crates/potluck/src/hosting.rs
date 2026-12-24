@@ -278,6 +278,14 @@ impl ServerConfig {
         crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp, guests_bring: self.bring != Bring::Nobody, keep_inventory: self.keep_inventory }
     }
 
+    /// Whether this world gets a public map: ordinary worlds only, never a
+    /// mini game (no land, or only mini games running) and never one with
+    /// `map = false`. Whether it's all ages makes no difference.
+    pub fn has_map(&self) -> bool {
+        let game = crate::world::is_void(self.seed) || (self.base == "only" && !self.base_only.is_empty() && self.base_only.iter().all(|id| crate::creations::ON_REQUEST.contains(&id.as_str())));
+        self.map && !game
+    }
+
     /// The time of day `time` holds, as the clock has it.
     pub fn held_time(&self) -> Option<f32> {
         // a world that runs only mini games is always day unless `time` says otherwise

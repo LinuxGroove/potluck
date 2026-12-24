@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 89;
+pub const PROTOCOL: u32 = 90;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -171,6 +171,9 @@ pub enum Msg {
     /// A player wears these pieces now (to the host, PROTOCOL 61): ids, at
     /// most `MAX_WORN`, whose files follow as `PieceFile`s.
     Wear(Vec<String>),
+    /// Whether this player is on the world's public map (to the host,
+    /// PROTOCOL 90): only adults who turned it on, and never a younger player.
+    OnMap(bool),
     /// A piece's file, under its id (both ways): kept only when it's that
     /// file and passes the checks; the host gives it to each player once.
     PieceFile { id: String, file: String },
@@ -458,6 +461,8 @@ pub struct Remote {
     pub sneak: bool,
     /// Under 13, as the player said when they joined.
     pub young: bool,
+    /// Asked to show on the public map; kept only for adults (`Msg::OnMap`).
+    pub on_map: bool,
     /// Private messages and teleports to them are off (`Rules::quiet`).
     pub quiet: bool,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -549,7 +554,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -644,6 +649,7 @@ pub struct ClientNet {
     told_name: String,
     /// The pieces the host was last told this player wears.
     told_pieces: Vec<String>,
+    told_map: bool,
     /// The pass and choice the host was last told.
     told_tag: (String, String),
 }
@@ -671,6 +677,8 @@ pub struct Net {
     pub skin: Option<SkinId>,
     /// The pieces this player wears over it (`skins::keep`), told the same way.
     pub pieces: Vec<String>,
+    /// Whether they asked to show on the public map (`Settings::on_map`).
+    pub on_map: bool,
     /// The tag pass and choice this player wears a tag by (`skins::keep`):
     /// told to the host the same way.
     pub tag_pass: String,
@@ -712,7 +720,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
     }
 }
 
@@ -773,6 +781,7 @@ impl ClientNet {
             told: None,
             told_name: String::new(),
             told_pieces: vec![],
+            told_map: false,
             told_tag: Default::default(),
         }
     }
@@ -1648,6 +1657,13 @@ pub fn host_net(
                             if !new.is_empty() && !taken && !crate::ai::is_labeled(&new) {
                                 p.name = new;
                             }
+                        }
+                    }
+                }
+                Msg::OnMap(on) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
+                            p.on_map = on && !p.young && p.handle.is_some();
                         }
                     }
                 }
@@ -3253,6 +3269,13 @@ pub fn client_net(
             net.send_host(&Msg::Skin(s));
             if let Role::Client(c) = &mut net.role {
                 c.told = skin;
+            }
+        }
+        let on_map = net.on_map;
+        if matches!(&net.role, Role::Client(c) if c.welcomed && c.told_map != on_map) {
+            net.send_host(&Msg::OnMap(on_map));
+            if let Role::Client(c) = &mut net.role {
+                c.told_map = on_map;
             }
         }
         // and the pieces over it, with the files the host hasn't got

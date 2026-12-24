@@ -54,12 +54,13 @@ struct Saving {
 struct WebMap {
     keeper: Option<potluck::webmap::Keeper>,
     since: f32,
+    dots: potluck::webmap::Dots,
 }
 
 const MAP_EVERY: f32 = 30.0;
 
-fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>, scripts: Res<script::Scripts>) {
-    if !opts.cfg.map {
+fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>, scripts: Res<script::Scripts>, net: Res<net::Net>) {
+    if !opts.cfg.has_map() {
         return;
     }
     map.since += time.delta_secs();
@@ -75,6 +76,14 @@ fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Vo
     let text = serde_json::to_string(&marks).unwrap_or_default();
     let file = settings::data_dir().join("map").join("markers.json");
     if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) && keeper.has_tiles() {
+        let _ = std::fs::write(&file, text);
+    }
+    // adults who turned it on, shown late and roughly (`webmap::Dots`)
+    let here = net.remote_players().into_iter().filter(|p| p.on_map && !p.young).filter_map(|p| Some((p.handle.clone()?, p.pos.x, p.pos.z))).collect();
+    let dots = map.dots.step(time.elapsed_secs_f64(), here);
+    let text = serde_json::to_string(&dots).unwrap_or_default();
+    let file = settings::data_dir().join("map").join("players.json");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) && map.keeper.as_ref().is_some_and(|k| k.has_tiles()) {
         let _ = std::fs::write(&file, text);
     }
 }

@@ -126,6 +126,10 @@ pub struct Settings {
     /// Worlds shared from home always go through LinuxGroove's relay, so
     /// friends never see this computer's address. On for younger players.
     pub through_relay: bool,
+    /// Show this player (name and a rough place, a few minutes late) on
+    /// the public map of worlds that have one. Off unless they turn it on;
+    /// never for younger players.
+    pub on_map: bool,
     /// A parent can turn off sharing worlds from home.
     pub share_worlds: bool,
     /// A parent can turn off joining friends' worlds from home.
@@ -215,6 +219,7 @@ impl Default for Settings {
             world_who: "friends".into(),
             has_friends: false,
             through_relay: false,
+            on_map: false,
             share_worlds: true,
             join_worlds: true,
             friends_ok: true,

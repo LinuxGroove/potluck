@@ -159,3 +159,19 @@ fn the_map_marks_what_is_built_and_found_and_nothing_else() {
     store.data.entry("somebody-elses".into()).or_default().insert("villages".into(), serde_json::json!([{ "name": "Spam", "at": at(1.0, 1.0, 1.0), "built": true }]));
     assert_eq!(potluck::webmap::markers(&store).len(), 4);
 }
+
+#[test]
+fn players_show_five_minutes_late_rounded_and_only_while_here() {
+    use potluck::webmap::{Dots, DOT_DELAY, DOT_GRID};
+    let mut d = Dots::default();
+    let at = |x: f32| vec![("ann".to_string(), x, -13.0)];
+    assert!(d.step(0.0, at(100.0)).is_empty(), "nothing shows at once");
+    assert!(d.step(100.0, at(200.0)).is_empty());
+    // five minutes on, the first place is shown, not the newest, and roughly
+    let shown = d.step(DOT_DELAY, at(300.0));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].kind, "player");
+    assert_eq!((shown[0].x, shown[0].z), (100 / DOT_GRID * DOT_GRID + DOT_GRID / 2, -16 + DOT_GRID / 2));
+    // they turn it off or leave: gone at once
+    assert!(d.step(DOT_DELAY + 30.0, vec![]).is_empty());
+}
