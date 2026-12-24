@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Potluck world map (mockup)</title>
+<style>
+:root{--bg:#14181c;--sheet:#1b2127;--line:#2c353d;--ink:#e8eef2;--dim:#93a1ab;--mint:#7fe3b4}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.35 "Barlow","Helvetica Neue",Arial,sans-serif;overflow:hidden}
+.top{position:absolute;inset:0 0 auto 0;height:56px;background:var(--sheet);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 18px;z-index:5}
+.logo{font:800 20px "Bungee","Impact",sans-serif;letter-spacing:.04em;color:var(--mint)}
+.pick{display:flex;align-items:center;gap:10px;background:#232b32;border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-weight:600}
+.pick small{color:var(--dim);font-weight:500}.dot{width:9px;height:9px;border-radius:50%;background:var(--mint);display:inline-block}
+.sp{flex:1}.btn{background:var(--mint);color:#06281b;font-weight:700;border:0;border-radius:8px;padding:9px 14px}
+.ghost{background:#232b32;color:var(--ink);border:1px solid var(--line)}
+#map{position:absolute;inset:56px 0 0 0;background:#0b0e11}
+canvas{position:absolute;left:0;top:0;image-rendering:pixelated}
+#ov{position:absolute;inset:0;pointer-events:none}
+.panel{position:absolute;left:14px;top:70px;width:250px;background:rgba(27,33,39,.96);border:1px solid var(--line);border-radius:10px;padding:12px 14px;z-index:4}
+.panel h4{margin:0 0 8px;font:700 11px "Bungee",sans-serif;letter-spacing:.1em;color:var(--dim)}
+.row{display:flex;align-items:center;gap:9px;padding:5px 0}.row i{width:13px;height:13px;border-radius:3px;border:1px solid #fff4;display:inline-block}
+.row span{flex:1}.row b{color:var(--dim);font-weight:600}.hide{float:right;color:var(--mint);font-size:12px}
+.cb{width:15px;height:15px;border-radius:4px;background:var(--mint);position:relative}.cb.off{background:transparent;border:1px solid var(--dim)}
+.zoom{position:absolute;right:14px;top:70px;display:flex;flex-direction:column;gap:6px;z-index:4}
+.zoom div{width:36px;height:36px;border-radius:8px;background:var(--sheet);border:1px solid var(--line);display:grid;place-items:center;font:700 20px sans-serif}
+.read{position:absolute;left:14px;bottom:14px;background:rgba(27,33,39,.96);border:1px solid var(--line);border-radius:8px;padding:8px 12px;z-index:4;font-variant-numeric:tabular-nums;color:var(--dim)}
+.read b{color:var(--ink)}
+.scale{position:absolute;right:14px;bottom:14px;color:#fff;font-size:12px;z-index:4;text-align:right}.scale div{height:5px;border:2px solid #fff;border-top:0;width:96px;margin-left:auto;margin-top:3px}
+.compass{position:absolute;right:62px;top:70px;width:36px;height:36px;border-radius:50%;background:var(--sheet);border:1px solid var(--line);display:grid;place-items:center;font:700 14px sans-serif;color:var(--mint);z-index:4}
+.card{position:absolute;z-index:6;width:230px;background:var(--sheet);border:1px solid var(--mint);border-radius:10px;padding:10px 12px}
+.card h5{margin:0 0 3px;font-size:15px}.card p{margin:0;color:var(--dim);font-size:13px}
+.note{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(27,33,39,.96);border:1px solid var(--line);border-radius:8px;padding:7px 12px;z-index:4;color:var(--dim);font-size:13px;white-space:nowrap}
+body.phone .panel{left:0;right:0;top:auto;bottom:0;width:auto;border-radius:14px 14px 0 0;max-height:46%;overflow:hidden}
+body.phone .panel .grid{columns:2}
+body.phone .top{gap:8px;padding:0 10px}body.phone .logo,body.phone .top .ghost{display:none}
+body.phone .read,body.phone .scale,body.phone .note{display:none}body.phone .compass{right:10px}body.phone .zoom{right:10px;top:124px}
+body.phone .card{width:200px}
+.pl{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:5px;font-weight:700;font-size:12px;text-shadow:0 1px 2px #000,0 0 3px #000;color:#fff}
+.pl s{width:11px;height:11px;border-radius:50%;border:2px solid #fff;background:var(--c);display:block}
+.mk{position:absolute;transform:translate(-50%,-50%);font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap;text-align:center}
+.mk s{display:block;margin:0 auto 1px;width:14px;height:14px;border:2px solid #fff;background:var(--c)}
+</style></head><body>
+<div class="top">
+ <div class="logo">POTLUCK</div>
+ <div class="pick"><span class="dot"></span> Green Isle <small>pot1 · 14 online · all ages</small></div>
+ <div class="pick ghost">Worlds ▾</div><div class="sp"></div>
+ <div class="pick ghost">Search places</div>
+ <button class="btn">Join this world</button>
+</div>
+<div id="map"><canvas id="c"></canvas><div id="ov"></div></div>
+<div class="panel"><h4>MAP LAYERS <span class="hide">Hide all</span></h4><div class="grid" id="layers"></div></div>
+<div class="zoom"><div>+</div><div>−</div><div style="font-size:13px">⌂</div></div><div class="compass">N</div>
+<div class="read">x <b id="rx">112</b> · z <b id="rz">-48</b> · <b id="rb">Meadow</b> · surface</div>
+<div class="scale">50 blocks<div></div></div>
+<div class="note" id="note">Updated 4 minutes ago · only places players have explored</div>
+<script>
+const Q=new URLSearchParams(location.search),V=Q.get('view')||'main';
+if(V==='phone')document.body.classList.add('phone');
+// terrain, same colours as map::Palette::default
+function R(x,z,s){let h=Math.sin(x*127.1+z*311.7+s*74.7)*43758.5453;return h-Math.floor(h)}
+function N(x,z,s){const xi=Math.floor(x),zi=Math.floor(z),fx=x-xi,fz=z-zi,u=fx*fx*(3-2*fx),v=fz*fz*(3-2*fz);
+ const a=R(xi,zi,s),b=R(xi+1,zi,s),c=R(xi,zi+1,s),d=R(xi+1,zi+1,s);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+function F(x,z,s,o){let t=0,a=1,n=0;for(let i=0;i<o;i++){t+=N(x,z,s+i)*a;n+=a;a*=.5;x*=2;z*=2}return t/n}
+const W=640,H=480,OX=160,OZ=120; // world window in blocks
+const hgt=new Float32Array(W*H),col=new Uint8ClampedArray(W*H*4);
+function inIsle(x,z){const dx=(x-OX-192)/200,dz=(z-OZ-192)/200;return 1-Math.hypot(dx,dz)}
+function explored(x,z){ // fog: island, plus patches the players walked to
+ if(inIsle(x,z)>-.18)return true;
+ const P=[[560,330,110],[100,320,80],[470,70,90],[330,430,60]];
+ return P.some(p=>Math.hypot(x-p[0],z-p[1])<p[2]*(.8+.4*N(x*.05,z*.05,9)))}
+for(let z=0;z<H;z++)for(let x=0;x<W;x++){
+ let e=inIsle(x,z)*.62+ (F(x*.02,z*.02,3,4)-.5)*.75;
+ if(x>420)e=Math.max(e,F(x*.015,z*.015,8,4)*.9-.28); // mainland to the east
+ hgt[z*W+x]=e}
+const pal={grass:[96,142,62],leaf:[58,108,46],pine:[44,84,56],sand:[219,204,152],stone:[124,124,126],snow:[238,242,248],water:[48,98,170],dirt:[122,88,58],plank:[176,136,86],road:[170,158,126]};
+const put=(i,c,k=1)=>{col[i]=c[0]*k;col[i+1]=c[1]*k;col[i+2]=c[2]*k;col[i+3]=255};
+const roads=[[300,300,330,360],[330,360,380,380],[300,300,250,260],[250,260,230,200]];
+for(let z=0;z<H;z++)for(let x=0;x<W;x++){
+ const i=(z*W+x)*4,e=hgt[z*W+x];
+ if(!explored(x,z)){put(i,[13,16,20]);continue}
+ const nb=hgt[Math.max(0,z-1)*W+x];const sl=Math.max(.8,Math.min(1.18,1+(e-nb)*5)); // lit from the north
+ const tr=F(x*.18,z*.18,5,2);
+ if(e<-.02){const d=Math.min(1,-e*3);put(i,[pal.water[0]*(1-.5*d),pal.water[1]*(1-.45*d),pal.water[2]*(1-.3*d)])}
+ else if(e<.035)put(i,pal.sand,sl);
+ else if(e>.4)put(i,e>.52?pal.snow:pal.stone,sl);
+ else{const f=F(x*.03,z*.03,11,3);
+  if(f>.52&&tr>.52)put(i,f>.6?pal.pine:pal.leaf,sl*.95);else put(i,pal.grass,sl*(.94+.1*tr))}
+}
+// village (planks and roofs), the Green (road + wool), farm
+function blob(cx,cz,w,h,c){for(let z=cz;z<cz+h;z++)for(let x=cx;x<cx+w;x++)put((z*W+x)*4,c)}
+const GREEN=[352,312];blob(GREEN[0]-18,GREEN[1]-12,36,24,pal.road);blob(GREEN[0]-6,GREEN[1]-4,12,8,[190,52,52]);
+for(const r of roads){const n=60;for(let t=0;t<=n;t++){const x=Math.round(r[0]+(r[2]-r[0])*t/n),z=Math.round(r[1]+(r[3]-r[1])*t/n);blob(x-1,z-1,3,3,pal.road)}}
+[[290,255],[300,262],[312,254],[272,266],[255,230],[262,214]].forEach(([x,z])=>blob(x,z,9,7,pal.plank));
+[[388,356,14,10],[406,360,14,10],[388,372,14,8]].forEach(([x,z,w,h])=>blob(x,z,w,h,[96,66,42]));
+// ruin + ore-free surface only: no caves are drawn
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const off=document.createElement('canvas');off.width=W;off.height=H;off.getContext('2d').putImageData(new ImageData(col,W,H),0,0);
+const mapEl=document.getElementById('map');
+let s=V==='phone'?1.1:2.0,cx=GREEN[0]+60,cz=GREEN[1]-20; // centre in window coords
+if(V==='world'){s=1.5;cx=330;cz=250}
+function draw(){const w=mapEl.clientWidth,h=mapEl.clientHeight;c.width=w;c.height=h;ctx.imageSmoothingEnabled=false;
+ ctx.fillStyle='#0b0e11';ctx.fillRect(0,0,w,h);
+ ctx.drawImage(off,w/2-cx*s,h/2-cz*s,W*s,H*s);
+ if(Q.get('grid')){ctx.strokeStyle='rgba(255,255,255,.12)';for(let g=0;g<W;g+=32){let X=w/2+(g-cx)*s;ctx.beginPath();ctx.moveTo(X,0);ctx.lineTo(X,h);ctx.stroke()}}
+ const ov=document.getElementById('ov');ov.innerHTML='';
+ const P=(x,z)=>[w/2+(x-cx)*s,h/2+(z-cz)*s];
+ const add=(x,z,html,cls='mk')=>{const [X,Z]=P(x,z);const d=document.createElement('div');d.className=cls;d.style.left=X+'px';d.style.top=Z+'px';d.innerHTML=html;ov.appendChild(d);return d};
+ const L=layers.filter(l=>l.on);const on=k=>L.some(l=>l.k===k);
+ if(on('spawn'))add(GREEN[0],GREEN[1]-26,'<s style="--c:#ffd24a;border-radius:50%"></s>The Green');
+ if(on('arch'))[[-16,-12],[-5,-12],[5,-12],[16,-12]].forEach(a=>add(GREEN[0]+a[0]*1.0,GREEN[1]+a[1]+30,'<s style="--c:#c28cff;width:8px;height:10px"></s>'));
+ if(on('vil'))[[285,238,'Brindle'],[258,198,'Fenwick']].forEach(v=>add(v[0],v[1],'<s style="--c:#e8a15a"></s>'+v[2]));
+ if(on('ruin'))[[200,330,'Old Green'],[540,300,'Vine shrine']].forEach(v=>add(v[0],v[1],'<s style="--c:#9aa7b0;transform:rotate(45deg)"></s>'+v[2]));
+ if(on('way'))[[420,366,'Farm'],[330,205,'Lighthouse']].forEach(v=>add(v[0],v[1],'<s style="--c:#5fd0ff;border-radius:3px 3px 50% 50%"></s>'+v[2]));
+ if(on('play'))[[360,330,'Marlo','#ff6b6b'],[300,258,'quinnbee','#ffd24a'],[425,368,'Tess','#7fe3b4'],[250,222,'Kit','#5fd0ff']].forEach(p=>{const d=add(p[0],p[1],'<s style="--c:'+p[3]+'"></s>'+p[2],'pl');});
+ if(Q.get('card')){const [X,Z]=P(285,238);const d=document.createElement('div');d.className='card';d.style.left=(X+16)+'px';d.style.top=(Z-18)+'px';
+  d.innerHTML='<h5>Brindle</h5><p>Village · found by 31 players</p><p style="margin-top:6px">x 285 · z 238 · 7 houses</p><p style="margin-top:8px;color:#7fe3b4;font-weight:700">Copy position · Open in Potluck</p>';ov.appendChild(d);d.style.pointerEvents='auto'}
+}
+const layers=[
+ {k:'spawn',n:'Spawn and the Green',c:'#ffd24a',on:1,v:1},{k:'arch',n:'Arches and portals',c:'#c28cff',on:1,v:4},
+ {k:'vil',n:'Villages',c:'#e8a15a',on:1,v:6},{k:'ruin',n:'Ruins found',c:'#9aa7b0',on:1,v:9},
+ {k:'way',n:'Places (set by staff or the owner)',c:'#5fd0ff',on:1,v:12},{k:'play',n:'Players (opted in)',c:'#7fe3b4',on:V!=='nolayer',v:4},
+ {k:'biome',n:'Biomes',c:'#6fa56f',on:0,v:11},{k:'busy',n:'Busy areas',c:'#ff8a5c',on:V==='busy',v:8}];
+document.getElementById('layers').innerHTML=layers.map(l=>`<div class="row"><div class="cb ${l.on?'':'off'}"></div><i style="background:${l.c}"></i><span>${l.n}</span><b>${l.v}</b></div>`).join('');
+if(V==='busy'){/* heat shown over the picture */}
+addEventListener('resize',draw);draw();
+if(V==='busy'){const w=mapEl.clientWidth,h=mapEl.clientHeight;const g=ctx;[[GREEN[0],GREEN[1],70,.5],[420,366,40,.4],[290,255,45,.35]].forEach(([x,z,r,a])=>{const X=w/2+(x-cx)*s,Z=h/2+(z-cz)*s,gr=g.createRadialGradient(X,Z,0,X,Z,r*s);gr.addColorStop(0,'rgba(255,120,60,'+a+')');gr.addColorStop(1,'rgba(255,120,60,0)');g.fillStyle=gr;g.fillRect(0,0,w,h)});document.getElementById('note').textContent='Busy areas: where blocks changed this week'}
+if(V==='world'){document.querySelector('.panel').style.display='none';document.getElementById('note').textContent='Zoomed out: the island, the mainland to the east, and the lands players walked to'}
+</script></body></html>

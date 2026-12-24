@@ -21,6 +21,11 @@ use crate::supervisor::Shared;
 /// Seconds between heartbeats.
 pub const BEAT: u64 = 15;
 
+/// Tiles in one call to the market (about 40 KB each as PNG).
+/// Seconds between a node's looks at its worlds' maps.
+const MAP_EVERY: u64 = 60;
+const MAP_BATCH: usize = 64;
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ActionKind {
@@ -245,6 +250,48 @@ impl Node {
         Ok(())
     }
 
+    /// Sends a world's web map to the market (`webmap::Keeper` writes it in
+    /// the world's `map/` folder): asks what the market has, then sends the
+    /// tiles that changed since, a few at a time. Returns how many tiles went.
+    pub fn send_map(&self, id: &str, folder: &Path, all_ages: bool) -> Result<usize, String> {
+        let dir = folder.join("map");
+        let Some(index) = std::fs::read_to_string(dir.join("index.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return Ok(0) };
+        let rev = index["rev"].as_u64().unwrap_or(0);
+        let tiles: BTreeMap<String, u64> = serde_json::from_value(index["tiles"].clone()).unwrap_or_default();
+        let have = self.get_json(&format!("/api/fleet/map/{id}"))?["rev"].as_u64().unwrap_or(0);
+        if have == rev {
+            return Ok(0);
+        }
+        // a market that's ahead of us has an older world's map: send it all
+        let from = if have > rev { 0 } else { have };
+        let mut todo: Vec<&String> = tiles.iter().filter(|(_, r)| **r > from).map(|(n, _)| n).collect();
+        todo.sort();
+        let mut sent = 0;
+        let batches: Vec<&[&String]> = if todo.is_empty() { vec![&[]] } else { todo.chunks(MAP_BATCH).collect() };
+        let n = batches.len();
+        for (i, batch) in batches.into_iter().enumerate() {
+            let mut files = serde_json::Map::new();
+            for name in batch {
+                if let Ok(png) = std::fs::read(dir.join(format!("{name}.png"))) {
+                    files.insert((*name).clone(), serde_json::Value::String(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png)));
+                }
+            }
+            sent += files.len();
+            self.post("/api/fleet/map", &serde_json::json!({ "world": id, "rev": rev, "reset": have > rev, "bounds": index["bounds"], "max_zoom": index["max_zoom"], "tile": index["tile"], "all_ages": all_ages, "tiles": files, "last": i + 1 == n }))?;
+        }
+        Ok(sent)
+    }
+
+    fn get_json(&self, path: &str) -> Result<serde_json::Value, String> {
+        let mut r = self.agent.get(&format!("{}{path}", self.market)).header("Authorization", &self.auth()).call().map_err(|e| e.to_string())?;
+        let status = r.status().as_u16();
+        let v: serde_json::Value = r.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::Value::Null);
+        if status >= 400 {
+            return Err(v["error"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("the market answered {status}")));
+        }
+        Ok(v)
+    }
+
     /// The newest backup of a world, into its folder here.
     pub fn restore(&self, a: &Action) -> Result<(), String> {
         let t: toml::Table = toml::from_str(&a.table).map_err(|e| e.message().to_string())?;
@@ -321,6 +368,7 @@ impl Node {
         std::thread::spawn(move || {
             let mut last_backup: BTreeMap<String, Instant> = BTreeMap::new();
             let mut failing = false;
+            let mut last_map = Instant::now() - Duration::from_secs(MAP_EVERY);
             while !stop.load(Ordering::SeqCst) {
                 // the market takes a backup only of worlds it has heard of, and
                 // the first beat goes out before any world is up
@@ -350,6 +398,18 @@ impl Node {
                                     last_backup.insert(id.clone(), Instant::now());
                                 }
                                 Err(e) => eprintln!("potluck-server: couldn't back {id} up ({e})"),
+                            }
+                        }
+                    }
+                }
+                if !failing && last_map.elapsed() >= Duration::from_secs(MAP_EVERY) {
+                    last_map = Instant::now();
+                    let worlds: Vec<(String, bool)> = shared.lock().unwrap().worlds.iter().filter(|(_, (_, _, c))| c.map).map(|(id, (_, _, c))| (id.clone(), c.all_ages)).collect();
+                    let folders = shared.lock().unwrap().folders.clone();
+                    for (id, all_ages) in worlds {
+                        if let Some(folder) = folders.get(&id) {
+                            if let Err(e) = self.send_map(&id, folder, all_ages) {
+                                eprintln!("potluck-server: couldn't send {id}'s map ({e})");
                             }
                         }
                     }

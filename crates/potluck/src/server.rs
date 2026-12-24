@@ -48,6 +48,30 @@ struct Saving {
     since: f32,
 }
 
+/// The web map's tiles for this world, drawn every `MAP_EVERY` seconds
+/// from what changed.
+#[derive(Resource, Default)]
+struct WebMap {
+    keeper: Option<potluck::webmap::Keeper>,
+    since: f32,
+}
+
+const MAP_EVERY: f32 = 30.0;
+
+fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>) {
+    if !opts.cfg.map {
+        return;
+    }
+    map.since += time.delta_secs();
+    if map.since < MAP_EVERY && map.keeper.is_some() {
+        return;
+    }
+    map.since = 0.0;
+    let keeper = map.keeper.get_or_insert_with(|| potluck::webmap::Keeper::open(&settings::data_dir().join("map")));
+    let palette = potluck::map::Palette::default();
+    keeper.step(&mut voxels, &palette);
+}
+
 fn arg(args: &[String], key: &str, env: &str) -> Option<String> {
     args.iter().find_map(|a| a.strip_prefix(&format!("--{key}=")).map(|s| s.to_string())).or_else(|| std::env::var(env).ok().filter(|v| !v.is_empty()))
 }
@@ -88,6 +112,8 @@ const HELP: &str = "Options (or the POTLUCK_* environment variables; these win o
   --test=CREATION      run a creation's own tests (its test.luau) in a fresh world
                        and stop: an id, a folder, or all for every one that has
                        tests. It ends with 1 if any failed, for scripts and CI
+  --map=DIR            draw the world's web map into DIR (z/x/y.png tiles) and stop:
+                       the island from --seed, or a saved world with --world=FILE
   --trial=CODE[@N]     try a game from the market for the Arcade: its own tests,
                        then --bots=N bots playing it for a minute, and print how
                        it went as JSON (the fleet's nodes run this themselves)
@@ -204,6 +230,10 @@ fn main() {
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--test=")) {
         let seed = arg(&args, "seed", "POTLUCK_SEED").and_then(|s| s.parse().ok()).unwrap_or(SEED);
         std::process::exit(potluck::cli::test("potluck-server", what, seed));
+    }
+    if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--map=")) {
+        let seed = arg(&args, "seed", "POTLUCK_SEED").and_then(|s| s.parse().ok()).unwrap_or(SEED);
+        std::process::exit(potluck::cli::map("potluck-server", out, args.iter().find_map(|a| a.strip_prefix("--world=")), seed));
     }
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--typecheck=")) {
         std::process::exit(potluck::cli::typecheck("potluck-server", what));
@@ -485,8 +515,9 @@ fn main() {
     app.insert_resource(s)
         .insert_resource(Opts { cfg, market_key, pinned, link, node_dir })
         .init_resource::<Saving>()
+        .init_resource::<WebMap>()
         .add_systems(Startup, (open, bring_saved, bring_pinned).chain().after(start_marker))
-        .add_systems(Update, (clock, log_toasts, autosave).after(Sim));
+        .add_systems(Update, (clock, log_toasts, autosave, webmap).after(Sim));
     app.add_systems(Startup, start_marker);
     if let Some((cfg, link)) = listing {
         app.insert_resource(Listing { cfg, link, since: 55.0, busy: Arc::new(AtomicBool::new(false)), own_boards }).add_systems(Update, list_on_market.after(Sim));

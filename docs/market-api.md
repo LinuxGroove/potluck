@@ -25,11 +25,24 @@ The market is a separate service, and its code is private (`LinuxGroove/potluck-
 | Worlds shared from home | `/api/worlds`, `/api/worlds/share`, `/api/worlds/join`, `/api/worlds/invite`, `/api/worlds/stop`, `/api/relay/allow` | The game, the relay |
 | Servers | `/api/pass`, `/api/servers`, `/api/servers/heartbeat`, `/api/servers/boards`, `/api/servers/saves`, `/api/games/hosted`, `/api/official` | The game, `potluck-server` |
 | The fleet | `/api/fleet/heartbeat`, `/api/fleet/worlds`, `/api/fleet/wait`, `/api/fleet/manifest`, `/api/fleet/files/*` | `potluck-server` on fleet nodes |
+| Web maps | `/api/fleet/map` (POST), `/api/fleet/map/{world}` (GET) | `potluck-server` on fleet nodes |
 | Saves, shop, video, arcade | `/api/c/{code}/owned`, `/api/arcade/*`, `/api/video`, `/api/video/*`, `/api/rights` | The game |
 | Play test feedback | `/api/playtest/feedback` | The game's play test recorder |
-| Public, anonymous | `/api/public/creations`, `/api/public/creations/{code}`, `/api/public/discover`, `/api/public/games`, `/api/public/servers`, `/api/public/boards`, `/api/public/jams`, `/api/public/removed`, `/api/public/schedule` | The website |
+| Public, anonymous | `/api/public/creations`, `/api/public/creations/{code}`, `/api/public/discover`, `/api/public/games`, `/api/public/servers`, `/api/public/boards`, `/api/public/jams`, `/api/public/removed`, `/api/public/schedule`, `/api/public/maps`, `/api/public/map/{world}`, `/api/public/map/{world}/{z}/{x}/{y}.png` | The website, the map page |
 
 The list is the market's route table when this was written; the reference client is what decides what a call means.
+
+## Web maps
+
+A fleet node draws each of its worlds from above (`webmap.rs`, tiles of 256 x 256 pixels, zoom 0 a pixel a block up to zoom 4; the surface only) and sends the tiles to the market, which serves them on the public map page (docs/public-maps-plan.md). A world's `map = false` in `server.toml` keeps it off.
+
+- **`GET /api/fleet/map/{world}`** (fleet node token): `{ "rev": n }`, the newest complete map the market has of that world (0 for none).
+- **`POST /api/fleet/map`** (fleet node token), JSON: `world` (the world's id), `rev` (the node's number for this drawing; each tile's own revision is the `rev` it last changed in), `reset` (true when the market's `rev` is ahead of the node's: the world was put back from an older backup, so this is every tile and the market drops the ones it has), `bounds` (`[west, north, east, south]` in blocks), `max_zoom`, `tile` (256), `all_ages`, `tiles` (`"z/x/y"` to a base64 PNG; at most 64 a call and 4 MB) and `last`. A drawing may arrive in several calls with the same `rev`; the market keeps the tiles at once but takes `rev` as its own only on the call with `last: true`, so a node that stops halfway sends the rest next time. The node sends only tiles whose revision is above the market's `rev`.
+- **`GET /api/public/maps`**: `{ "maps": [{ "world", "name", "bounds", "updated" }] }`, the worlds with a map the public may see.
+- **`GET /api/public/map/{world}`**: `{ "world", "name", "rev", "bounds", "max_zoom", "tile", "updated" }`.
+- **`GET /api/public/map/{world}/{z}/{x}/{y}.png`**: one tile, cached for a minute (`Cache-Control: public, max-age=60`). No tile there is a 404, and the page draws the sea.
+
+The public calls follow the same all-ages rule as the others: a world the market hasn't marked for all ages, or that staff hid, answers 404. The tiles show the surface and nothing else: no caves, ores, signs, notes, creatures or players, and nothing a younger player did is marked on them.
 
 ## Test mode
 
