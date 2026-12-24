@@ -124,3 +124,38 @@ fn the_keeper_writes_tiles_and_says_which_moved() {
     assert_eq!(index(&dir)["tiles"], now["tiles"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn at(x: f64, y: f64, z: f64) -> serde_json::Value {
+    serde_json::json!({ "__vector": [x, y, z] })
+}
+
+#[test]
+fn the_map_marks_what_is_built_and_found_and_nothing_else() {
+    let mut store = potluck::script::Store::default();
+    store.data.entry("villagers".into()).or_default().insert(
+        "villages".into(),
+        serde_json::json!([
+            { "name": "Oakbridge", "at": at(500.0, 30.0, -300.0), "built": true },
+            { "name": "Not yet", "at": at(900.0, 30.0, 900.0), "built": false },
+        ]),
+    );
+    let ruins = store.data.entry("far-ruins".into()).or_default();
+    ruins.insert(
+        "ruins".into(),
+        serde_json::json!([
+            { "land": "gold", "at": at(2000.0, 40.0, 100.0), "built": true },
+            { "land": "swamp", "at": at(-800.0, 40.0, 700.0), "built": true },
+            { "land": "glare", "at": at(3000.0, 40.0, 0.0), "built": false },
+        ]),
+    );
+    // the swamp's cache is still shut, near its ruin
+    ruins.insert("caches".into(), serde_json::json!({ "-795,41,705": "swamp" }));
+    let m = potluck::webmap::markers(&store);
+    let kinds: Vec<(&str, &str)> = m.iter().map(|m| (m.kind, m.name.as_str())).collect();
+    assert_eq!(kinds, [("green", "The Green"), ("arch", "The arches"), ("village", "Oakbridge"), ("ruin", "Lamplighter's rest")]);
+    let v = m.iter().find(|m| m.kind == "village").unwrap();
+    assert_eq!((v.x, v.z), (500, -300));
+    // another creation's store, even one that looks the same, marks nothing
+    store.data.entry("somebody-elses".into()).or_default().insert("villages".into(), serde_json::json!([{ "name": "Spam", "at": at(1.0, 1.0, 1.0), "built": true }]));
+    assert_eq!(potluck::webmap::markers(&store).len(), 4);
+}

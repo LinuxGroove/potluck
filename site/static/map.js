@@ -17,6 +17,86 @@
   read.className = 'map-read';
   box.appendChild(read);
   var ctx = cv.getContext('2d');
+  box.style.position = 'relative';
+  var KINDS = { green: ['The Green', '#7fe3b4'], arch: ['Arches', '#c9a0ff'], village: ['Villages', '#ffd166'], ruin: ['Ruins found', '#ff7a7a'] };
+  var marks = [], shown = { green: true, arch: true, village: true, ruin: true };
+  var layer = document.createElement('div');
+  layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+  box.appendChild(layer);
+  var panel = document.createElement('div');
+  panel.style.cssText = 'position:absolute;left:10px;top:10px;max-width:220px;background:rgba(27,33,39,.94);color:#e8eef2;border:1px solid #2c353d;border-radius:10px;padding:10px 12px;font:14px/1.4 sans-serif;z-index:3';
+  box.appendChild(panel);
+  var card = document.createElement('div');
+  card.style.cssText = 'position:absolute;right:10px;bottom:34px;display:none;max-width:260px;background:rgba(27,33,39,.96);color:#e8eef2;border:1px solid #7fe3b4;border-radius:10px;padding:10px 12px;font:14px/1.4 sans-serif;z-index:4';
+  box.appendChild(card);
+  var el = function (tag, text, css) { var e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; };
+  var showCard = function (m) {
+    card.textContent = '';
+    card.appendChild(el('b', m.name));
+    card.appendChild(el('div', KINDS[m.kind] ? KINDS[m.kind][0] : m.kind, 'color:#93a1ab'));
+    card.appendChild(el('div', 'x ' + m.x + '  z ' + m.z));
+    var row = el('div', '', 'margin-top:6px;display:flex;gap:8px');
+    var copy = el('button', 'Copy position', 'cursor:pointer');
+    copy.onclick = function () { var t = m.x + ' ' + m.z; if (navigator.clipboard) navigator.clipboard.writeText(t); copy.textContent = 'Copied'; };
+    var go = el('button', 'Go there', 'cursor:pointer');
+    go.onclick = function () { view.x = m.x; view.z = m.z; view.s = Math.max(view.s, 1); clamp(); };
+    var close = el('button', 'Close', 'cursor:pointer');
+    close.onclick = function () { card.style.display = 'none'; };
+    [copy, go, close].forEach(function (b) { row.appendChild(b); });
+    card.appendChild(row);
+    card.style.display = 'block';
+  };
+  var places = function () {
+    panel.textContent = '';
+    panel.appendChild(el('b', 'Layers'));
+    Object.keys(KINDS).forEach(function (k) {
+      var n = marks.filter(function (m) { return m.kind === k; }).length;
+      if (!n) return;
+      var l = el('label', '', 'display:flex;gap:8px;align-items:center;margin-top:4px;cursor:pointer');
+      var c = document.createElement('input'); c.type = 'checkbox'; c.checked = shown[k];
+      c.onchange = function () { shown[k] = c.checked; dirty = true; };
+      l.appendChild(c);
+      l.appendChild(el('span', KINDS[k][0], 'flex:1'));
+      l.appendChild(el('span', String(n), 'color:#93a1ab'));
+      panel.appendChild(l);
+    });
+    if (!marks.length) return;
+    var q = document.createElement('input');
+    q.type = 'search'; q.placeholder = 'Find a place'; q.style.cssText = 'margin-top:8px;width:100%;box-sizing:border-box';
+    var list = el('div', '', 'margin-top:4px;max-height:160px;overflow:auto');
+    var fill = function () {
+      list.textContent = '';
+      var t = q.value.trim().toLowerCase();
+      marks.filter(function (m) { return t && m.name.toLowerCase().indexOf(t) >= 0; }).slice(0, 8).forEach(function (m) {
+        var b = el('button', m.name, 'display:block;width:100%;text-align:left;cursor:pointer;margin-top:2px');
+        b.onclick = function () { view.x = m.x; view.z = m.z; view.s = Math.max(view.s, 1); clamp(); showCard(m); };
+        list.appendChild(b);
+      });
+    };
+    q.oninput = fill;
+    panel.appendChild(q); panel.appendChild(list);
+  };
+  var dots = [];
+  var place = function () {
+    var s = scale(), d = window.devicePixelRatio || 1, w = cv.width / d, h = cv.height / d;
+    dots.forEach(function (o) {
+      var vis = shown[o.m.kind];
+      var x = (o.m.x - view.x) * s / d + w / 2, y = (o.m.z - view.z) * s / d + h / 2;
+      if (!vis || x < -20 || y < -20 || x > w + 20 || y > h + 20) { o.e.style.display = 'none'; return; }
+      o.e.style.display = 'block';
+      o.e.style.left = x + 'px'; o.e.style.top = y + 'px';
+    });
+  };
+  var makeDots = function () {
+    layer.textContent = '';
+    dots = marks.map(function (m) {
+      var b = el('button', '', 'position:absolute;transform:translate(-50%,-50%);width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:' + (KINDS[m.kind] || ['', '#fff'])[1] + ';padding:0;cursor:pointer;pointer-events:auto');
+      b.title = m.name; b.setAttribute('aria-label', m.name);
+      b.onclick = function () { showCard(m); };
+      layer.appendChild(b);
+      return { m: m, e: b };
+    });
+  };
   var info = null, view = { x: 192, z: 192, s: 1 }, tiles = {}, dirty = true;
   var MIN = 1 / 16, MAX = 8;
 
@@ -65,6 +145,7 @@
     ctx.fillRect(bx, by, px, 3);
     ctx.font = (12 * (window.devicePixelRatio || 1)) + 'px sans-serif';
     ctx.fillText(bar + ' blocks', bx, by - 6);
+    place();
   };
   var clamp = function () {
     if (!info) return;
@@ -144,6 +225,8 @@
   fetch(base).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
     if (!d) { read.textContent = 'There is no map for this world yet.'; return; }
     info = d;
+    marks = (d.markers || []).filter(function (m) { return m && typeof m.x === 'number' && typeof m.z === 'number' && typeof m.name === 'string'; });
+    makeDots(); places();
     var b = d.bounds;
     view.x = (b[0] + b[2]) / 2; view.z = (b[1] + b[3]) / 2;
     var fit = Math.min(cv.width / Math.max(1, b[2] - b[0]), cv.height / Math.max(1, b[3] - b[1])) / (window.devicePixelRatio || 1);

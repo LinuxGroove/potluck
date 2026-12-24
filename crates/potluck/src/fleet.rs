@@ -149,6 +149,8 @@ pub struct Node {
     /// It takes players' games from the Arcade.
     arcade: bool,
     agent: ureq::Agent,
+    /// The markers last sent for each world, so only a change is sent again.
+    markers: Mutex<BTreeMap<String, String>>,
 }
 
 impl Node {
@@ -173,6 +175,7 @@ impl Node {
             paths: cfg.multi.world_paths && !cfg.address.is_empty(),
             arcade: f.arcade && cfg.multi.world_paths && !cfg.address.is_empty(),
             agent,
+            markers: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -280,6 +283,18 @@ impl Node {
             self.post("/api/fleet/map", &serde_json::json!({ "world": id, "rev": rev, "reset": have > rev, "bounds": index["bounds"], "max_zoom": index["max_zoom"], "tile": index["tile"], "all_ages": all_ages, "tiles": files, "last": i + 1 == n }))?;
         }
         Ok(sent)
+    }
+
+    /// Sends what the world's map marks (`map/markers.json`) when it has changed.
+    pub fn send_markers(&self, id: &str, folder: &Path) -> Result<(), String> {
+        let Ok(text) = std::fs::read_to_string(folder.join("map").join("markers.json")) else { return Ok(()) };
+        if self.markers.lock().unwrap().get(id) == Some(&text) {
+            return Ok(());
+        }
+        let Ok(marks) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
+        self.post("/api/fleet/map/markers", &serde_json::json!({ "world": id, "markers": marks }))?;
+        self.markers.lock().unwrap().insert(id.to_string(), text);
+        Ok(())
     }
 
     fn get_json(&self, path: &str) -> Result<serde_json::Value, String> {
@@ -408,7 +423,7 @@ impl Node {
                     let folders = shared.lock().unwrap().folders.clone();
                     for (id, all_ages) in worlds {
                         if let Some(folder) = folders.get(&id) {
-                            if let Err(e) = self.send_map(&id, folder, all_ages) {
+                            if let Err(e) = self.send_map(&id, folder, all_ages).and_then(|_| self.send_markers(&id, folder)) {
                                 eprintln!("potluck-server: couldn't send {id}'s map ({e})");
                             }
                         }

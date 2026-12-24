@@ -58,7 +58,7 @@ struct WebMap {
 
 const MAP_EVERY: f32 = 30.0;
 
-fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>) {
+fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>, scripts: Res<script::Scripts>) {
     if !opts.cfg.map {
         return;
     }
@@ -70,6 +70,13 @@ fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Vo
     let keeper = map.keeper.get_or_insert_with(|| potluck::webmap::Keeper::open(&settings::data_dir().join("map")));
     let palette = potluck::map::Palette::default();
     keeper.step(&mut voxels, &palette);
+    // what the map marks, written beside the tiles for the node to send
+    let marks = potluck::webmap::markers(&scripts.shared.lock().unwrap().store);
+    let text = serde_json::to_string(&marks).unwrap_or_default();
+    let file = settings::data_dir().join("map").join("markers.json");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) && keeper.has_tiles() {
+        let _ = std::fs::write(&file, text);
+    }
 }
 
 fn arg(args: &[String], key: &str, env: &str) -> Option<String> {
