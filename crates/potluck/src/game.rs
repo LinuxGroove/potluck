@@ -2927,6 +2927,10 @@ pub fn do_acts(
                 settings.lighting_chosen = true;
                 settings.save();
             }
+            Act::TouchGlass => {
+                settings.touch_glass = crate::touch::next_glass(&settings.touch_glass).into();
+                settings.save();
+            }
             Act::Vitals => {
                 settings.vitals = crate::vitals::next_style(&settings.vitals).into();
                 settings.save();

@@ -7934,6 +7934,7 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::map::map_acts);
     check(crate::map::refresh);
     check(crate::map::make_room);
+    crate::touch::check(|s| { let _ = s.initialize(&mut World::new()); });
     check(crate::map::fill);
     check(crate::map::keys);
     check(crate::map::spawn_hud);
