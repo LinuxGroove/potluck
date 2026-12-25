@@ -283,9 +283,9 @@ impl Creation {
     }
 
     /// Whether its maker put a cover picture in its folder, which is never
-    /// used, so its page can say so rather than leave them wondering.
+    /// used and there's no other, so its page can say so.
     pub fn stray_cover(&self) -> bool {
-        self.editable() && self.dir.as_ref().is_some_and(|d| ["cover.png", "cover.jpg"].iter().any(|f| d.join(f).is_file()))
+        self.editable() && !crate::photos::taken(&self.id).is_file() && self.dir.as_ref().is_some_and(|d| ["cover.png", "cover.jpg"].iter().any(|f| d.join(f).is_file()))
     }
 
     pub fn payload(&self) -> Payload {

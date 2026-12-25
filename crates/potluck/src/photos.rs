@@ -96,12 +96,22 @@ fn load(path: &std::path::Path) -> Option<Image> {
     Some(Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, img.into_raw(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD))
 }
 
-/// The cover of one of Potluck's own mini games, the size it's shown.
+/// The cover of one of Potluck's own mini games.
 fn built_in(id: &str) -> Option<Image> {
-    let img = image::load_from_memory_with_format(potluck_catalog::covers::of(id)?, image::ImageFormat::Jpeg).ok()?;
+    Some(filled(image::load_from_memory_with_format(potluck_catalog::covers::of(id)?, image::ImageFormat::Jpeg).ok()?))
+}
+
+/// The cover its maker took.
+fn own_cover(id: &str) -> Option<Image> {
+    let bytes = std::fs::read(taken(id)).ok()?;
+    Some(filled(image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?))
+}
+
+/// A cover at the size and shape it's shown, whatever shape the screen was.
+fn filled(img: image::DynamicImage) -> Image {
     let (w, h) = (SIZE.x * 2, SIZE.y * 2);
     let data = img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-    Some(Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD))
+    Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// Where to stand to look a creature in the face: in front, a little above,
@@ -179,7 +189,7 @@ pub fn cover(
     mut photos: ResMut<Photos>,
     mut acts: ResMut<Acts>,
     mut focus: ResMut<Focus>,
-    mut toasts: ResMut<Toasts>,
+    toasts: Res<Toasts>,
     lib: Res<Library>,
     info: Res<WorldInfo>,
     off: Option<Res<crate::render::Offscreen>>,
@@ -255,7 +265,7 @@ pub fn take(
             if let Some(img) = cover.then(|| built_in(id)).flatten() {
                 photos.list.insert(id.clone(), images.add(img));
                 photos.fresh.insert(id.clone());
-            } else if let Some(img) = load(&taken(id)) {
+            } else if let Some(img) = own_cover(id) {
                 // the cover its maker took is what the market shows, so it's
                 // what they see here too, and no photograph replaces it
                 photos.list.insert(id.clone(), images.add(img));
@@ -268,7 +278,7 @@ pub fn take(
         photos.version += 1;
     }
     for id in std::mem::take(&mut photos.covers) {
-        let own = load(&taken(&id));
+        let own = own_cover(&id);
         if own.is_some() {
             photos.fresh.insert(id.clone());
         } else {
@@ -392,6 +402,7 @@ mod tests {
             assert_eq!(img.dimensions(), (1280, 720), "{id}");
             assert!(worth_keeping(&img), "{id}'s cover shows nothing");
             assert_eq!(built_in(id).unwrap().size(), SIZE * 2);
+            assert_eq!(filled(image::DynamicImage::new_rgb8(960, 600)).size(), SIZE * 2, "a 16:10 screen fills it too");
         }
     }
 }
