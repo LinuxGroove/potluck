@@ -4,6 +4,7 @@
 
 
 pub mod ai;
+pub mod boot;
 pub mod ai_talk;
 pub mod anim;
 pub mod arena;
@@ -119,8 +120,8 @@ pub const SEED: u32 = 26;
 /// Everything a world needs whether or not anyone draws it: the blocks,
 /// creations and their creatures, and friends coming and going.
 pub fn sim(app: &mut App, seed: u32) {
-    let lib = creations::Library::load();
-    app.insert_resource(world::generate(seed))
+    let lib = boot::library();
+    app.insert_resource(boot::world(seed))
         .insert_resource(lib)
         .insert_resource(game::HerdRng(noise::Rng::new(seed)))
         .init_resource::<creatures::Herd>()
@@ -149,7 +150,8 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<shots::Shots>()
         .add_systems(First, hosting::tick_begins)
         .add_systems(Last, hosting::tick_ends)
-        .add_systems(Startup, start)
+        .add_systems(Startup, start.run_if(not_late))
+        .add_systems(Update, start.run_if(late_start).before(Sim))
         .add_systems(Update, (world::stream::stream, halves::run, player::report_pockets, skins::keep).before(Sim))
         .add_systems(
             Update,
@@ -179,6 +181,25 @@ pub fn sim(app: &mut App, seed: u32) {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Sim;
 
+/// Whether the world's creations start in the first frame. The game's own
+/// window holds that back until the splash is up (`boot::LateStart`): they
+/// start while it's showing, so the splash doesn't wait for them.
+fn not_late(late: Option<Res<boot::LateStart>>) -> bool {
+    late.is_none()
+}
+
+fn late_start(late: Option<Res<boot::LateStart>>, splash: Query<&splash::Splash>, mut done: Local<bool>) -> bool {
+    if *done || late.is_none() {
+        return false;
+    }
+    // once the splash is on the screen, or has already gone
+    if splash.single().map_or(true, |s| s.seen()) {
+        *done = true;
+        return true;
+    }
+    false
+}
+
 fn start(
     mut lib: ResMut<creations::Library>,
     mut scripts: ResMut<script::Scripts>,
@@ -201,6 +222,7 @@ fn start(
     };
     let wanted = only.map(|o| o.0.clone()).unwrap_or_default();
     game::start_world_without(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &off, &wanted);
+    boot::mark("creations started");
 }
 
 #[cfg(test)]

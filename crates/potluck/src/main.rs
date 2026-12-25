@@ -129,7 +129,10 @@ pub fn main() {
         }
     }
     // a log file and a crash report in the data folder, before anything can go wrong
+    boot::begin();
     crashlog::start();
+    // everything that needs no window or card starts now, on threads of its own
+    boot::warm(SEED);
     // NVIDIA's driver on Wayland can lose the window a few seconds in with
     // explicit sync ("Timeline acquire sync point set, but no buffer
     // committed"), so it's off unless set otherwise
@@ -240,6 +243,7 @@ pub fn main() {
         ..default()
     }));
     sim(&mut app, SEED);
+    boot::mark("window and card");
     app.add_plugins((MaterialPlugin::<render::WaterMaterial>::default(), made::MadePlugin));
     render::add_menu_blur(&mut app);
     render::murk::add(&mut app);
@@ -401,11 +405,14 @@ pub fn main() {
     // --code=N8GT-3WFA, or a potluck://c/CODE or potluck://join/ADDRESS link (the website's Open in Potluck buttons)
     if opt("join").is_none() && !args.iter().any(|a| a == "--play") {
         if let Some(act) = share::link_act(&args) {
+            // a link goes straight in, so the world's creations start with the first frame
+            app.world_mut().remove_resource::<boot::LateStart>();
             app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(act.clone()));
         }
     }
     if let Some(addr) = opt("join") {
         // --join=ws://host:port goes straight into a friend's world
+        app.world_mut().remove_resource::<boot::LateStart>();
         app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::JoinAddress(addr.clone())));
     } else if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
@@ -1120,7 +1127,7 @@ fn setup(
     device: Option<Res<bevy::render::renderer::RenderDevice>>,
     offscreen: Option<Res<OffscreenSize>>,
 ) {
-    let atlas = textures::build(&mut images);
+    let atlas = boot::atlas().add(&mut images);
     let rt = render::Raytraced::new(&settings, device.as_deref());
     commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::drawn(&settings.lighting)));
     commands.insert_resource(atlas);
@@ -1140,6 +1147,7 @@ fn setup(
         commands.insert_resource(off);
     }
     me.respawn(&voxels, None);
+    boot::mark("first frame setup");
 }
 
 fn focus_mesh(me: Res<player::Me>, mut focus: ResMut<mesh::MeshFocus>) {

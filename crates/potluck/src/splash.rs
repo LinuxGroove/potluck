@@ -38,6 +38,13 @@ pub struct Splash {
     last_look: f32,
 }
 
+impl Splash {
+    /// Whether the splash has been drawn on the screen.
+    pub fn seen(&self) -> bool {
+        self.seen || self.waited >= WAIT_AT_MOST
+    }
+}
+
 /// How many pictures of the window may be on their way at once, and how
 /// far apart they're asked for.
 const LOOKS: u8 = 3;
@@ -45,7 +52,7 @@ const LOOK_EVERY: f32 = 0.1;
 
 /// The splash, for a game with a window.
 pub fn add(app: &mut App) {
-    app.add_systems(Startup, spawn).add_systems(Update, show);
+    app.insert_resource(crate::boot::LateStart).add_systems(Startup, spawn).add_systems(Update, show);
 }
 
 /// Whether a picture of the window shows anything but black: the splash's
@@ -130,6 +137,7 @@ pub fn show(
                 if !s.seen && shows_something(&shot.image) {
                     s.seen = true;
                     s.age = (s.waited - asked).clamp(0.0, HOLD);
+                    crate::boot::mark("splash seen");
                 }
             }
         });
@@ -141,6 +149,7 @@ pub fn show(
     let k = strength(s.age);
     if k <= 0.0 {
         commands.entity(e).despawn();
+        info!("Startup: {}", crate::boot::report());
         return;
     }
     back.0 = BACK.with_alpha(k);
