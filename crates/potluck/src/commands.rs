@@ -288,8 +288,8 @@ pub fn local(text: &str, mut h: Here) {
     let names = h.chat.names.clone();
     let cmd = match read(text, &Words { players: &names, op: h.op, cheats: h.cheats, everyone: false }) {
         Some(Ok(c)) => c,
-        // the host knows who's here and what there is: it says
-        Some(Err(Failure { why: Why::Nobody(_) | Why::Several(..) | Why::NoItem(_), .. })) => return h.chat.out.push(Say { text: text.into(), place: None }),
+        // the host knows who's here, what there is and who may: it says
+        Some(Err(Failure { why: Why::Nobody(_) | Why::Several(..) | Why::NoItem(_) | Why::NotAllowed, .. })) => return h.chat.out.push(Say { text: text.into(), place: None }),
         Some(Err(f)) => return h.say(f.to_string()),
         None => return,
     };
