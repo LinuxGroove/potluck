@@ -151,3 +151,33 @@ fn any_line_at_all_is_safe_to_read() {
         }
     }
 }
+
+#[test]
+fn filters_come_in_any_order_and_tab_offers_the_ones_left() {
+    let t = Tree::new([word("log").runs("all").then(arg("FILTERS", Kind::Filters(&[("by", true), ("since", true), ("failed", false)])).runs("some"))]);
+    let e = town(true);
+    let read = |l: &str| t.read(l, &e).unwrap();
+    let r = read("/log since=2h failed by=\"Ken Stone\"").unwrap();
+    assert_eq!((r.args.filter("FILTERS", "by"), r.args.filter("FILTERS", "since"), r.args.filter("FILTERS", "failed")), (Some("Ken Stone"), Some("2h"), Some("")));
+    assert_eq!(read("/log").unwrap().run, "all");
+    for wrong in ["/log by=", "/log by", "/log failed=yes", "/log by=Ken by=Bo", "/log who=Ken"] {
+        assert_eq!(read(wrong).unwrap_err().why, Why::Wrong, "{wrong}");
+    }
+    assert_eq!(candidates(&t, "/log ", &e).1, ["by=", "since=", "failed"]);
+    assert_eq!(tab(&t, "/log by=Ken s", &e), Tab::Text("/log by=Ken since=".into()));
+    assert_eq!(candidates(&t, "/log failed ", &e).1, ["by=", "since="]);
+}
+
+#[test]
+fn a_failure_says_which_command_and_whether_it_was_for_everyone() {
+    let gated = |l: &str, op: bool| {
+        let f = fails(l, &town(op));
+        (f.name, f.gated)
+    };
+    assert_eq!(gated("/give Ken stone 5000", true), (Some("give"), true));
+    assert_eq!(gated("/give Ken stone", false), (Some("give"), true), "refused");
+    assert_eq!(gated("/tp Ken Bob", false).0, Some("tp"));
+    assert_eq!(gated("/fly sideways", true), (Some("fly"), true));
+    assert_eq!(gated("/msg Nobody hi", true), (Some("msg"), false));
+    assert_eq!(gated("/nonsense", true), (None, false));
+}
