@@ -613,6 +613,9 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
     if let Some(off) = off {
         commands.entity(cam).insert((bevy::camera::RenderTarget::Image(off.image.clone().into()), IsDefaultUiCamera));
         off.show(commands);
+    } else {
+        // named, so a second camera (the splash's) never leaves the screens without one
+        commands.entity(cam).insert(IsDefaultUiCamera);
     }
     if medium {
         // for finding which of Medium's passes a graphics card chokes on (an

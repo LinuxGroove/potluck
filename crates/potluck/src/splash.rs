@@ -52,7 +52,7 @@ const LOOK_EVERY: f32 = 0.1;
 
 /// The splash, for a game with a window.
 pub fn add(app: &mut App) {
-    app.insert_resource(crate::boot::LateStart).add_systems(Startup, spawn).add_systems(Update, show);
+    app.insert_resource(crate::boot::LateStart).add_systems(Startup, spawn).add_systems(PostStartup, hold_world).add_systems(Update, (release, show).chain());
 }
 
 /// Whether a picture of the window shows anything but black: the splash's
@@ -68,6 +68,53 @@ pub fn shows_something(image: &Image) -> bool {
 
 #[derive(Component)]
 pub struct SplashPicture;
+
+/// The splash's own camera, drawing only it, so the first frames needn't
+/// draw the world as well.
+#[derive(Component)]
+pub struct SplashCamera;
+
+/// The cameras switched off until the splash has been seen: the first frame
+/// drew nothing but the splash and still took seconds, most of them the
+/// world's pipelines and textures, which wait until the splash is up.
+#[derive(Resource)]
+struct Held(Vec<Entity>);
+
+fn hold_world(mut commands: Commands, mut cameras: Query<(Entity, &mut Camera), Without<SplashCamera>>, splash: Query<&Splash>) {
+    // (Android's own loading screen covers the first frames, so nothing waits there)
+    if splash.single().is_ok_and(|s| s.seen()) {
+        return;
+    }
+    let mut held = vec![];
+    for (e, mut c) in &mut cameras {
+        if c.is_active {
+            c.is_active = false;
+            held.push(e);
+        }
+    }
+    commands.insert_resource(Held(held));
+}
+
+/// Switches the world's cameras on once the splash is on the screen.
+fn release(mut commands: Commands, held: Option<Res<Held>>, splash: Query<&Splash>, mut cameras: Query<(&mut Camera, Has<SplashCamera>)>) {
+    let Some(held) = held else { return };
+    if !splash.single().map_or(true, |s| s.seen()) {
+        return;
+    }
+    for e in &held.0 {
+        if let Ok((mut c, _)) = cameras.get_mut(*e) {
+            c.is_active = true;
+        }
+    }
+    // the world is drawn under the splash from here, which fades over it
+    for (mut c, own) in &mut cameras {
+        if own {
+            c.clear_color = ClearColorConfig::None;
+        }
+    }
+    commands.remove_resource::<Held>();
+    crate::boot::mark("world cameras on");
+}
 
 /// The size the picture is drawn at to cover a window of this size (the
 /// same shape cropped by the window, as Godot's cover mode does).
@@ -98,8 +145,10 @@ pub fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let picture = Image::from_buffer(png, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD)
         .map(|i| images.add(i))
         .unwrap_or_default();
+    let camera = commands.spawn((SplashCamera, Camera2d, Camera { order: 100, clear_color: ClearColorConfig::Custom(BACK), ..default() })).id();
     commands
         .spawn((
+            UiTargetCamera(camera),
             Splash { age: 0.0, waited: 0.0, seen: cfg!(target_os = "android"), looking: 0, last_look: -LOOK_EVERY },
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), overflow: Overflow::clip(), ..default() },
             BackgroundColor(BACK),
@@ -122,6 +171,7 @@ pub fn show(
     pads: Query<&Gamepad>,
     mut splash: Query<(Entity, &mut Splash, &mut BackgroundColor)>,
     mut picture: Query<(&mut Node, &mut ImageNode), With<SplashPicture>>,
+    cameras: Query<Entity, With<SplashCamera>>,
 ) {
     let Ok((e, mut s, mut back)) = splash.single_mut() else { return };
     (s.age, s.waited) = tick(s.age, s.waited, time.delta_secs(), s.seen);
@@ -149,6 +199,9 @@ pub fn show(
     let k = strength(s.age);
     if k <= 0.0 {
         commands.entity(e).despawn();
+        for c in &cameras {
+            commands.entity(c).despawn();
+        }
         info!("Startup: {}", crate::boot::report());
         return;
     }
