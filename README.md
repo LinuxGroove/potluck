@@ -8,6 +8,7 @@ The concept is idea 26 in [game-ideas](https://github.com/LinuxGroove/game-ideas
 
 - **Linux:** `sudo snap install potluck` (add `--candidate` for the newest test release), and `sudo snap connect potluck:joystick` for a controller.
 - **Windows and macOS:** the zips on the [releases page](https://github.com/LinuxGroove/potluck/releases). They aren't signed yet: on Windows choose More info, then Run anyway; on macOS, System Settings, Privacy & Security, Open Anyway.
+- **Android:** the `.apk` on the [releases page](https://github.com/LinuxGroove/potluck/releases), an early build to install by hand: [how to](mobile/android/README.md).
 - **From source:** see [Building from source](#building-from-source).
 
 ## Playing
@@ -135,7 +136,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 
 
 ## Releases
 
-Pushing to `main` builds the snaps (`potluck`, `potluck-server` and `potluck-players`, for amd64 and arm64; the market's snap is built in a private repository) and the Windows and macOS zips; each push to `main` is published to the snaps' edge channel, and each GitHub release (tagged `vYYYY.WW.MINOR`: Releases, Draft a new release, choose a new tag, Publish) to candidate. Moving a revision on to stable is by hand, and pull requests never publish. Versions are `vYYYY.WW.MINOR` tags, derived by `tools/version.sh` as in the other LinuxGroove games.
+Pushing to `main` builds the snaps (`potluck`, `potluck-server` and `potluck-players`, for amd64 and arm64; the market's snap is built in a private repository), the Windows and macOS zips and the Android APK; releases get the zips and the APK attached; each push to `main` is published to the snaps' edge channel, and each GitHub release (tagged `vYYYY.WW.MINOR`: Releases, Draft a new release, choose a new tag, Publish) to candidate. Moving a revision on to stable is by hand, and pull requests never publish. Versions are `vYYYY.WW.MINOR` tags, derived by `tools/version.sh` as in the other LinuxGroove games.
 
 ## License
 
