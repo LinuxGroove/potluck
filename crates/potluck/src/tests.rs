@@ -14962,11 +14962,11 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{host, Player};
     let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
-    let here = [at(1, "Ken", true), at(2, "Drew", false)];
+    let here = [at(1, "Ken", true), at(2, "Drew", false), at(3, "Cy", false)];
     let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), crate::commands::Asked { who: Speaker { id, name, young: false }, text: line, here: &here, owner: Some(1), cheats: true, chat: true, now: 0.0 });
     let example = |word: &str| {
         match word.trim_matches(['[', ']']) {
-            "NAME" => "Drew",
+            "NAME" => "Cy",
             "OTHER" => "Ken",
             "ITEM" => "Stone",
             "N" => "5",
