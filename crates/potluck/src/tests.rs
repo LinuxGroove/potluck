@@ -15012,6 +15012,7 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "OTHER" => "Ken",
             "ITEM" => "Stone",
             "N" => "5",
+            "FILTERS" => "failed",
             "TICKS" | "TIME" => "100",
             w => w.split('|').next().unwrap(),
         }
