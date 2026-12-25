@@ -1,8 +1,9 @@
 name: Android
 
 # Builds an APK to install by hand on a phone (mobile/android/README.md), and
-# starts the same game in an emulator. Pull requests run it only when they
-# touch what Android has of its own.
+# starts the same game in an emulator. Releases get the APK attached; to add
+# it to one that's already out, run this by hand on its tag. Pull requests run
+# it only when they touch what Android has of its own.
 on:
   push:
     branches: [main]
@@ -12,9 +13,12 @@ on:
       - mobile/android/**
       - crates/potluck-android/**
       - crates/potluck/src/touch.rs
+      - crates/potluck/src/touch/**
       - crates/potluck/src/main.rs
       - tools/android*.sh
       - Cargo.lock
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -29,12 +33,14 @@ env:
 # a newer push replaces a build that's still running
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
   apk:
     name: APK for phones
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # attach the APK to a release
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,9 +87,17 @@ jobs:
           path: build/android/*.apk
           archive: false
           retention-days: 30
+      - name: Attach to the release
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: gh release upload "$TAG" build/android/*.apk --clobber
 
   emulator:
     name: Starts in an emulator
+    # a release's commit was already tried on main
+    if: github.event_name != 'release'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

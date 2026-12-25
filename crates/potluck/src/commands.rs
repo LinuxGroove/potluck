@@ -1,22 +1,8 @@
 //! Commands in chat, as Minecraft has them: a line that starts with a
-//! slash does something instead of going to everyone. A few, kept simple:
-//!
-//! - `/msg NAME words` (or `/tell`, `/w`): only NAME sees them, and you.
-//! - `/r words`: answers whoever last sent you a private message.
-//! - `/tp X Y Z`, `/tp X Z` (on the ground there) or `/tp NAME`: go there.
-//!   `~` is where you are along that way, `~5` five blocks on from it.
-//! - `/gamemode survival` or `/gamemode creative`.
-//! - `/fly`: fly, or land; `/fly on` and `/fly off` say which. Creative
-//!   players may; survival ones only when an op says so.
-//! - `/help`: these.
-//!
-//! And for ops:
-//!
-//! - `/give NAME ITEM [N]`: puts N (one) of an item in NAME's pockets.
-//! - `/fly NAME [on|off]`: lets NAME fly, or not (ops always may).
-//! - `/tp NAME OTHER`: sends NAME to OTHER.
-//! - `/gamemode MODE NAME`: keeps NAME in that mode.
-//! - `/op NAME` and `/deop NAME`: makes NAME an op until they leave, or not.
+//! slash does something instead of going to everyone. `TREE` is every
+//! command: what's typed, who may, what `/help` and Tab say, and what goes
+//! wrong all come from it (`crates/commands` reads lines by it, and
+//! docs/commands-plan.md is where it's going).
 //!
 //! A command never lets a player do what the menus don't: `/tp` follows
 //! the map's rules (`waypoints::may_go`: anywhere at once while building,
@@ -163,7 +149,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Player, |a| Command::Feed(a.text("NAME")))),
         // where someone is isn't the game's to change, so not a cheat
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Player).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
-        ops("time", "the time of day, by a word or in ticks (100, 30s, 0.5d)")
+        ops("time", "the time of day, by a word or in ticks (30s and 0.5d work too); a day is 24000 ticks, or 20 minutes")
             .then(word("set").then(end("WHEN", TIMES, |a| Command::Time(TimeHow::Set(time_named(a.choice("WHEN").unwrap_or("")).unwrap_or(0.0))))).then(end("TICKS", Span { min: 0.0, max: 1e7 }, |a| Command::Time(TimeHow::Set(clock_of(a.ticks("TICKS").unwrap_or(0.0)))))))
             .then(word("add").then(end("TICKS", Span { min: -1e12, max: 1e12 }, |a| Command::Time(TimeHow::Add((a.ticks("TICKS").unwrap_or(0.0) / DAY_TICKS).rem_euclid(1.0))))))
             .then(word("query").runs(ask_time).then(word("daytime").hidden().runs(ask_time))),
