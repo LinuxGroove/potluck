@@ -153,7 +153,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         cmd("lobby", "on a server of many worlds: back to the Lobby").or(&["hub"]).runs(|_| Command::Lobby),
         cmd("worlds", "on a server of many worlds: the list").runs(|_| Command::Worlds),
         cmd("world", "on a server of many worlds: off to one").or(&["server"]).then(end("WORLD", Text, |a| Command::World(a.text("WORLD")))),
-        word("help").or(&["?"]).runs((|_| Command::Help) as Does).then(end("COMMAND", Text, |a| Command::HelpOf(a.text("COMMAND")))),
+        word("help").about("every command you may use, or more about one").or(&["?"]).runs((|_| Command::Help) as Does).then(end("COMMAND", Text, |a| Command::HelpOf(a.text("COMMAND")))),
         ops("op", "makes them an op until they leave").then(end("NAME", Player, |a| Command::Op(a.text("NAME")))),
         ops("deop", "makes them not an op").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
         ops("give", "puts N of an item in their pockets").then(arg("NAME", Player).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
@@ -249,6 +249,12 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 /// The commands a player may type, and what each does, for `/help`.
 pub fn help(op: bool) -> Vec<Help> {
     TREE.help(&Words { players: &[], op, cheats: true, everyone: false })
+}
+
+/// Every command there is, for the website's field guide.
+#[cfg(test)]
+pub fn list() -> Vec<potluck_commands::Listed> {
+    TREE.list()
 }
 
 /// What a player's own game does when the host has heard a command.

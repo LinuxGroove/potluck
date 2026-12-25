@@ -181,3 +181,13 @@ fn a_failure_says_which_command_and_whether_it_was_for_everyone() {
     assert_eq!(gated("/msg Nobody hi", true), (Some("msg"), false));
     assert_eq!(gated("/nonsense", true), (None, false));
 }
+
+#[test]
+fn the_list_has_every_command_whoever_its_for() {
+    let list = tree().list();
+    assert_eq!(list.iter().map(|l| l.name).collect::<Vec<_>>(), ["msg", "give", "tp", "fly"]);
+    assert_eq!((list[0].also, list[0].gated, list[0].cheat), (&["w"][..], false, false));
+    assert!(list[1].gated && list[1].cheat && list[1].lines[0].how == "/give NAME ITEM [N]");
+    // with nothing said about it, it's still there with how to type it
+    assert!(list[2].lines[0].how.contains("/tp X Z") && list[2].lines[0].what.is_empty(), "{:?}", list[2]);
+}

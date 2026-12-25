@@ -3,7 +3,7 @@
 //! a game does, and writes what the game and its creations hold to
 //! `<dir>/catalog.json`: the blocks and items (the game's and those
 //! creations make), what breaks with what, every kind of creature and its
-//! body, every creation with its knobs and actions, and each creation's
+//! body, every chat command, every creation with its knobs and actions, and each creation's
 //! tables of constants (its recipes, foods, ores...) as its own code built
 //! them. Pictures go beside it: every tile in `tiles/`, the blocks and items
 //! creations make in `made/`. `tools/website.py` turns it into the website.
@@ -250,6 +250,13 @@ fn write_the_website_catalogue_when_asked() {
             .map(|l| {
                 let after = crate::goals::after_key(&l);
                 json!({ "key": l.key, "title": l.goal.title, "text": l.goal.text, "group": l.goal.group, "after": if l.goal.after.is_empty() { String::new() } else { after }, "xp": l.goal.xp })
+            })
+            .collect::<Vec<_>>(),
+        "commands": crate::commands::list()
+            .into_iter()
+            .map(|c| {
+                let lines: Vec<Value> = c.lines.iter().map(|l| json!({ "how": l.how, "what": l.what, "ops": l.gated })).collect();
+                json!({ "name": c.name, "also": c.also, "ops": c.gated, "cheat": c.cheat, "lines": lines })
             })
             .collect::<Vec<_>>(),
         "dig_kinds": crate::sound::DIG_KINDS,
