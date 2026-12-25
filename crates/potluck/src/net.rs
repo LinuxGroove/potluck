@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 90;
+pub const PROTOCOL: u32 = 91;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -340,11 +340,17 @@ pub enum Msg {
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
     Chat(Vec<crate::chat::Line>),
-    /// Where the player you asked for is (`/tp NAME`), to go there; or
+    /// A command a player typed, slash and all (to the host, PROTOCOL 91).
+    Command(String),
+    /// What a command the host heard does on your own game (from the host).
+    Do(crate::commands::Do),
+    /// Where the player or place you asked for is (`/tp`), to go there; or
     /// where an op sends you (`by`, `/tp NAME OTHER`), to go at once.
+    /// `exact`: right there, not on the ground at that spot.
     Found {
         name: String,
         at: [f32; 3],
+        exact: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
@@ -603,6 +609,8 @@ pub struct HostNet {
     sent: (usize, usize, f32),
     /// What players asked to say, for chat.
     says: Vec<(u32, crate::chat::Say)>,
+    /// Commands players typed, for `chat::run`.
+    commands: Vec<(u32, String)>,
     /// Players welcomed since chat last looked, for its history.
     welcomed: Vec<u32>,
     /// Where connections tell the world about themselves, and the next
@@ -644,9 +652,11 @@ pub struct ClientNet {
     screens: bool,
     /// Lines of chat from the host, for chat to take.
     lines: Vec<crate::chat::Line>,
-    /// Players the host found for `/tp NAME`, and where ops sent this
+    /// Where the host says `/tp` goes, and where ops sent this
     /// player, for chat to take.
     found: Vec<crate::commands::Going>,
+    /// What the host says this player's commands do here.
+    doing: Vec<crate::commands::Do>,
     /// What the host said this player may do (`Msg::Powers`).
     op: bool,
     kept: Option<bool>,
@@ -766,6 +776,7 @@ impl HostNet {
             ai_built: HashSet::new(),
             sent: (0, 0, 0.0),
             says: vec![],
+            commands: vec![],
             welcomed: vec![],
             tx,
             next,
@@ -791,6 +802,7 @@ impl ClientNet {
             screens: true,
             lines: vec![],
             found: vec![],
+            doing: vec![],
             op: false,
             kept: None,
             watch: false,
@@ -1714,8 +1726,20 @@ pub fn host_net(
                 }
                 Msg::Say(say) => {
                     if let Role::Host(h) = &mut net.role {
-                        if h.players.get(&id).is_some_and(|p| p.welcomed && !(p.ai && h.ai_held)) && h.says.len() < 256 {
-                            h.says.push((id, say));
+                        if h.players.get(&id).is_some_and(|p| p.welcomed && !(p.ai && h.ai_held)) && h.says.len() < 256 && h.commands.len() < 256 {
+                            // bots and AI players say theirs as a line
+                            if say.text.trim_start().starts_with('/') {
+                                h.commands.push((id, say.text));
+                            } else {
+                                h.says.push((id, say));
+                            }
+                        }
+                    }
+                }
+                Msg::Command(line) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if h.players.get(&id).is_some_and(|p| p.welcomed && !(p.ai && h.ai_held)) && h.commands.len() < 256 {
+                            h.commands.push((id, line));
                         }
                     }
                 }
@@ -2125,6 +2149,21 @@ impl Net {
         }
     }
 
+    /// Asks the host to run a command (a guest).
+    pub fn command(&self, line: &str) {
+        if let Role::Client(c) = &self.role {
+            let _ = c.out.send(frame_msg(&Msg::Command(line.to_string())));
+        }
+    }
+
+    /// What the host says commands do here, since last asked (a guest).
+    pub fn take_doing(&mut self) -> Vec<crate::commands::Do> {
+        match &mut self.role {
+            Role::Client(c) => std::mem::take(&mut c.doing),
+            _ => vec![],
+        }
+    }
+
     /// Lines of chat the host sent since last asked (a guest).
     pub fn take_chat(&mut self) -> Vec<crate::chat::Line> {
         match &mut self.role {
@@ -2133,7 +2172,7 @@ impl Net {
         }
     }
 
-    /// Players the host found for `/tp NAME`, and where ops sent this
+    /// Where the host says `/tp` goes, and where ops sent this
     /// player, since last asked (a guest).
     pub fn take_found(&mut self) -> Vec<crate::commands::Going> {
         match &mut self.role {
@@ -2146,6 +2185,14 @@ impl Net {
     pub fn take_says(&mut self) -> Vec<(u32, crate::chat::Say)> {
         match &mut self.role {
             Role::Host(h) => std::mem::take(&mut h.says),
+            _ => vec![],
+        }
+    }
+
+    /// Commands players typed since last asked (the host).
+    pub fn take_commands(&mut self) -> Vec<(u32, String)> {
+        match &mut self.role {
+            Role::Host(h) => std::mem::take(&mut h.commands),
             _ => vec![],
         }
     }
@@ -2294,6 +2341,22 @@ impl Net {
             (survival && self.kept().is_none(), true)
         } else {
             (survival, self.teleport_allowed())
+        }
+    }
+
+    /// `trip_rules` for a player here (the host), by their mode.
+    pub fn trips_of(&self, pid: u32, survival: bool) -> (bool, bool) {
+        if pid == self.my_id {
+            self.trip_rules(survival)
+        } else if self.op_of(pid) {
+            (survival && self.kept_of(pid).is_none(), true)
+        } else {
+            let here = match &self.role {
+                // whoever came by a world code goes by its rules
+                Role::Host(h) if h.players.get(&pid).is_some_and(|p| p.link.is_some()) => h.p2p.as_ref().map(|p| p.rules.teleport),
+                _ => None,
+            };
+            (survival, here.unwrap_or_else(|| self.teleport_allowed()))
         }
     }
 
@@ -3066,10 +3129,16 @@ pub fn client_net(
                         }
                     }
                 }
-                Msg::Found { name, at, by } => {
+                Msg::Found { name, at, exact, by } => {
                     if let Role::Client(c) = &mut net.role {
                         c.found.truncate(4);
-                        c.found.push(crate::commands::Going { name, at: Vec3::from_array(at), by });
+                        c.found.push(crate::commands::Going { name, at: Vec3::from_array(at), exact, by });
+                    }
+                }
+                Msg::Do(what) => {
+                    if let Role::Client(c) = &mut net.role {
+                        c.doing.truncate(15);
+                        c.doing.push(what);
                     }
                 }
                 Msg::Watch { on } => {

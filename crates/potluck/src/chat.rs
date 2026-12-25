@@ -27,6 +27,8 @@ use crate::ui::{Fonts, Focus, Screen, WorldInfo, DIM, GOLD, INK, MINT};
 
 /// The longest line, in letters.
 pub const MAX_LEN: usize = 160;
+/// The longest command, in letters.
+pub const MAX_COMMAND: usize = 1024;
 /// How wide the chat screen is, at the bottom left over the world.
 pub const WIDTH: f32 = 600.0;
 
@@ -40,6 +42,8 @@ const KEEP: usize = 100;
 const HISTORY: usize = 30;
 /// At most this many lines in this many seconds from one player.
 const RATE: (usize, f64) = (5, 8.0);
+/// And this many commands.
+const COMMAND_RATE: (usize, f64) = (20, 10.0);
 /// Lines shown over the world while playing, and for how long.
 const FEED: usize = 6;
 const FEED_SECS: f64 = 12.0;
@@ -241,6 +245,13 @@ pub fn tidy(text: &str) -> String {
     clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_LEN).collect()
 }
 
+/// A command's line with no control characters, its spaces as typed. One
+/// that's too long stays too long, for the host to say so.
+pub fn tidy_command(text: &str) -> String {
+    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_COMMAND + 1).collect();
+    clean.trim().to_string()
+}
+
 /// Chat on this game: the lines seen here, what this player said, and on
 /// the host, what it needs to keep order.
 #[derive(Resource)]
@@ -250,6 +261,10 @@ pub struct Chat {
     pub lines: VecDeque<(Line, f64)>,
     /// What this game's own player said, for the host.
     pub out: Vec<Say>,
+    /// Commands this game's own player typed, for the host.
+    pub commands: Vec<String>,
+    /// What the host said they do on this game (`commands::own`).
+    pub doing: Vec<crate::commands::Do>,
     /// What this player said to their party, for `party::tick`.
     pub party: Vec<String>,
     /// Lines from outside the world (a bridge), for the host to pass on.
@@ -261,6 +276,8 @@ pub struct Chat {
     next: u64,
     /// When each player last spoke (the host's), for keeping order.
     said: HashMap<u32, VecDeque<f64>>,
+    /// When each player last ran a command (the host's).
+    ran: HashMap<u32, VecDeque<f64>>,
     words: Words,
     /// The world the lines are from (`Library::world`).
     world: u32,
@@ -272,7 +289,7 @@ pub struct Chat {
     pub me: u32,
     /// Who last sent each player a private line (the host's), for `/r`.
     pub replies: HashMap<u32, u32>,
-    /// This player asked the host where someone is (`/tp NAME`), and the
+    /// This player asked the host to go somewhere (`/tp`), and the
     /// answers, with where ops sent this player.
     pub asked: bool,
     pub found: Vec<crate::commands::Going>,
@@ -280,6 +297,7 @@ pub struct Chat {
     /// tab completion (kept up to date by `run`).
     pub names: Vec<String>,
     pub op: bool,
+    pub cheats: bool,
     /// The next number for a line only this game shows (`note`).
     local: u64,
     /// Commands from a server's staff (the fleet console), run as an op
@@ -298,12 +316,15 @@ impl Default for Chat {
         Chat {
             lines: VecDeque::new(),
             out: vec![],
+            commands: vec![],
+            doing: vec![],
             party: vec![],
             inbox: vec![],
             outbox: VecDeque::new(),
             log: None,
             next: 1,
             said: HashMap::new(),
+            ran: HashMap::new(),
             words: Words::default(),
             world: 0,
             young: false,
@@ -314,6 +335,7 @@ impl Default for Chat {
             found: vec![],
             names: vec![],
             op: false,
+            cheats: true,
             local: 1 << 62,
             console: vec![],
             console_replies: vec![],
@@ -360,17 +382,14 @@ impl Chat {
         Ok(line)
     }
 
-    /// Keeps anyone from flooding chat (or commands): a few at a time.
+    /// Keeps anyone from flooding chat: a few at a time.
     pub fn slow(&mut self, id: u32, now: f64) -> Result<(), String> {
-        let times = self.said.entry(id).or_default();
-        while times.front().is_some_and(|t| now - t > RATE.1) {
-            times.pop_front();
-        }
-        if times.len() >= RATE.0 {
-            return Err("Slow down a little: a few lines at a time.".into());
-        }
-        times.push_back(now);
-        Ok(())
+        one_more(self.said.entry(id).or_default(), RATE, now).then_some(()).ok_or_else(|| "Slow down a little: a few lines at a time.".into())
+    }
+
+    /// And commands, which have a count of their own.
+    pub fn slow_command(&mut self, id: u32, now: f64) -> Result<(), String> {
+        one_more(self.ran.entry(id).or_default(), COMMAND_RATE, now).then_some(()).ok_or_else(|| "Slow down a little: a few commands at a time.".into())
     }
 
     /// The host's next number for a line.
@@ -407,7 +426,7 @@ impl Chat {
 
     /// What Tab goes by for this game's player.
     pub fn command_words(&self) -> crate::commands::Words<'_> {
-        crate::commands::Words { players: &self.names, op: self.op, cheats: true, everyone: false }
+        crate::commands::Words { players: &self.names, op: self.op, cheats: self.cheats, everyone: false }
     }
 
     /// Keeps a line seen here.
@@ -453,6 +472,18 @@ impl Chat {
     }
 }
 
+/// Counts one more of something now, unless there were `rate` of them lately.
+fn one_more(times: &mut VecDeque<f64>, rate: (usize, f64), now: f64) -> bool {
+    while times.front().is_some_and(|t| now - t > rate.1) {
+        times.pop_front();
+    }
+    let room = times.len() < rate.0;
+    if room {
+        times.push_back(now);
+    }
+    room
+}
+
 fn write_log(path: &std::path::Path, line: &Line) {
     // keep it to a few megabytes: the older half moves aside
     if std::fs::metadata(path).is_ok_and(|m| m.len() > 4 << 20) {
@@ -485,6 +516,7 @@ pub fn run(
         chat.world = lib.world;
         chat.lines.clear();
         chat.said.clear();
+        chat.ran.clear();
     }
     let young = settings.as_ref().is_some_and(|s| s.young);
     let muted = settings.as_ref().is_some_and(|s| !s.chat);
@@ -492,7 +524,7 @@ pub fn run(
     let name = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     // who tab completion offers
     chat.names = net.remote_players().iter().map(|p| p.name.clone()).chain(me.as_ref().map(|_| name.chars().take(20).collect())).filter(|n: &String| !n.trim().is_empty()).collect();
-    chat.op = net.op() && !matches!(net.role, Role::Solo);
+    (chat.op, chat.cheats) = (net.op(), net.cheats_here());
     let before = chat.lines.back().map(|(l, _)| l.id);
     match &net.role {
         Role::Client(_) => {
@@ -500,6 +532,9 @@ pub fn run(
                 if !muted {
                     net.say(&say);
                 }
+            }
+            for line in std::mem::take(&mut chat.commands) {
+                net.command(&line);
             }
             for line in net.take_chat() {
                 if muted || young && !line.for_young() {
@@ -509,235 +544,58 @@ pub fn run(
             }
             let found = net.take_found();
             chat.found.extend(found);
+            let doing = net.take_doing();
+            chat.doing.extend(doing);
         }
         _ => {
             let allowed = net.rules().is_none_or(|r| r.chat);
             let mine = std::mem::take(&mut chat.out);
             let mut says: Vec<(u32, Say)> = if me.is_some() && !muted { mine.into_iter().map(|s| (net.my_id, s)).collect() } else { vec![] };
             says.extend(net.take_says());
-            // the console speaks as the server's own player would, one line a frame
-            let console = if me.is_none() && !chat.console.is_empty() { Some(chat.console.remove(0)) } else { None };
-            if let Some((_, line)) = &console {
-                let text = if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) };
-                says.push((CONSOLE, Say { text, place: None }));
-            }
-            let toasts_before = toasts.0.len();
-            let owner = me.as_ref().map(|_| net.my_id).or(console.as_ref().map(|_| CONSOLE));
-            // everyone here, for commands that name someone
-            let here: Vec<crate::commands::Player> = if says.iter().any(|(_, s)| s.text.trim_start().starts_with('/')) {
-                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, pos: p.pos, op: net.op_of(p.id), ai: p.ai.then(|| p.ai_goal.clone()) }).collect();
-                if let Some(me) = &me {
-                    all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos, op: true, ai: None });
-                }
-                if console.is_some() {
-                    all.push(crate::commands::Player { id: CONSOLE, name: "Console".into(), young: false, pos: Vec3::ZERO, op: true, ai: None });
-                }
-                all
-            } else {
-                vec![]
-            };
             let mut lines = vec![];
-            let mut private = vec![];
-            let mut answers = vec![];
             for (pid, say) in says {
-                let own = owner == Some(pid);
-                let (who, is_young) = if pid == CONSOLE { ("Console".to_string(), false) } else if own { (name.clone(), young) } else { (net.name_of(pid).unwrap_or_default(), net.young_of(pid)) };
-                let who = Speaker { id: pid, name: &who, young: is_young };
-                let private = say.text.split_whitespace().next().is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "/msg" | "/r"));
-                let said = if private && net.quiet_of(pid) {
-                    Err("Private messages are off while you're incognito.".into())
-                } else if say.text.trim_start().starts_with('/') {
-                    let kept = |id: u32| net.kept_of(id);
-                    let can_fly = |id: u32| net.op_of(id) || net.fly_of(id).unwrap_or_else(|| !net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id)));
-                    crate::commands::host(&mut chat, who, &say.text, &here, owner, &kept, &can_fly, allowed, now).map(|a| answers.extend(a))
-                } else {
-                    chat.hear(who, say, allowed, now).map(|line| lines.push(line))
-                };
-                match said {
-                    Ok(()) => {}
+                let own = me.is_some() && pid == net.my_id;
+                let (who, is_young) = if own { (name.clone(), young) } else { (net.name_of(pid).unwrap_or_default(), net.young_of(pid)) };
+                match chat.hear(Speaker { id: pid, name: &who, young: is_young }, say, allowed, now) {
+                    Ok(line) => lines.push(line),
                     Err(why) if why.is_empty() => {}
                     Err(why) if own => toasts.push(why),
                     Err(why) => net.tell(pid, &why),
                 }
             }
-            for answer in answers {
-                use crate::commands::Answer;
-                match answer {
-                    Answer::Private(line) => private.push(line),
-                    Answer::Go { who, going } if owner == Some(who) => chat.found.push(going),
-                    Answer::Go { who, going } => net.send_to(who, crate::net::Msg::Found { name: going.name, at: going.at.to_array(), by: going.by }),
-                    // the host's own player is always an op, and never kept
-                    Answer::Powers { who, .. } if owner == Some(who) => {}
-                    Answer::Powers { who, op, kept } => net.set_powers(who, op, kept),
-                    Answer::Fly { who, allowed } if owner == Some(who) => {
-                        let _ = allowed;
-                    }
-                    Answer::Fly { who, allowed } => net.set_fly(who, allowed),
-                    Answer::Vital { to, by, feed } => {
-                        let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
-                        let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));
-                        let text = if !survival {
-                            format!("{who} is in creative: they're always well.")
-                        } else {
-                            scripts.command(to, if feed { "feed" } else { "heal" });
-                            format!("{} {who}.", if feed { "Fed" } else { "Healed" })
-                        };
-                        if owner == Some(by) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(by, &text);
-                        }
-                    }
-                    Answer::Kit { to, by } => {
-                        let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
-                        let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));
-                        let text = if !survival {
-                            format!("{who} is in creative: they have everything already.")
-                        } else {
-                            let got = scripts.give_kit(to);
-                            if got.is_empty() {
-                                format!("There's no kit to give {who}, or no room for it.")
-                            } else {
-                                if to != by {
-                                    let line = format!("Your starting kit: {}.", got.join(", "));
-                                    if owner == Some(to) {
-                                        toasts.push(line);
-                                    } else {
-                                        net.tell(to, &line);
-                                    }
-                                }
-                                format!("Gave {who} the kit: {}.", got.join(", "))
-                            }
-                        };
-                        if owner == Some(by) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(by, &text);
-                        }
-                    }
-                    Answer::Give { to, thing, n, by } => {
-                        let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
-                        let what = crate::items::name(thing);
-                        let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));
-                        let text = if !survival {
-                            format!("{who} is in creative: they have everything already.")
-                        } else {
-                            match scripts.give_to(to, thing, n) {
-                                0 => format!("{who} has no room for {what}."),
-                                got if got < n => format!("Gave {who} {got} {what}: that's all that fit."),
-                                got => {
-                                    if to != by {
-                                        let from = here.iter().find(|p| p.id == by).map(|p| p.name.clone()).unwrap_or_default();
-                                        let line = format!("{from} gave you {got} {what}.");
-                                        if owner == Some(to) {
-                                            toasts.push(line);
-                                        } else {
-                                            net.tell(to, &line);
-                                        }
-                                    }
-                                    format!("Gave {who} {got} {what}.")
-                                }
-                            }
-                        };
-                        if owner == Some(by) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(by, &text);
-                        }
-                    }
-                    Answer::Time { who, how } => {
-                        use crate::commands::{ticks_of, TimeHow};
-                        let text = match how {
-                            TimeHow::Query => format!("The time is {} of {}.", ticks_of(clock.time), crate::commands::DAY_TICKS as u32),
-                            TimeHow::Set(t) | TimeHow::Add(t) => {
-                                let to = if matches!(how, TimeHow::Add(_)) { (clock.time + t).rem_euclid(1.0) } else { t };
-                                clock.time = to;
-                                scripts.set_day(to);
-                                net.broadcast_time(to);
-                                format!("The time is {}.", ticks_of(to))
-                            }
-                        };
-                        if owner == Some(who) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(who, &text);
-                        }
-                    }
-                    Answer::Weather { who, kind, strength, seconds } => {
-                        // MC picks a while when none is said: ten to twenty minutes
-                        let seconds = seconds.unwrap_or(600.0 + (now * 1000.0).fract() as f32 * 600.0);
-                        scripts.hold_weather(kind, strength, seconds);
-                        let word = if kind == crate::sky::Kind::Storm { "thunder" } else { kind.name() };
-                        let text = format!("The weather is {word} for {} minutes.", (seconds / 60.0).ceil() as u32);
-                        if owner == Some(who) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(who, &text);
-                        }
-                    }
-                    Answer::Season { who, how } => {
-                        use crate::commands::SeasonHow;
-                        let text = match how {
-                            SeasonHow::Set(s) => {
-                                scripts.lock_season(Some(s));
-                                format!("The season is {} until /season set auto.", s.name())
-                            }
-                            SeasonHow::Auto => {
-                                scripts.lock_season(None);
-                                "The seasons go by the days again.".to_string()
-                            }
-                            SeasonHow::Query => {
-                                let s = scripts.sky();
-                                format!("It's {}{}.", s.season.name(), if scripts.season_locked().is_some() { ", held" } else { "" })
-                            }
-                        };
-                        if owner == Some(who) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(who, &text);
-                        }
-                    }
-                    Answer::AiControl { who, how } => {
-                        let text = net.ai_control(how);
-                        if owner == Some(who) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(who, &text);
-                        }
-                    }
-                    Answer::Home { who } => scripts.command(who, "home"),
-                    Answer::Find { who } => scripts.command(who, "find"),
-                    Answer::Portal { who, to } => net.portal_asks.push((who, to)),
-                    Answer::Worlds { who } => {
-                        let text = match net.rules().and_then(|r| r.link.clone()) {
-                            Some(link) => {
-                                let (list, ..) = link.views(net.young_of(who), net.op_of(who));
-                                let words: Vec<String> = list.iter().map(|v| {
-                                    let how = if v.here { "you're here".to_string() } else if v.state.word().is_empty() { format!("{} playing", v.players) } else { format!("{} playing, {}", v.players, v.state.word()) };
-                                    format!("{} ({how})", v.name)
-                                }).collect();
-                                if words.is_empty() { "This server has no other worlds.".into() } else { format!("Worlds: {}. /world NAME goes there.", words.join(", ")) }
-                            }
-                            None => "This server has one world.".into(),
-                        };
-                        if owner == Some(who) {
-                            toasts.push(text);
-                        } else {
-                            net.tell(who, &text);
-                        }
-                    }
-                    Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
-                    Answer::Tell { who, text } => net.tell(who, &text),
-                }
+            let mine = std::mem::take(&mut chat.commands);
+            let mut asked: Vec<(u32, String)> = if me.is_some() { mine.into_iter().map(|l| (net.my_id, l)).collect() } else { vec![] };
+            asked.extend(net.take_commands());
+            // the console runs them as the server's own player would, one a frame
+            let console = if me.is_none() && !chat.console.is_empty() { Some(chat.console.remove(0)) } else { None };
+            if let Some((_, line)) = &console {
+                asked.push((CONSOLE, if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) }));
             }
-            // a private line goes to the one it's for and back to who sent it;
-            // the host keeps it too, for a server's log, never for joiners
-            for line in private {
-                let ends = [if let Source::Player(id) = line.from { Some(id) } else { None }, line.to.as_ref().map(|t| t.id)];
-                for pid in ends.into_iter().flatten().filter(|p| Some(*p) != owner) {
-                    net.send_chat_to(pid, vec![line.clone()]);
+            let toasts_before = toasts.0.len();
+            for (pid, line) in asked {
+                let console = pid == CONSOLE;
+                let owner = if console { Some(CONSOLE) } else { me.as_ref().map(|_| net.my_id) };
+                let here = everyone(&net, &scripts, me.as_deref().map(|m| (m, name.as_str(), settings.as_deref())), console);
+                let line = tidy_command(&line);
+                let flood = if console { Ok(()) } else { chat.slow_command(pid, now) };
+                let said = flood.and_then(|_| {
+                    if line.chars().count() > MAX_COMMAND {
+                        return Err(format!("That's too long: a command has at most {MAX_COMMAND} letters."));
+                    }
+                    let sender = here.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
+                    let who = Speaker { id: pid, name: &sender, young: if owner == Some(pid) { !console && young } else { net.young_of(pid) } };
+                    // a guest hears "cheats are off" as "only ops can"
+                    let cheats = pid != net.my_id || net.cheats;
+                    crate::commands::host(&mut chat, crate::commands::Asked { who, text: &line, here: &here, owner, cheats, chat: allowed, now })
+                });
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, here: &here, owner, now };
+                match said {
+                    Ok(answers) => {
+                        hands.carry(answers);
+                    }
+                    Err(why) if why.is_empty() => {}
+                    Err(why) => hands.tell(pid, why),
                 }
-                chat.keep(line, now);
             }
             for line in std::mem::take(&mut chat.inbox) {
                 let line = chat.bridged(line);
@@ -778,6 +636,31 @@ pub fn run(
         let pitch = if l.to.is_some() { 1.7 } else { 1.4 };
         heard.0.push(crate::sound::Play { name: "pop".into(), at: None, volume: 0.12, pitch, caption: Some(String::new()) });
     }
+}
+
+/// Everyone in this world as the host knows them, for a command: its own
+/// player (`me`, by name and settings) and the console with them.
+fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::player::Me, &str, Option<&Settings>)>, console: bool) -> Vec<crate::commands::Player> {
+    use crate::commands::Player;
+    let mut all: Vec<Player> = net
+        .remote_players()
+        .iter()
+        .map(|p| {
+            let (op, kept) = (net.op_of(p.id), net.kept_of(p.id));
+            let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
+            let fly = op || net.fly_of(p.id).unwrap_or(!survival);
+            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, trips: net.trips_of(p.id, survival) }
+        })
+        .collect();
+    if let Some((me, name, settings)) = me {
+        let survival = settings.is_some_and(|s| s.survival);
+        let young = settings.is_some_and(|s| s.young);
+        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), trips: net.trip_rules(survival) });
+    }
+    if console {
+        all.push(Player { id: CONSOLE, name: "Console".into(), op: true, ..Default::default() });
+    }
+    all
 }
 
 // ---------- on the screen ----------
@@ -1035,20 +918,29 @@ pub fn acts(
     if !chat.found.is_empty() {
         crate::commands::found(&mut chat, trips, &me, &mut travel, &mut toasts);
     }
+    for what in std::mem::take(&mut chat.doing) {
+        crate::commands::own(what, crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, fly, now: time.elapsed_secs_f64() });
+    }
     let mut rest = vec![];
     for act in std::mem::take(&mut acts.0) {
         match act {
             Act::OpenChat if info.in_world => open(&mut focus, &settings, &mut toasts),
             Act::Say(text) => {
-                let text = tidy(&text);
                 focus.fields.remove("say");
                 focus.go(Screen::Playing);
-                if text.starts_with('/') {
-                    // alone, there's nobody to be an op among
-                    let op = net.op() && !matches!(net.role, crate::net::Role::Solo);
-                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, cheats: net.cheats_here(), now: time.elapsed_secs_f64() };
-                    crate::commands::local(&text, here);
-                } else if !text.is_empty() {
+                if text.trim_start().starts_with('/') {
+                    let mut line = tidy_command(&text);
+                    if let Some(words) = crate::commands::party(&line) {
+                        // through the market, not this world, which hears only that it was used
+                        chat.party.push(words);
+                        line = "/p (to the party)".into();
+                    }
+                    chat.asked |= crate::commands::asks_to_go(&line);
+                    chat.commands.push(line);
+                    continue;
+                }
+                let text = tidy(&text);
+                if !text.is_empty() {
                     chat.out.push(Say { text, place: None });
                 }
             }

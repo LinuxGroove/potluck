@@ -34,6 +34,11 @@ pub struct Keys {
 }
 
 impl Keys {
+    /// How long it may be now: a command has more room than chat.
+    fn room(&self) -> usize {
+        if self.field == "say" && self.text.starts_with('/') { max_len("say", &self.text) } else { self.max }
+    }
+
     pub fn new(field: &str, label: &str, text: &str, max: usize) -> Keys {
         Keys { field: field.into(), text: text.into(), label: label.into(), row: 1, col: 0, capitals: false, max }
     }
@@ -75,7 +80,7 @@ impl Keys {
     }
 
     fn put(&mut self, s: &str) {
-        if self.text.chars().count() + s.chars().count() <= self.max {
+        if self.text.chars().count() + s.chars().count() <= self.room() {
             self.text.push_str(s);
         }
     }
@@ -105,9 +110,10 @@ impl Keys {
     }
 }
 
-/// How long a field may be.
-pub fn max_len(field: &str) -> usize {
+/// How long a field may be, `text` being what it says.
+pub fn max_len(field: &str, text: &str) -> usize {
     match field {
+        "say" if text.starts_with('/') => crate::chat::MAX_COMMAND,
         "say" => crate::chat::MAX_LEN,
         "name" => 20,
         "game_name" => 40,
@@ -126,7 +132,7 @@ pub fn max_len(field: &str) -> usize {
 /// Opens the keyboard for a field.
 pub fn open(focus: &mut Focus, field: &str, label: &str) {
     let text = focus.fields.get(field).cloned().unwrap_or_default();
-    focus.keyboard = Some(Keys::new(field, label, &text, max_len(field)));
+    focus.keyboard = Some(Keys::new(field, label, &text, max_len(field, &text)));
 }
 
 /// A key on the screen, for the mouse: (row, column).

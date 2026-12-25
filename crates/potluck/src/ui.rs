@@ -4260,7 +4260,7 @@ pub fn menu_input(
                 }
             }
             if changed {
-                let v: String = v.chars().take(crate::keyboard::max_len(key)).collect();
+                let v: String = v.chars().take(crate::keyboard::max_len(key, &v)).collect();
                 set_field(&mut focus, &mut settings, key, &v);
                 // a search that narrows the squares above it moves the field
                 // along the list as it changes (Backspace brings squares
