@@ -126,6 +126,7 @@ What to keep, all in `/var/snap/potluck-server/common/world/` (or `POTLUCK_HOME`
 | `world-creations.json` | Creations players brought, which come back at the next start | with the world |
 | `boards.json` | Creations' boards | with the world |
 | `store.json` | What creations keep with `@potluck/store` (64 KB each at most) | with the world |
+| `commands/` | Every command run here, a file a day | as each one runs |
 | `server.toml` | The settings | by you |
 
 A world kept on a player's own game has the same kind of file, `world.toml` in its folder under `worlds/` (written by the game from the new-world screen and the Change page, read when the world opens), with the settings a server's `server.toml` has under the same names where they mean the same thing: `danger`, `fire_spreads`, `mob_griefing`, `pvp`, `keep_inventory` and `cheats`. A **starting kit** (`kit` in `server.toml`, `starting_kit` under `[game]` in `world.toml`: item names with an optional count, like `"Wooden axe"` or `"Bread 4"`) is given once to each player, by name, the first time they play in survival; who has had it is kept in the world's `store.json`, and an op's `/kit [NAME]` gives it again. Empty means no kit. A server's `server.toml` also holds the time (`time`, held still) and `mode`; a kept world's `world.toml` has them under `[time]` and `[game]`.
@@ -135,6 +136,8 @@ Back them up with anything that copies files: `restic backup /var/snap/potluck-s
 Updates: `snap refresh` brings new versions. Players with an older game get "This world runs a different version of Potluck" when `PROTOCOL` changes, so refresh servers soon after a game release that changes it.
 
 Logs: `sudo snap logs -n 100 potluck-server`. The status page (`https://<domain>/` or `http://<host>:47126/`) and `/status.json` show players, creations, creatures, the tick time and bytes sent per second: point a monitor (Uptime Kuma, Prometheus' blackbox or JSON exporter) at `/status.json`.
+
+Every command run on the server is in `commands/` in its data folder, a file a day, kept for 90 days. `potluck-server --log` prints them (`--by=NAME`, `--since=2h`, `--command=give`, `--failed` and `--id=N` for some of them) and ends with 1 if a line was changed or taken out. Ops see the same with `/log` in the game. If the folder can't be written, a full disk say, ops' commands are refused until it can.
 
 ### Several worlds on one machine
 
