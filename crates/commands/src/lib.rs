@@ -204,6 +204,38 @@ pub struct Help {
     pub gated: bool,
 }
 
+/// One command, whole, for pages that list them all.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    pub name: &'static str,
+    /// Other words for it.
+    pub also: &'static [&'static str],
+    /// Only for whoever runs the world.
+    pub gated: bool,
+    /// Only where the world has cheats on.
+    pub cheat: bool,
+    /// Its lines of `/help`, as someone who may do everything sees them.
+    pub lines: Vec<Help>,
+}
+
+/// Someone who may do everything, in a world with nobody and nothing in it.
+struct Anything;
+
+impl Env for Anything {
+    fn may(&self, _: Gate) -> bool {
+        true
+    }
+    fn players(&self) -> Vec<String> {
+        vec![]
+    }
+    fn is_item(&self, _: &str) -> bool {
+        false
+    }
+    fn items(&self, _: &str) -> Vec<String> {
+        vec![]
+    }
+}
+
 impl<R> Tree<R> {
     pub fn new(commands: impl IntoIterator<Item = Node<R>>) -> Self {
         let mut t = Tree::default();
@@ -216,22 +248,26 @@ impl<R> Tree<R> {
         self.root.next.iter().map(|n| n.label())
     }
 
+    /// Every command, whoever it's for, in the tree's order.
+    pub fn list(&self) -> Vec<Listed> {
+        self.root
+            .next
+            .iter()
+            .filter(|n| !n.hidden)
+            .map(|n| {
+                let mut lines = help_of(std::slice::from_ref(n), &Anything);
+                // one nobody has described is listed all the same
+                if lines.is_empty() {
+                    lines.push(Help { how: join(&format!("/{}", n.label()), n.ways(&Anything, true)), what: "", gated: n.gated() });
+                }
+                Listed { name: n.label(), also: if let What::Word(_, o) = n.what { o } else { &[] }, gated: n.gated(), cheat: n.cheat, lines }
+            })
+            .collect()
+    }
+
     /// What this player may type, everyone's first.
     pub fn help(&self, env: &dyn Env) -> Vec<Help> {
-        fn walk<R>(node: &Node<R>, path: &str, gated: bool, env: &dyn Env, out: &mut Vec<Help>) {
-            for n in node.next.iter().filter(|n| n.offered(env)) {
-                let path = if path.is_empty() { format!("/{}", n.pattern()) } else { format!("{path} {}", n.pattern()) };
-                let gated = gated || n.gated();
-                if let Some(what) = n.about {
-                    out.push(Help { how: join(&path, n.ways(env, gated)), what, gated });
-                }
-                walk(n, &path, gated, env, out);
-            }
-        }
-        let mut out = vec![];
-        walk(&self.root, "", false, env, &mut out);
-        out.sort_by_key(|h| h.gated);
-        out
+        help_of(&self.root.next, env)
     }
 
     /// How to type a command, by its name: `/give NAME ITEM [N]`.
@@ -239,6 +275,24 @@ impl<R> Tree<R> {
         let n = self.root.next.iter().find(|n| n.label() == name)?;
         Some(join(&format!("/{name}"), n.ways(env, true)))
     }
+}
+
+/// The lines of `/help` for these commands, everyone's first.
+fn help_of<R>(commands: &[Node<R>], env: &dyn Env) -> Vec<Help> {
+    fn walk<R>(next: &[Node<R>], path: &str, gated: bool, env: &dyn Env, out: &mut Vec<Help>) {
+        for n in next.iter().filter(|n| n.offered(env)) {
+            let path = if path.is_empty() { format!("/{}", n.pattern()) } else { format!("{path} {}", n.pattern()) };
+            let gated = gated || n.gated();
+            if let Some(what) = n.about {
+                out.push(Help { how: join(&path, n.ways(env, gated)), what, gated });
+            }
+            walk(&n.next, &path, gated, env, out);
+        }
+    }
+    let mut out = vec![];
+    walk(commands, "", false, env, &mut out);
+    out.sort_by_key(|h| h.gated);
+    out
 }
 
 fn join(path: &str, ways: Vec<String>) -> String {

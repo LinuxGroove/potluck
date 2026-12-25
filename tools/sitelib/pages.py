@@ -243,6 +243,7 @@ class Pages:
             "made-blocks": len([b for b in cat["blocks"] if b.get("made_by")]),
             "made-items": len([i for i in cat["items"] if i.get("made_by")]),
             "pockets": cat["pockets"]["all"],
+            "commands": len(cat["commands"]),
             "lines": sum(f["lines"] for c in cat["creations"] for f in own_files(c) if f["name"].endswith(".luau")),
         }[what]
         return f"{n:,}"
@@ -531,6 +532,7 @@ class Pages:
             ("creatures.html", "Creatures", f'{self.slot_count(P, "creatures")} creatures, drawn from the boxes their creations give them.', None),
             ("vehicles.html", "Vehicles", f'{self.slot_count(P, "vehicles")} ways to get about: boats for every wood, the hot air balloon and rail carts.', None),
             ("recipes.html", "Recipes", f'{self.slot_count(P, "recipes")} recipes: the workbench, the anvil, the furnace, the cooking pot, the kiln and the villagers\' trades.', "Furnace"),
+            ("commands.html", "Commands", f'{self.slot_count(P, "commands")} commands to type in chat: how to write each one, what it does and who may use it.', "Sign"),
             ("creations/index.html", "Creations", f'All {self.slot_count(P, "creations")} creations of the base game, with every line of their code.', "Crate"),
         ]
         out = []
@@ -555,6 +557,7 @@ class Pages:
         self.creatures_page()
         self.creatures_page(True)
         self.recipes_page()
+        self.commands_page()
         self.creations_pages()
 
     def guide_head(self, page, kicker, title, lead, filter_id=None, tags=()):
@@ -778,6 +781,42 @@ class Pages:
         head = self.guide_head(P, "Field guide", "Recipes", f"Every recipe the base game's creations know, {self.slot_count(P, 'recipes')} of them, read from their code. Remix the Workbench and add a line, and it makes something new.")
         body = f'<section class="band top"><div class="wrap">{head}</div></section><div class="page wrap">{self.site.rail(P, [("Recipes", rail)])}<div class="prose">{"".join(sections)}</div></div>'
         self.site.write(P, "Recipes", "Every recipe in Potluck: workbench, anvil, furnace, cooking pot, kiln and trades.", body, "field-guide")
+
+    def commands_page(self):
+        P = "field-guide/commands.html"
+        rows = {False: [], True: []}
+        for c in self.cat["commands"]:
+            for ops in (False, True):
+                lines = [l for l in c["lines"] if l["ops"] == ops]
+                if not lines:
+                    continue
+                how = "<br>".join(f"<code>{esc(w)}</code>" for l in lines for w in l["how"].split("  or  "))
+                what = "<br>".join(esc(l["what"][:1].upper() + l["what"][1:] + ".") for l in lines if l["what"])
+                also = ", ".join(f"<code>/{esc(a)}</code>" for a in c["also"])
+                anchor = f'<span id="{esc(c["name"])}{"-ops" if ops and not c["ops"] else ""}"></span>'
+                rows[ops].append([anchor + how, what, also, "Yes" if c["cheat"] else ""])
+        head = ["Type", "What it does", "Also", "Needs cheats"]
+        words = [
+            ("<code>NAME</code>", "A player in the world. Capitals don't matter, and Tab finishes the name."),
+            ("<code>ITEM</code>", "A block or an item by its name, as in <a href=\"blocks.html\">Blocks</a> and <a href=\"items.html\">Things to carry</a>: <code>Iron pickaxe</code> or <code>iron_pickaxe</code>."),
+            ("<code>N</code>", "How many, as a whole number."),
+            ("<code>X Y Z</code>", "A place: <code>X</code> is east, <code>Y</code> up and <code>Z</code> south. <code>~</code> is where you are, and <code>~5</code> five blocks on from there. With <code>X Z</code> alone you land on the ground."),
+            ("<code>TIME</code>, <code>TICKS</code>", "A length of time: ticks (20 a second) as a plain number, <code>30s</code> for seconds or <code>0.5d</code> for days."),
+            ("<code>[N]</code>", "Anything in square brackets can be left out."),
+            ("<code>on|off</code>", "One of these words."),
+            ("<code>\"Ken V\"</code>", "Quotes keep a name of several words together, when it isn't clear where it ends."),
+        ]
+        sections = [
+            f'<h2 id="everyone">For everyone</h2>{self.table(head, rows[False])}',
+            f'<h2 id="ops">For whoever runs the world</h2><p>These need you to be an op: the player whose world it is, anyone named in a server\'s <code>ops</code>, or someone an op made one with <code>/op</code>.</p>{self.table(head, rows[True])}',
+            f'<h2 id="writing">How to write them</h2>{self.table(["You see", "You type"], [list(w) for w in words])}',
+            '<h2 id="cheats">Cheats</h2><p>Commands that change the game itself need the world\'s <b>Cheats</b> on (its Change page, or <code>cheats</code> in a server\'s <code>server.toml</code>). No command gets round a world\'s other rules: <code>/tp</code> and <code>/home</code> go only where the map would let you.</p>',
+        ]
+        rail = [("#everyone", "For everyone"), ("#ops", "For whoever runs the world"), ("#writing", "How to write them"), ("#cheats", "Cheats")]
+        lead = f"Every command in the game, {self.slot_count(P, 'commands')} of them, from the list the game itself reads them by. Open chat (<kbd>T</kbd>), type a slash, and Tab offers what fits. <code>/help</code> lists the ones you may use."
+        top = self.guide_head(P, "Field guide", "Commands", lead)
+        body = f'<section class="band top"><div class="wrap">{top}</div></section><div class="page wrap">{self.site.rail(P, [("Commands", rail)])}<div class="prose">{"".join(sections)}</div></div>'
+        self.site.write(P, "Commands", "Every chat command in Potluck: how to type it, what it does and who may use it.", body, "field-guide")
 
     # ---------- every creation, with its code ----------
     def creations_pages(self):
