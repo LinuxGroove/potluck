@@ -124,13 +124,13 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(end("X Y Z", Spot, |a| spot(a, "X Y Z")))
             .then(end("X Z", Column, |a| spot(a, "X Z")))
             .then(end("NAME", Player, |a| Command::TpTo(a.text("NAME"))).then(end("OTHER", Player, |a| Command::TpSend { name: a.text("NAME"), to: a.text("OTHER") }).needs(Gate::World).about("sends NAME to OTHER; ops go anywhere"))),
-        cmd("gamemode", "switch, as in Settings; spectators float and watch")
+        cmd("gamemode", "switch, as in Settings")
             .cheat()
             .then(
                 end("survival|creative", MODES, |a| Command::Mode { survival: a.choice("survival|creative") == Some("survival") })
                     .then(end("NAME", Player, |a| Command::ModeOf { survival: a.choice("survival|creative") == Some("survival"), name: a.text("NAME") }).needs(Gate::World).about("keeps NAME in that mode")),
             )
-            .then(word("spectator").or(&["sp", "3"]).runs(|_| Command::Spectate)),
+            .then(word("spectator").about("float and watch, touching nothing").or(&["sp", "3"]).runs(|_| Command::Spectate)),
         cmd("fly", "fly, or land; creative, or when an op says")
             .runs(fly)
             .then(end("on|off", ON_OFF, fly))
