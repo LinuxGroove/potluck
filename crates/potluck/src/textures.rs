@@ -1315,7 +1315,9 @@ impl Prepared {
 
 pub fn prepare() -> Prepared {
     let drawn = draw_all();
+    crate::boot::mark("textures drawn");
     let (baked, full) = baked();
+    crate::boot::mark("textures baked decoded");
     // the bakes' size only when one is used; the 64 px art needs no more
     let full = if drawn.iter().any(|(name, t)| !t.glow && t.size < ART && baked.contains_key(*name)) { full } else { ART };
     let maps: Vec<Maps> = drawn
@@ -1353,6 +1355,7 @@ pub fn prepare() -> Prepared {
     // Glowing tiles go at the far end of the atlas with empty tiles beside
     // them: past the smallest mip, a far face's edge can still reach its
     // neighbour in the atlas, and a lantern's glow there shows as sparks.
+    crate::boot::mark("textures resampled");
     let mut slots: Vec<Option<usize>> = vec![None; GRID * GRID];
     let (mut next, mut far) = (0, GRID * GRID - 1);
     for (i, (_, t)) in drawn.iter().enumerate() {
@@ -1388,6 +1391,7 @@ pub fn prepare() -> Prepared {
             outlines.insert(drawn[*i].0, Outline::of(&maps[*i].color, full));
         }
     }
+    crate::boot::mark("textures icons");
     let mut cubes = HashMap::new();
     {
         let by_name: HashMap<&str, &Vec<[f32; 4]>> = drawn.iter().zip(&maps).map(|((name, _), m)| (*name, &m.color)).collect();

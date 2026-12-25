@@ -124,6 +124,7 @@ pub fn show(
     mut picture: Query<(&mut Node, &mut ImageNode), With<SplashPicture>>,
 ) {
     let Ok((e, mut s, mut back)) = splash.single_mut() else { return };
+    crate::boot::mark_once("first splash frame");
     (s.age, s.waited) = tick(s.age, s.waited, time.delta_secs(), s.seen);
     // pictures of the window until one shows the splash, which has been up
     // since the frame that one is of
