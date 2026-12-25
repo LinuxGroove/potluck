@@ -1,0 +1,260 @@
+//! The kinds of argument, and the values they're read as.
+
+use crate::Env;
+use crate::read::Why;
+
+/// What an argument may be.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// A whole number in a range, with some to offer.
+    Whole { min: i64, max: i64, offer: &'static [&'static str] },
+    /// One of these words; each with others that mean the same.
+    Choice(&'static [(&'static str, &'static [&'static str])]),
+    /// The rest of the line.
+    Text,
+    /// Someone here.
+    Player,
+    /// An item or a block, by its name.
+    Item,
+    /// Three coordinates, or two with none for the height.
+    Spot,
+    Column,
+    /// A span of time in ticks, as Minecraft writes it: `100`, `5s`, `0.5d`.
+    Span { min: f32, max: f32 },
+}
+
+/// One coordinate: a block, or blocks on from where you are (`~`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Coord {
+    At(f32),
+    On(f32),
+}
+
+impl Coord {
+    pub fn read(s: &str) -> Option<Coord> {
+        let (on, n) = match s.strip_prefix('~') {
+            Some("") => return Some(Coord::On(0.0)),
+            Some(rest) => (true, rest),
+            None => (false, s),
+        };
+        // "inf" and "nan" are numbers to Rust, and go nowhere
+        let v = n.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
+        Some(if on { Coord::On(v) } else { Coord::At(v) })
+    }
+
+    /// Where it is, from where you are along the same way.
+    pub fn of(self, here: f32) -> f32 {
+        match self {
+            Coord::At(v) => v,
+            Coord::On(d) => here + d,
+        }
+    }
+}
+
+/// Ticks in a day, a second and a tick.
+const SPANS: [(char, f32); 3] = [('d', 24000.0), ('s', 20.0), ('t', 1.0)];
+
+/// How many ticks a span is: `100` or `100t`, `5s` seconds, `0.5d` days.
+pub fn ticks(s: &str) -> Option<f32> {
+    let s = s.to_lowercase();
+    let (n, per) = SPANS.iter().find_map(|(c, per)| s.strip_suffix(*c).map(|n| (n, *per))).unwrap_or((&s, 1.0));
+    n.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7).map(|v| v * per)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Whole(i64),
+    /// The choice's own word, whichever way it was typed.
+    Choice(&'static str),
+    Text(String),
+    /// Coordinates, the height left out for a column.
+    Spot(Coord, Option<Coord>, Coord),
+    Ticks(f32),
+}
+
+/// What a line's arguments were, by their labels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Args(pub(crate) Vec<(&'static str, Value)>);
+
+impl Args {
+    pub fn get(&self, label: &str) -> Option<&Value> {
+        self.0.iter().find(|(l, _)| *l == label).map(|(_, v)| v)
+    }
+
+    /// Words, a name or an item; "" when it was left out.
+    pub fn text(&self, label: &str) -> String {
+        match self.get(label) {
+            Some(Value::Text(t)) => t.clone(),
+            _ => String::new(),
+        }
+    }
+
+    pub fn choice(&self, label: &str) -> Option<&'static str> {
+        match self.get(label) {
+            Some(Value::Choice(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub fn whole(&self, label: &str) -> Option<i64> {
+        match self.get(label) {
+            Some(Value::Whole(n)) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn ticks(&self, label: &str) -> Option<f32> {
+        match self.get(label) {
+            Some(Value::Ticks(t)) => Some(*t),
+            _ => None,
+        }
+    }
+
+    pub fn spot(&self, label: &str) -> Option<(Coord, Option<Coord>, Coord)> {
+        match self.get(label) {
+            Some(Value::Spot(x, y, z)) => Some((*x, *y, *z)),
+            _ => None,
+        }
+    }
+}
+
+/// The word at the start of `rest`.
+pub(crate) fn first(rest: &str) -> &str {
+    rest.split_whitespace().next().unwrap_or("")
+}
+
+/// Where whole words end in `rest`, the longest first.
+fn cuts(rest: &str) -> Vec<usize> {
+    let mut v: Vec<usize> = rest.char_indices().filter(|(i, c)| c.is_whitespace() && !rest[..*i].ends_with(char::is_whitespace)).map(|(i, _)| i).collect();
+    let end = rest.trim_end().len();
+    if !v.contains(&end) {
+        v.push(end);
+    }
+    v.retain(|c| *c > 0);
+    v.sort_unstable_by(|a, b| b.cmp(a));
+    v
+}
+
+/// Words in quotes at the start of `rest`: what's in them, and where they end.
+fn quoted(rest: &str) -> Option<(&str, usize)> {
+    let inside = rest.strip_prefix('"')?;
+    let end = inside.find('"')?;
+    let after = end + 2;
+    (rest[after..].is_empty() || rest[after..].starts_with(char::is_whitespace)).then_some((&inside[..end], after))
+}
+
+/// Several words that are all coordinates: never a name nobody here has.
+fn all_numbers(words: &str) -> bool {
+    words.split_whitespace().count() > 1 && words.split_whitespace().all(|w| Coord::read(w).is_some())
+}
+
+impl Kind {
+    /// What `rest` (never empty) starts with, read as this kind: each way it
+    /// can be, best first, with how long it is.
+    pub(crate) fn read(&self, rest: &str, last: bool, env: &dyn Env) -> Result<Vec<(Value, usize)>, Why> {
+        let w = first(rest);
+        let one = |v: Value| Ok(vec![(v, w.len())]);
+        match self {
+            Kind::Whole { min, max, .. } => match w.parse::<i64>() {
+                Ok(n) if (*min..=*max).contains(&n) => one(Value::Whole(n)),
+                _ => Err(Why::Wrong),
+            },
+            Kind::Choice(all) => {
+                let t = w.to_lowercase();
+                all.iter().find(|(n, others)| *n == t || others.contains(&t.as_str())).map_or(Err(Why::Wrong), |(n, _)| one(Value::Choice(n)))
+            }
+            Kind::Text => Ok(vec![(Value::Text(rest.trim_end().to_string()), rest.len())]),
+            Kind::Span { min, max } => ticks(w).filter(|t| (*min..=*max).contains(t)).map_or(Err(Why::Wrong), |t| one(Value::Ticks(t))),
+            Kind::Spot | Kind::Column => {
+                let n = if *self == Kind::Spot { 3 } else { 2 };
+                let mut at = 0;
+                let mut c = vec![];
+                for _ in 0..n {
+                    let gap = rest[at..].len() - rest[at..].trim_start().len();
+                    let w = first(&rest[at..]);
+                    c.push(Coord::read(w).ok_or(Why::Wrong)?);
+                    at += gap + w.len();
+                }
+                Ok(vec![(Value::Spot(c[0], (n == 3).then(|| c[1]), c[n - 1]), at)])
+            }
+            Kind::Player => {
+                let (name, only) = match quoted(rest) {
+                    Some((n, end)) => (n, Some(end)),
+                    None => (rest, None),
+                };
+                let all = env.players();
+                let mut found = vec![];
+                for cut in only.map_or_else(|| cuts(rest), |_| vec![name.len()]) {
+                    let typed = name[..cut].trim().to_lowercase();
+                    let same: Vec<&String> = all.iter().filter(|p| !typed.is_empty() && p.trim().to_lowercase() == typed).collect();
+                    match same.len() {
+                        0 => {}
+                        1 => found.push((Value::Text(same[0].trim().to_string()), only.unwrap_or(cut))),
+                        n => return Err(Why::Several(n, same[0].clone())),
+                    }
+                }
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+                if !env.knows_everyone() {
+                    let len = only.unwrap_or(if last { rest.trim_end().len() } else { w.len() });
+                    let name = if only.is_some() { name } else { &rest[..len] };
+                    if !all_numbers(name) {
+                        return Ok(vec![(Value::Text(name.to_string()), len)]);
+                    }
+                }
+                Err(Why::Nobody(first(name).chars().take(20).collect()))
+            }
+            Kind::Item => {
+                // iron_pickaxe is Iron pickaxe, as Minecraft writes it
+                let spaced = |s: &str| s.trim().replace('_', " ");
+                let found: Vec<(Value, usize)> = match quoted(rest) {
+                    Some((n, end)) => vec![(spaced(n), end)],
+                    None => cuts(rest).into_iter().map(|c| (spaced(&rest[..c]), c)).collect(),
+                }
+                .into_iter()
+                .filter(|(n, _)| !n.is_empty() && env.is_item(n))
+                .map(|(n, end)| (Value::Text(n), end))
+                .collect();
+                if found.is_empty() { Err(Why::NoItem(rest.trim().chars().take(30).collect())) } else { Ok(found) }
+            }
+        }
+    }
+
+    /// What it should have been, in words.
+    pub(crate) fn expects(&self) -> String {
+        match self {
+            Kind::Whole { min, max, .. } => format!("a whole number from {min} to {max}"),
+            Kind::Choice(all) => either(&all.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>()),
+            Kind::Text => "some words".into(),
+            Kind::Player => "someone here".into(),
+            Kind::Item => "an item".into(),
+            Kind::Spot => "a place (X Y Z)".into(),
+            Kind::Column => "a place (X Z)".into(),
+            Kind::Span { min, .. } if *min > 0.0 => format!("a time ({min} ticks or more: 100, 30s or 0.5d)"),
+            Kind::Span { .. } => "a time (100, 30s or 0.5d)".into(),
+        }
+    }
+
+    /// What could be typed here, for what is so far.
+    pub(crate) fn offers(&self, typed: &str, env: &dyn Env) -> Vec<String> {
+        let t = typed.trim_start().to_lowercase();
+        let begins = |s: &str| s.to_lowercase().starts_with(&t);
+        match self {
+            Kind::Whole { offer, .. } => offer.iter().filter(|o| begins(o)).map(|o| o.to_string()).collect(),
+            Kind::Choice(all) => all.iter().filter(|(n, _)| begins(n)).map(|(n, _)| n.to_string()).collect(),
+            Kind::Player => env.players().into_iter().filter(|p| begins(p)).collect(),
+            Kind::Item => env.items(typed),
+            _ => vec![],
+        }
+    }
+}
+
+/// a, b or c
+pub(crate) fn either(words: &[String]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [all @ .., last] => format!("{} or {last}", all.join(", ")),
+    }
+}

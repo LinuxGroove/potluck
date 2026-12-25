@@ -805,12 +805,12 @@ fn a_new_world_asks_for_its_settings_and_plays_by_them() {
 
 #[test]
 fn a_world_without_cheats_has_no_commands_that_change_the_game() {
-    use crate::commands::{local, parse, Here};
+    use crate::commands::{local, Here};
     use crate::settings::Settings;
     let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), crate::waypoints::Travel::default(), crate::ui::Toasts::default());
     for line in ["/gamemode survival", "/tp 1 2 3", "/time set noon", "/give Ada Planks", "/weather rain", "/gamemode spectator"] {
         let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
-        local(parse(line).unwrap(), line, here);
+        local(line, here);
     }
     assert!(!settings.survival && !settings.spectator, "the mode didn't change");
     assert!(travel.trip.is_none());
@@ -818,7 +818,7 @@ fn a_world_without_cheats_has_no_commands_that_change_the_game() {
     assert_eq!(chat.lines.iter().filter(|(l, _)| l.text == "Cheats are off in this world.").count(), 6, "{:?}", chat.lines.iter().map(|(l, _)| l.text.clone()).collect::<Vec<_>>());
     // what isn't a cheat still works
     let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
-    local(parse("/help").unwrap(), "/help", here);
+    local("/help", here);
     assert!(chat.lines.len() > 8, "/help lists what there is: {}", chat.lines.len());
 }
 
@@ -7153,13 +7153,15 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
 
 #[test]
 fn slash_commands_read_what_players_type() {
-    use crate::commands::{parse, Command, Coord};
-    let ok = |t: &str| parse(t).unwrap().unwrap();
-    let err = |t: &str| parse(t).unwrap().unwrap_err();
-    assert!(parse("hello / goodbye").is_none(), "a line, not a command");
-    assert_eq!(ok("/msg Kaden come and see"), Command::Msg("Kaden come and see".into()));
-    assert_eq!(ok("/TELL Kaden hi"), Command::Msg("Kaden hi".into()));
-    assert_eq!(ok("/w Kaden hi"), Command::Msg("Kaden hi".into()));
+    use crate::commands::{Command, Coord};
+    let names: Vec<String> = ["Ken", "Ken V", "Kaden", "Bo", "bo"].map(String::from).to_vec();
+    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, cheats: true, everyone });
+    let ok = |t: &str| parse(t, false).unwrap().unwrap();
+    let err = |t: &str| parse(t, true).unwrap().unwrap_err().to_string();
+    assert!(parse("hello / goodbye", false).is_none(), "a line, not a command");
+    assert_eq!(ok("/msg Kaden come and see"), Command::Msg { to: "Kaden".into(), words: "come and see".into() });
+    assert_eq!(ok("/TELL Kaden hi"), Command::Msg { to: "Kaden".into(), words: "hi".into() });
+    assert_eq!(ok("/w Kaden hi"), Command::Msg { to: "Kaden".into(), words: "hi".into() });
     assert!(err("/msg").contains("/msg NAME"));
     assert_eq!(ok("/r on my way"), Command::Reply("on my way".into()));
     assert_eq!(ok("/tp 10 40 -20.5"), Command::Tp(Coord::At(10.0), Some(Coord::At(40.0)), Coord::At(-20.5)));
@@ -7180,14 +7182,12 @@ fn slash_commands_read_what_players_type() {
     assert!(err("/").contains("after the slash"));
     assert_eq!(Coord::On(-3.0).of(10.0), 7.0);
     // names, longest first, in any case
-    let here = |id: u32, name: &str| crate::commands::Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op: false, ai: None };
-    let all = [here(2, "Ken"), here(3, "Ken V"), here(4, "Bo"), here(5, "bo")];
-    let (p, rest) = crate::commands::named(&all, "ken v hello there").unwrap();
-    assert_eq!((p.id, rest), (3, "hello there"));
-    let (p, rest) = crate::commands::named(&all, "KEN hi").unwrap();
-    assert_eq!((p.id, rest), (2, "hi"));
-    assert!(crate::commands::named(&all, "Bo hi").unwrap_err().contains("2 players"));
-    assert!(crate::commands::named(&all, "Kenny hi").unwrap_err().contains("Nobody called Kenny"));
+    assert_eq!(ok("/msg ken v hello there"), Command::Msg { to: "Ken V".into(), words: "hello there".into() });
+    assert_eq!(ok("/msg KEN hi"), Command::Msg { to: "Ken".into(), words: "hi".into() });
+    assert!(err("/msg Bo hi").contains("2 players"));
+    assert!(err("/msg Kenny hi").contains("Nobody called Kenny"));
+    // and what went wrong says where
+    assert_eq!(err("/give Ken Stone lots"), "N: expected a whole number from 1 to 999, got \"lots\". /give NAME ITEM [N]");
 }
 
 #[test]
@@ -7339,10 +7339,10 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     app.world_mut().resource_mut::<crate::net::Net>().leave();
     // and anyone else stays, with a word on why
     {
-        use crate::commands::{local, parse, Here};
+        use crate::commands::{local, Here};
         let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
         let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, cheats: true, now: 0.0 };
-        local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
+        local("/tp 1 2 3", here);
         assert!(travel.trip.is_none());
         assert!(chat.lines.iter().any(|(l, _)| l.text.contains("doesn't let players teleport")), "{:?}", chat.lines);
     }
@@ -7365,7 +7365,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     run(&mut app, "/help");
     let chat = app.world().resource::<crate::chat::Chat>();
     let shown: Vec<String> = chat.seen().map(|(l, _)| l.who_for(chat.me)).collect();
-    assert_eq!(shown.len(), crate::commands::HELP.len());
+    assert_eq!(shown.len(), crate::commands::help(false).len());
     assert!(shown[0].starts_with("/msg"), "{shown:?}");
     assert!(chat.history(false).is_empty(), "nobody else gets it");
     run(&mut app, "/gamemod creative");
@@ -7527,7 +7527,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     let before = kaden.world().resource::<crate::chat::Chat>().seen().count();
     kaden_says(&mut kaden, "/help");
     let chat = kaden.world().resource::<crate::chat::Chat>();
-    assert_eq!(chat.seen().count() - before, crate::commands::HELP.len() + crate::commands::OPS.len(), "ops' /help lists theirs too");
+    assert_eq!(chat.seen().count() - before, crate::commands::help(true).len(), "ops' /help lists theirs too");
     // and stops being one
     say(&drew, "/deop Drew");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].powers.len() >= 3);
@@ -12324,15 +12324,16 @@ fn base_goals_chain_up_without_loops() {
 #[test]
 fn give_and_fly_parse_complete_and_check_who_may() {
     use crate::chat::{Chat, Speaker};
-    use crate::commands::{candidates, host, parse, picked, tab, Answer, Command, Player, Tab, Words};
-    assert!(matches!(parse("/give ken Stone 5"), Some(Ok(Command::Give(_)))));
+    use crate::commands::{candidates, host, picked, read, tab, Answer, Command, Player, Tab, Words};
+    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, cheats: true, everyone: true });
+    assert_eq!(parse("/give ken Stone 5"), Some(Ok(Command::Give { to: "Ken".into(), item: "Stone".into(), n: 5 })));
     assert!(matches!(parse("/give"), Some(Err(_))));
     assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
-    assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "drew".into(), on: Some(false) })));
+    assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "Drew".into(), on: Some(false) })));
     assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
     let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
-    let ops = Words { players: &names, op: true };
-    let plain = Words { players: &names, op: false };
+    let ops = Words { players: &names, op: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, cheats: true, everyone: true };
     // tab: one way finishes, many open the selector, ops' commands stay hidden
     assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
     assert_eq!(tab("/gi", &plain), Tab::Nothing);
@@ -12380,11 +12381,12 @@ fn give_and_fly_parse_complete_and_check_who_may() {
 #[test]
 fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     use crate::chat::{Chat, Speaker};
-    use crate::commands::{candidates, clock_of, host, parse, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
+    use crate::commands::{candidates, clock_of, host, read, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
     use crate::sky::{Kind, Season};
+    let parse = |t: &str| read(t, &Words { players: &[], op: true, cheats: true, everyone: true });
     assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
     assert!(matches!(parse("/time"), Some(Err(_))));
-    assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather(_)))));
+    assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather { .. }))));
     assert!(matches!(parse("/season"), Some(Err(_))));
     // minecraft's ticks: 0 sunrise, 6000 noon, 12000 sunset, 18000 midnight
     assert_eq!(clock_of(6000.0), 0.5);
@@ -12422,8 +12424,8 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert!(ask(2, "Drew", "/season query").is_err());
     // tab
     let names = vec!["Ken".to_string()];
-    let ops = Words { players: &names, op: true };
-    let plain = Words { players: &names, op: false };
+    let ops = Words { players: &names, op: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, cheats: true, everyone: true };
     assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
     assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
     assert_eq!(candidates("/season set w", &ops).1, ["winter"]);

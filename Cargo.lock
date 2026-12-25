@@ -6454,6 +6454,7 @@ dependencies = [
  "luau-syntax",
  "mlua",
  "potluck-catalog",
+ "potluck-commands",
  "potluck-hud",
  "potluck-pieces",
  "qrcode",
@@ -6485,6 +6486,10 @@ dependencies = [
  "serde",
  "toml 0.9.12+spec-1.1.0",
 ]
+
+[[package]]
+name = "potluck-commands"
+version = "0.1.0"
 
 [[package]]
 name = "potluck-hud"

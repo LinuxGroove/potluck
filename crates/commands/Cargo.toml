@@ -1,0 +1,9 @@
+[package]
+name = "potluck-commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Potluck's commands: the tree they're read by, what goes wrong and where, and what could come next"
+
+[dependencies]

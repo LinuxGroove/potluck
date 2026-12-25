@@ -1,0 +1,252 @@
+//! How commands are read (docs/commands-plan.md, section 4): one tree of
+//! words and typed arguments. Reading a line, saying where it went wrong,
+//! what could come next, `/help` and who may run what all come from it, so
+//! none of them can say something else than the others.
+//!
+//! Nothing here knows about the game: what's in the world (who's here, what
+//! items there are, what this player may do) comes through [`Env`], and what
+//! a finished line does is whatever `R` the tree was made with. The market
+//! can read creations' command lines with the same code.
+
+mod args;
+mod read;
+mod suggest;
+
+pub use args::{Args, Coord, Kind, Value, ticks};
+pub use read::{Failure, Read, Why};
+pub use suggest::{Tab, candidates, picked, tab};
+
+/// Who may use a part of the tree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gate {
+    /// Everyone.
+    #[default]
+    Everyone,
+    /// Whoever runs this world.
+    World,
+}
+
+/// What reading a line needs to know of the world it's typed in.
+pub trait Env {
+    fn may(&self, gate: Gate) -> bool;
+    /// The world lets commands change the game.
+    fn cheats(&self) -> bool {
+        true
+    }
+    /// Everyone here, by name (twice, when two share one).
+    fn players(&self) -> Vec<String>;
+    /// Whether `players` is really everyone. A guest's game may not know
+    /// them all, so there any words will do for a name and the host decides.
+    fn knows_everyone(&self) -> bool {
+        true
+    }
+    fn is_item(&self, name: &str) -> bool;
+    /// Items to offer for what's typed so far.
+    fn items(&self, typed: &str) -> Vec<String>;
+}
+
+/// One word or argument, and what may follow it.
+#[derive(Clone, Debug)]
+pub struct Node<R> {
+    pub(crate) what: What,
+    pub(crate) gate: Gate,
+    /// Who it's offered to, when others may type it and hear why not.
+    pub(crate) shown: Gate,
+    pub(crate) cheat: bool,
+    pub(crate) hidden: bool,
+    pub(crate) about: Option<&'static str>,
+    pub(crate) run: Option<R>,
+    pub(crate) next: Vec<Node<R>>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum What {
+    /// A word, and others that mean the same.
+    Word(&'static str, &'static [&'static str]),
+    /// An argument: its label (as `/help` shows it and `Args` finds it).
+    Arg(&'static str, Kind),
+}
+
+/// A word to type as it is.
+pub fn word<R>(name: &'static str) -> Node<R> {
+    Node::new(What::Word(name, &[]))
+}
+
+/// A typed argument.
+pub fn arg<R>(label: &'static str, kind: Kind) -> Node<R> {
+    Node::new(What::Arg(label, kind))
+}
+
+impl<R> Node<R> {
+    fn new(what: What) -> Self {
+        Node { what, gate: Gate::Everyone, shown: Gate::Everyone, cheat: false, hidden: false, about: None, run: None, next: vec![] }
+    }
+
+    /// Other words for the same thing: read, never offered.
+    pub fn or(mut self, others: &'static [&'static str]) -> Self {
+        if let What::Word(_, o) = &mut self.what {
+            *o = others;
+        }
+        self
+    }
+
+    /// Only for those a gate lets in, with everything after it.
+    pub fn needs(mut self, gate: Gate) -> Self {
+        self.gate = gate;
+        self
+    }
+
+    /// Offered only to those a gate lets in. Others who type it are read as
+    /// usual, for what it does to say why not.
+    pub fn shown_to(mut self, gate: Gate) -> Self {
+        self.shown = gate;
+        self
+    }
+
+    /// It changes the game itself, so a world with cheats off hasn't got it.
+    pub fn cheat(mut self) -> Self {
+        self.cheat = true;
+        self
+    }
+
+    /// Read but never offered or listed: an older way to write it.
+    pub fn hidden(mut self) -> Self {
+        self.hidden = true;
+        self
+    }
+
+    /// What it does, for `/help`.
+    pub fn about(mut self, words: &'static str) -> Self {
+        self.about = Some(words);
+        self
+    }
+
+    /// A line may end here, and does this.
+    pub fn runs(mut self, run: R) -> Self {
+        self.run = Some(run);
+        self
+    }
+
+    /// What may come next.
+    pub fn then(mut self, node: Node<R>) -> Self {
+        self.next.push(node);
+        self
+    }
+
+    /// Its word or label.
+    pub fn label(&self) -> &'static str {
+        match &self.what {
+            What::Word(w, _) => w,
+            What::Arg(l, _) => l,
+        }
+    }
+
+    fn offered(&self, env: &dyn Env) -> bool {
+        !self.hidden && env.may(self.gate) && env.may(self.shown)
+    }
+
+    fn gated(&self) -> bool {
+        self.gate != Gate::Everyone || self.shown != Gate::Everyone
+    }
+
+    fn pattern(&self) -> String {
+        match &self.what {
+            What::Word(w, _) => w.to_string(),
+            What::Arg(_, Kind::Choice(c)) => c.iter().map(|(n, _)| *n).collect::<Vec<_>>().join("|"),
+            What::Arg(l, _) => l.to_string(),
+        }
+    }
+
+    /// The ways a line can go on from here, as `/help` writes them.
+    /// Unless `all`, only the ways open to everyone: what's gated has a line
+    /// of its own.
+    fn ways(&self, env: &dyn Env, all: bool) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        let listed = |n: &Node<R>| n.offered(env) && (all || !n.gated());
+        let next: Vec<&Node<R>> = self.next.iter().filter(|n| listed(n)).collect();
+        // short words side by side: on|off
+        let (plain, longer): (Vec<_>, Vec<_>) = next.into_iter().partition(|n| n.next.iter().all(|m| !listed(m)) && !n.label().contains(' '));
+        if !plain.is_empty() {
+            out.push(plain.iter().map(|n| n.pattern()).collect::<Vec<_>>().join("|"));
+        }
+        for n in longer {
+            out.extend(n.ways(env, all).into_iter().map(|w| format!("{} {w}", n.pattern()).trim_end().to_string()));
+        }
+        if self.run.is_some() {
+            match out.as_slice() {
+                [] => out.push(String::new()),
+                [one] if !one.contains(' ') => out = vec![format!("[{one}]")],
+                _ => out.insert(0, String::new()),
+            }
+        }
+        out
+    }
+}
+
+/// Every command.
+#[derive(Clone, Debug)]
+pub struct Tree<R> {
+    pub(crate) root: Node<R>,
+}
+
+impl<R> Default for Tree<R> {
+    fn default() -> Self {
+        Tree { root: word("") }
+    }
+}
+
+/// A line of `/help`: how to type it, and what it does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Help {
+    pub how: String,
+    pub what: &'static str,
+    /// Not for everyone.
+    pub gated: bool,
+}
+
+impl<R> Tree<R> {
+    pub fn new(commands: impl IntoIterator<Item = Node<R>>) -> Self {
+        let mut t = Tree::default();
+        t.root.next.extend(commands);
+        t
+    }
+
+    /// The commands' names, in the tree's order.
+    pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.root.next.iter().map(|n| n.label())
+    }
+
+    /// What this player may type, everyone's first.
+    pub fn help(&self, env: &dyn Env) -> Vec<Help> {
+        fn walk<R>(node: &Node<R>, path: &str, gated: bool, env: &dyn Env, out: &mut Vec<Help>) {
+            for n in node.next.iter().filter(|n| n.offered(env)) {
+                let path = if path.is_empty() { format!("/{}", n.pattern()) } else { format!("{path} {}", n.pattern()) };
+                let gated = gated || n.gated();
+                if let Some(what) = n.about {
+                    out.push(Help { how: join(&path, n.ways(env, gated)), what, gated });
+                }
+                walk(n, &path, gated, env, out);
+            }
+        }
+        let mut out = vec![];
+        walk(&self.root, "", false, env, &mut out);
+        out.sort_by_key(|h| h.gated);
+        out
+    }
+
+    /// How to type a command, by its name: `/give NAME ITEM [N]`.
+    pub fn usage(&self, name: &str, env: &dyn Env) -> Option<String> {
+        let n = self.root.next.iter().find(|n| n.label() == name)?;
+        Some(join(&format!("/{name}"), n.ways(env, true)))
+    }
+}
+
+fn join(path: &str, ways: Vec<String>) -> String {
+    if ways.is_empty() {
+        return path.to_string();
+    }
+    ways.into_iter().map(|w| format!("{path} {w}").trim_end().to_string()).collect::<Vec<_>>().join("  or  ")
+}
+
+#[cfg(test)]
+mod tests;

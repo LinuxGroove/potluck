@@ -233,7 +233,7 @@ pub fn next_biome(word: &str) -> &'static str {
 }
 
 /// The times of day to begin at, as the new-world screen turns through
-/// them (each one `commands::time_how` knows).
+/// them (each one `commands::time_named` knows).
 pub const TIMES: &[(&str, &str)] = &[("", "As the world has it"), ("sunrise", "Sunrise"), ("day", "Morning"), ("noon", "Noon"), ("sunset", "Sunset"), ("night", "Night"), ("midnight", "Midnight")];
 
 /// The time after this one, round to the first.
@@ -252,10 +252,7 @@ pub fn time_label(word: &str) -> String {
 
 /// The clock a `start` time means (0 midnight, 0.5 noon).
 pub fn clock_of(word: &str) -> Option<f32> {
-    match crate::commands::time_how(&format!("set {}", word.trim())) {
-        Ok(crate::commands::TimeHow::Set(t)) if !word.trim().is_empty() => Some(t),
-        _ => None,
-    }
+    crate::commands::time_named(word)
 }
 
 impl WorldConfig {
