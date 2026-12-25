@@ -678,7 +678,17 @@ pub fn story_arrow_name(setting: &str) -> &'static str {
 }
 
 /// The minimap's size on the screen.
-pub const MINI: f32 = 196.0;
+const MINI: f32 = 196.0;
+
+/// The minimap's size here: a little smaller beside the touch controls.
+pub fn mini() -> f32 {
+    if crate::touch::on() { 160.0 } else { MINI }
+}
+
+/// Whether the minimap is one of the things on the screen in this world.
+pub fn mini_shows(settings: &Settings, info: &WorldInfo) -> bool {
+    zoom_of(&settings.minimap) > 0.0 && !info.no_map && !info.hides("minimap")
+}
 
 /// A dot on the minimap: where, its colour and how big.
 pub struct Dot {
@@ -849,11 +859,11 @@ fn pin(letter_font: &TextFont) -> impl Bundle {
 pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>, mut images: ResMut<Assets<Image>>) {
     let ui = fonts.ui.clone();
     let small = TextFont { font: ui.clone().into(), font_size: FontSize::Px(10.0), ..default() };
-    let mini = images.add(image(MINI as u32, [0, 0, 0, 0]));
+    let picture = images.add(image(mini() as u32, [0, 0, 0, 0]));
     commands
-        .spawn((Minimap, Node { position_type: PositionType::Absolute, right: px(16), top: px(12), width: px(MINI), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(4), ..default() }, Pickable::IGNORE, Visibility::Hidden))
+        .spawn((Minimap, Node { position_type: PositionType::Absolute, right: px(16), top: px(12), width: px(mini()), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(4), ..default() }, Pickable::IGNORE, Visibility::Hidden))
         .with_children(|m| {
-            m.spawn((MinimapPicture, ImageNode::new(mini), Node { width: px(MINI), height: px(MINI), ..default() })).with_children(|p| {
+            m.spawn((MinimapPicture, ImageNode::new(picture), Node { width: px(mini()), height: px(mini()), ..default() })).with_children(|p| {
                 p.spawn((
                     MinimapNorth,
                     Text::new("N"),
@@ -974,7 +984,7 @@ fn mini_offset(d: Vec2, per_px: f32, facing: Vec2, turn: bool) -> (Vec2, bool) {
     let f = facing.normalize_or(Vec2::NEG_Y);
     let (ax, ay) = if turn { (Vec2::new(-f.y, f.x), Vec2::new(-f.x, -f.y)) } else { (Vec2::X, Vec2::Y) };
     let s = Vec2::new(d.dot(ax), d.dot(ay)) / per_px;
-    let edge = MINI / 2.0 - 12.0;
+    let edge = mini() / 2.0 - 12.0;
     if s.length() > edge { (s.normalize() * edge, true) } else { (s, false) }
 }
 
@@ -995,7 +1005,7 @@ pub fn draw_hud(
 ) {
     let (map, me, settings, focus, info, herd, net, waypoints, time) = state;
     let per_px = zoom_of(&settings.minimap);
-    let show = info.in_world && !info.no_map && !info.hides("minimap") && per_px > 0.0 && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
+    let show = info.in_world && mini_shows(&settings, &info) && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
     for mut v in &mut root {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
@@ -1013,7 +1023,7 @@ pub fn draw_hud(
                 dots.push(Dot { at: Vec2::new(p.pos.x, p.pos.z), rgb: [(c.red * 255.0) as u8, (c.green * 255.0) as u8, (c.blue * 255.0) as u8], r: 3.2 });
             }
             if let Some(mut img) = picture.single().ok().and_then(|p| images.get_mut(&p.image)) {
-                let size = MINI as usize;
+                let size = mini() as usize;
                 let data = img.data.get_or_insert_with(|| vec![0; size * size * 4]);
                 draw_minimap(data, size, &map, Vec2::new(me.pos.x, me.pos.z), f, turn, per_px, &dots, Frame::Round);
             }
@@ -1028,7 +1038,7 @@ pub fn draw_hud(
         // north on the ring
         if let Ok(mut n) = texts.p1().single_mut() {
             let (o, _) = mini_offset(Vec2::new(0.0, -10000.0), 1.0, f, turn);
-            let at = o.normalize_or(Vec2::NEG_Y) * (MINI / 2.0 - 9.0) + Vec2::splat(MINI / 2.0);
+            let at = o.normalize_or(Vec2::NEG_Y) * (mini() / 2.0 - 9.0) + Vec2::splat(mini() / 2.0);
             n.left = px(at.x - 5.0);
             n.top = px(at.y - 9.0);
         }
@@ -1044,8 +1054,8 @@ pub fn draw_hud(
         };
         let d = Vec2::new(w.pos().x - me.pos.x, w.pos().z - me.pos.z);
         let (o, _) = mini_offset(d, per_px, f, turn);
-        node.left = px(MINI / 2.0 + o.x - 8.0);
-        node.top = px(MINI / 2.0 + o.y - 8.0);
+        node.left = px(mini() / 2.0 + o.x - 8.0);
+        node.top = px(mini() / 2.0 + o.y - 8.0);
         let c = w.rgb();
         bg.0 = Color::srgb_u8(c[0], c[1], c[2]);
         *vis = Visibility::Inherited;
@@ -1097,7 +1107,7 @@ pub fn draw_hud(
 
 /// Creations' lines in the top right go under the minimap while it shows.
 pub fn make_room(settings: Res<Settings>, info: Res<WorldInfo>, mut pieces: Query<(&crate::ui::PieceText, &mut Node)>) {
-    let top = if zoom_of(&settings.minimap) > 0.0 && !info.no_map && !info.hides("minimap") { MINI + 40.0 } else { 14.0 };
+    let top = if mini_shows(&settings, &info) { mini() + 40.0 } else { 14.0 };
     for (p, mut n) in &mut pieces {
         if p.0 == 0 && n.top != px(top) {
             n.top = px(top);

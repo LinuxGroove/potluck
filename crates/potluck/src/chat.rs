@@ -800,9 +800,11 @@ pub struct FeedLine(u64, f64);
 pub struct FeedSpan(Color);
 
 pub fn spawn_feed(mut commands: Commands) {
+    // by touch the Move stick is in that corner, so it's over it
+    let (top, bottom) = if crate::touch::on() { (px(120), Val::Auto) } else { (Val::Auto, px(18)) };
     commands.spawn((
         Feed,
-        Node { position_type: PositionType::Absolute, left: px(18), bottom: px(18), max_width: percent(27), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, row_gap: px(4), ..default() },
+        Node { position_type: PositionType::Absolute, left: px(18), top, bottom, max_width: percent(27), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, row_gap: px(4), ..default() },
         Pickable::IGNORE,
         Visibility::Hidden,
     ));
