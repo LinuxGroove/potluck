@@ -780,15 +780,21 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             row(v, "Friends' worlds, open now", focus.open_worlds.iter().map(open_tile).collect());
         }
     };
-    // games on this computer; `own_only` leaves out the ones that come with Potluck
+    // the games this player made have a row of their own, high up
+    let made = || {
+        let games = crate::games::all(lib, &focus.games_worlds, &focus.games_heard);
+        games.iter().filter(|g| g.mine).map(|g| local_tile(g, "made")).collect::<Vec<_>>()
+    };
+    // the rest on this computer; `own_only` leaves out the ones that come with Potluck
     let locals = |own_only: bool| {
         let games = crate::games::all(lib, &focus.games_worlds, &focus.games_heard);
-        games.iter().filter(|g| g.here.is_some() && !(own_only && g.ours)).map(|g| local_tile(g, "here")).collect::<Vec<_>>()
+        games.iter().filter(|g| g.here.is_some() && !g.mine && !(own_only && g.ours)).map(|g| local_tile(g, "here")).collect::<Vec<_>>()
     };
     match (make, page) {
         (false, 0) => {
             row(&mut v, "Continue", s.recent.iter().map(|r| recent_tile(r, focus, lib)).collect());
             friends(&mut v);
+            row(&mut v, "Games you made", made());
             own_rows(&mut v, focus, lib, make);
             market_rows(&mut v, focus, lib, make);
             // what the official servers open next, the soonest first
@@ -797,7 +803,7 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             row(&mut v, "Coming up", soon.iter().map(|g| local_tile(g, "coming")).collect());
             genres(&mut v, focus, make);
             // online, the market's rows show what comes with Potluck, but a
-            // game the player made or kept here is never left out
+            // game the player kept here is never left out
             row(&mut v, "On this computer", locals(s.page(false).is_some() && !info.in_world));
             if !offline {
                 v.push(button("Go to the Lobby", Act::PlayOfficial));
@@ -838,6 +844,9 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             if (make, page) == (false, 2) && settings.servers {
                 let list: Vec<Line> = focus.servers.iter().filter(|x| x.all_ages || !settings.young).map(server_tile).collect();
                 row(&mut v, "Players' servers", list);
+            }
+            if (make, page) == (false, 1) {
+                row(&mut v, "Games you made", made());
             }
             results(&mut v, focus, lib, make, page);
             if (make, page) == (false, 1) {
@@ -1566,6 +1575,41 @@ mod tests {
         let mut focus = play();
         heard(&mut focus.discover, home(false).into(), Answer::No(true, "gone".into()));
         assert!(focus.discover.page(false).is_some());
+    }
+
+    #[test]
+    fn a_game_the_player_made_is_near_the_top_and_plays_from_its_page() {
+        let mut lib = Library::load();
+        let mut c = crate::creations::base_creation("bedwars").unwrap();
+        (c.id, c.origin, c.manifest.name) = ("tides".into(), Origin::Mine, "Tides".into());
+        lib.list.insert(c.id.clone(), c);
+        let its = |l: &Line| matches!(&l.kind, Kind::Place(Act::GamePage(k), _) if k == "tides");
+        let mut focus = play();
+        for page in 0..2 {
+            focus.discover.pages[0] = page;
+            let v = menu_items(&focus, &lib, &default(), &Settings::default(), &default()).1;
+            let at = v.iter().position(its).expect("it's there");
+            assert_eq!((v[at - 1].label.as_str(), &v[at - 1].kind), ("Games you made", &Kind::Head));
+            assert!(v.iter().position(|l| l.label == "Popular" || l.label == "Everything").is_none_or(|market| at < market), "over the market's");
+            assert_eq!(v.iter().filter(|l| its(l)).count(), 1, "and only once");
+        }
+        focus.go(Screen::Inside("tides".into()));
+        let has = |focus: &Focus, info: &WorldInfo, a: Act| menu_items(focus, &lib, &default(), &Settings::default(), info).1.iter().any(|i| i.kind == Kind::Button(a.clone()));
+        assert!(has(&focus, &default(), Act::SoloGame("tides".into())), "its page in the Workshop plays it");
+        let info = WorldInfo { in_world: true, ..default() };
+        assert!(!has(&focus, &info, Act::SoloGame("tides".into())) && has(&focus, &info, Act::Run("tides".into())), "in a world it's brought in");
+        assert!(!has(&focus, &info, Act::TakeCover("tides".into())), "no cover of what isn't running");
+        // while it's played, the pause menu keeps the screen as its cover
+        let c = lib.list.get_mut("tides").unwrap();
+        c.dir = Some(std::path::PathBuf::from("tides"));
+        lib.running = vec!["bedwars".into(), "tides".into()];
+        for screen in [Screen::Pause, Screen::Inside("tides".into())] {
+            focus.go(screen);
+            let v = menu_items(&focus, &lib, &default(), &Settings::default(), &info).1;
+            assert!(v.iter().any(|i| i.kind == Kind::Button(Act::TakeCover("tides".into()))));
+        }
+        lib.running.pop();
+        assert_eq!(crate::photos::cover_of(&lib), None, "never of a game that isn't the player's own");
     }
 
     #[test]

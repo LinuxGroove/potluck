@@ -8032,6 +8032,7 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::ui::draw_menu);
     check(crate::ui::menu_input);
     check(crate::photos::take);
+    check(crate::photos::cover);
     check(crate::render::menu_blur);
     check(crate::ui::update_hud);
     check(crate::ui::next_goal);
