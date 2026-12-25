@@ -1,5 +1,5 @@
 //! Playing by touch: two sticks as on a pad, moving under the left thumb and
-//! looking under the right, buttons round them, and menus that scroll with a
+//! looking under the right, a ring of glass buttons round each, and menus that scroll with a
 //! drag and choose on a tap. On for phones and tablets (Android), and anywhere with
 //! `--touch`, which also lets a mouse stand in for one finger.
 //!
@@ -19,6 +19,7 @@ use bevy::ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 use bevy::window::{AppLifecycle, PrimaryWindow};
 
 use crate::input::Controls;
+use crate::items::Thing;
 use crate::settings::Settings;
 use crate::ui::{Focus, Fonts, Kind, MenuButton, Screen, TouchBar, TouchView, WorldInfo};
 
@@ -26,14 +27,28 @@ use crate::ui::{Focus, Fonts, Kind, MenuButton, Screen, TouchBar, TouchView, Wor
 /// drawn for a 720-line window, and on a phone 720 lines of its own small
 /// points would be most of a tablet.
 const LINES: f32 = 720.0;
-/// How far a stick goes from its middle.
-const STICK: f32 = 95.0;
-/// How far from its screen edge and the bottom each stick's middle is: clear
-/// of the hotbar, on a tablet too.
-const REST: Vec2 = Vec2::new(230.0, 190.0);
-/// How far from the Look stick's middle the buttons round it are.
-const ROUND: f32 = 195.0;
-/// Holding Crouch this long lets go of it with the finger; a tap keeps it.
+/// How far a thumb goes from a stick's middle to push it all the way, and how
+/// far the knob is drawn from there, which keeps it inside its ring.
+const STICK: f32 = 64.0;
+const KNOB: f32 = 46.0;
+/// A stick's ring, and how near its middle a finger is on it.
+const RING: f32 = 77.0;
+const ON_STICK: f32 = 84.0;
+/// The buttons round a stick: from this far from its middle to this far, a
+/// little further while pressed, and further again for a finger.
+const PIECE: [f32; 2] = [86.0, 176.0];
+const SWELL: f32 = 8.0;
+const REACH: f32 = 26.0;
+/// Pushed this far, a thumb on a stick has slid onto the button there.
+const SLID: f32 = 116.0;
+/// How far from its screen edge and the bottom each stick's middle is.
+const REST: Vec2 = Vec2::new(196.0, 168.0);
+/// The hotbar: how wide a slot is, from one to the next, and how far its
+/// bottom is from the screen's. The bag is its tenth.
+pub const SLOT: f32 = 70.0;
+pub const PITCH: f32 = 76.0;
+pub const SLOTS_UP: f32 = 10.0;
+/// Holding Sneak this long lets go of it with the finger; a tap keeps it.
 const TAP: f32 = 0.35;
 /// A finger that moves less than this is a tap.
 const SLOP: f32 = 18.0;
@@ -45,8 +60,8 @@ const PASSED_ON: u64 = 1 << 63;
 /// Radians turned for each line dragged.
 const TURN: f32 = 0.0042;
 
-/// Where the name of what the player looks at goes, under the top buttons.
-pub const TOP: f32 = 94.0;
+mod glass;
+pub use glass::next as next_glass;
 
 static ON: AtomicBool = AtomicBool::new(cfg!(target_os = "android"));
 
@@ -55,104 +70,147 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
+/// How much higher things over the hotbar stand, since its slots are bigger.
+pub fn up() -> f32 {
+    if on() { 16.0 } else { 0.0 }
+}
+
 /// What a button on the screen is called, for prompts ("Use" to ride).
 pub fn label(action: &str) -> Option<&'static str> {
-    let b = match action {
-        "break" => Button::Break,
-        "place" => Button::Place,
-        "interact" => Button::Use,
-        "jump" => Button::Jump,
-        "crouch" => Button::Crouch,
-        "sprint" => Button::Run,
-        "inside" => Button::Inside,
-        "blocks" => Button::Bag,
-        "map" => Button::Map,
-        "chat" => Button::Chat,
-        "pause" => Button::Menu,
+    Some(match action {
+        "break" => "Break",
+        "place" => "Place",
+        "interact" => "Use",
+        "jump" => "Jump",
+        "crouch" => "Sneak",
+        "sprint" => "Run",
+        "inside" => "Look inside",
+        "blocks" => "Bag",
+        "map" => "Map",
+        "chat" => "Chat",
+        "pause" => "Menu",
         _ => return None,
-    };
-    Some(b.name())
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Button {
     Jump,
     Break,
-    Place,
-    Use,
-    Crouch,
+    /// Puts down what's in hand, or uses it or what's ahead: it says which.
+    Do,
+    Sneak,
     Run,
     Menu,
     Bag,
-    Inside,
     Map,
     Chat,
+    /// Beside the name of what's ahead: Look inside, or Use.
+    Name,
+}
+
+/// Where a button is.
+#[derive(Clone, Copy, Debug)]
+enum Spot {
+    /// Round a stick's middle, between two angles (0 to the right, 90 up).
+    Piece(Vec2, [f32; 2]),
+    Round(Vec2, f32),
+    Box(Rect),
+}
+
+impl Spot {
+    /// How far outside it a finger is (less than 0 inside).
+    fn off(&self, p: Vec2) -> f32 {
+        match *self {
+            Spot::Piece(c, [a, b]) => glass::piece_at(p - c, [PIECE[0], PIECE[1] + REACH], [a - 3.0, b + 3.0]),
+            Spot::Round(c, r) => c.distance(p) - r - 8.0,
+            Spot::Box(r) => (p - p.clamp(r.min, r.max)).length() - 8.0,
+        }
+    }
+
+    /// The middle of what's drawn.
+    fn mid(&self) -> Vec2 {
+        match *self {
+            Spot::Piece(c, [a, b]) => {
+                let m = ((a + b) / 2.0).to_radians();
+                c + Vec2::new(m.cos(), -m.sin()) * (PIECE[0] + PIECE[1]) / 2.0
+            }
+            Spot::Round(c, _) => c,
+            Spot::Box(r) => r.center(),
+        }
+    }
+}
+
+/// What the one button for using and putting down would do now.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Doing {
+    word: &'static str,
+    /// What's in hand, if that's what it's done with.
+    thing: Option<Thing>,
+    /// Puts down or uses what's in hand, as Place does, rather than using
+    /// what's ahead, as Use does.
+    place: bool,
+}
+
+/// Which buttons there are at the moment.
+#[derive(Clone, Copy, Default, Debug)]
+struct View {
+    doing: Option<Doing>,
+    /// The button beside a name, and whether it looks inside or uses.
+    name: Option<(Rect, bool)>,
+    /// The minimap shows, or else a button in its place opens the map.
+    mini: bool,
+    no_map: bool,
 }
 
 impl Button {
-    pub const ALL: [Button; 11] = [Button::Jump, Button::Break, Button::Place, Button::Use, Button::Crouch, Button::Run, Button::Menu, Button::Bag, Button::Inside, Button::Map, Button::Chat];
+    const PIECES: [Button; 5] = [Button::Jump, Button::Break, Button::Do, Button::Sneak, Button::Run];
+    const ALL: [Button; 10] = [Button::Jump, Button::Break, Button::Do, Button::Sneak, Button::Run, Button::Menu, Button::Bag, Button::Map, Button::Chat, Button::Name];
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Button::Jump => "Jump",
-            Button::Break => "Break",
-            Button::Place => "Place",
-            Button::Use => "Use",
-            Button::Crouch => "Crouch",
-            Button::Run => "Run",
-            Button::Menu => "Menu",
-            Button::Bag => "Bag",
-            Button::Inside => "Inside",
-            Button::Map => "Map",
-            Button::Chat => "Chat",
-        }
-    }
-
-    /// Its middle and half its width, on a screen this big.
-    pub fn place(self, win: Vec2) -> (Vec2, f32) {
-        // round a stick, from straight out toward the middle of the screen (0)
-        // by way of straight up (90)
-        let round = |middle: Vec2, side: f32, degrees: f32, r: f32| {
-            let a = degrees.to_radians();
-            (middle + Vec2::new(side * a.cos(), -a.sin()) * ROUND, r)
-        };
+    /// Where it is on a screen this big, if it's there.
+    fn spot(self, win: Vec2, view: &View) -> Option<Spot> {
         let [left, right] = rests(win);
-        // the row along the top, clear of the minimap and the world's line
-        let top = |n: f32| (Vec2::new(win.x / 2.0 + (n - 2.0) * 92.0, 46.0), 38.0);
-        match self {
-            Button::Jump => round(right, -1.0, 0.0, 54.0),
-            Button::Use => round(right, -1.0, 45.0, 50.0),
-            Button::Place => round(right, -1.0, 90.0, 54.0),
-            Button::Break => round(right, -1.0, 135.0, 58.0),
-            Button::Crouch => round(left, 1.0, 45.0, 46.0),
-            Button::Run => round(left, 1.0, 90.0, 46.0),
-            Button::Menu => top(0.0),
-            Button::Bag => top(1.0),
-            Button::Inside => top(2.0),
-            Button::Map => top(3.0),
-            Button::Chat => top(4.0),
-        }
+        Some(match self {
+            Button::Break => Spot::Piece(right, [34.0, 92.0]),
+            Button::Do => Spot::Piece(right, [97.0, 151.0]),
+            Button::Jump => Spot::Piece(right, [156.0, 210.0]),
+            Button::Run => Spot::Piece(left, [58.0, 122.0]),
+            Button::Sneak => Spot::Piece(left, [-28.0, 34.0]),
+            Button::Menu => Spot::Round(Vec2::new(50.0, 46.0), 28.0),
+            Button::Chat => Spot::Round(Vec2::new(116.0, 46.0), 28.0),
+            Button::Bag => Spot::Box(slot(win, 9)),
+            Button::Map if view.no_map => return None,
+            Button::Map if view.mini => Spot::Round(Vec2::new(win.x - 16.0 - crate::map::mini() / 2.0, 12.0 + crate::map::mini() / 2.0), crate::map::mini() / 2.0),
+            Button::Map => Spot::Round(Vec2::new(win.x - 50.0, 46.0), 28.0),
+            Button::Name => Spot::Box(view.name?.0),
+        })
     }
 
     /// The button under a finger, with a little room round each.
-    pub fn at(win: Vec2, p: Vec2) -> Option<Button> {
-        Button::ALL.into_iter().filter(|b| { let (c, r) = b.place(win); c.distance(p) <= r + 8.0 }).min_by(|a, b| {
-            let d = |b: &Button| { let (c, r) = b.place(win); c.distance(p) - r };
-            d(a).total_cmp(&d(b))
-        })
+    fn at(win: Vec2, p: Vec2, view: &View) -> Option<Button> {
+        let off = |b: &Button| b.spot(win, view).map_or(f32::MAX, |s| s.off(p));
+        // with nothing to use or put down, that button isn't there
+        Button::ALL.into_iter().filter(|b| *b != Button::Do || view.doing.is_some()).filter(|b| off(b) <= 0.0).min_by(|a, b| off(a).total_cmp(&off(b)))
     }
 }
 
-/// Where the sticks rest: Move, then Look.
+/// Where the sticks rest: Move, then Look. On a squarer screen they're nearer
+/// the hotbar's ends, so they're higher.
 fn rests(win: Vec2) -> [Vec2; 2] {
-    [Vec2::new(REST.x, win.y - REST.y), win - REST]
+    let y = win.y - REST.y - ((1400.0 - win.x) * 0.15).clamp(0.0, 60.0);
+    [Vec2::new(REST.x, y), Vec2::new(win.x - REST.x, y)]
 }
 
-/// The hotbar slot under a finger: nine, 56 wide and 6 apart, 16 from the
-/// bottom (`ui::spawn_hud`).
-pub fn slot_at(win: Vec2, p: Vec2) -> Option<usize> {
-    let x = p.x - (win.x / 2.0 - (9.0 * 62.0 - 6.0) / 2.0) + 3.0;
-    (p.y > win.y - 80.0 && x >= 0.0 && x < 9.0 * 62.0).then_some((x / 62.0) as usize)
+/// Where a slot of the hotbar is; the tenth is the bag.
+fn slot(win: Vec2, n: usize) -> Rect {
+    let min = Vec2::new(win.x / 2.0 - (10.0 * PITCH - 6.0) / 2.0 + n as f32 * PITCH, win.y - SLOTS_UP - SLOT);
+    Rect::from_corners(min, min + SLOT)
+}
+
+/// The hotbar slot under a finger.
+fn slot_at(win: Vec2, p: Vec2) -> Option<usize> {
+    let x = p.x - slot(win, 0).min.x + 3.0;
+    (p.y > win.y - SLOTS_UP - SLOT - 8.0 && x >= 0.0 && x < 9.0 * PITCH).then_some((x / PITCH) as usize)
 }
 
 /// What a finger is doing, from where it came down until it lifts.
@@ -196,7 +254,11 @@ pub struct Fingers {
     speed: f32,
     /// Taps to let go of next frame, so a press lasts one.
     letting_go: Vec<TouchInput>,
-    /// Crouching since a tap on Crouch, until another, and how long a finger
+    /// What's on the screen to press, as last drawn.
+    view: View,
+    /// What Do does for as long as it's held: what it did when pressed.
+    doing: Option<Doing>,
+    /// Crouching since a tap on Sneak, until another, and how long a finger
     /// has been on it.
     low: bool,
     crouched: f32,
@@ -279,16 +341,16 @@ impl Fingers {
                     // a finger that stops a gliding list chooses nothing
                     let stops = std::mem::take(&mut self.speed).abs() > 60.0;
                     Job::Menu { from: p, gone: 0.0, dragged: stops, scrolls: !map, across: None }
-                } else if let Some(b) = Button::at(win, p) {
-                    self.pressed.push(b);
+                } else if let Some(b) = Button::at(win, p, &self.view) {
+                    self.press(b);
                     Job::Press(b)
                 } else if let Some(s) = slot_at(win, p) {
                     self.slot = Some(s);
                     Job::Idle
                 } else if p.x < win.x * 0.42 && self.stick_at().is_none() {
                     let rest = rests(win)[0];
-                    Job::Stick(if rest.distance(p) <= STICK + SLOP { rest } else { p })
-                } else if rests(win)[1].distance(p) <= STICK + SLOP && self.turn_at().is_none() {
+                    Job::Stick(if rest.distance(p) <= ON_STICK { rest } else { p })
+                } else if rests(win)[1].distance(p) <= ON_STICK && self.turn_at().is_none() {
                     Job::Turn(rests(win)[1])
                 } else {
                     Job::Look
@@ -301,6 +363,19 @@ impl Fingers {
                 let other = self.down.iter().find(|(id, (j, _))| **id != t.id && matches!(j, Job::Menu { scrolls: false, .. })).map(|(_, (_, at))| *at);
                 let (job, at) = self.down.get_mut(&t.id)?;
                 let was = std::mem::replace(at, t.position);
+                // a thumb pushed out from the Look stick onto Break or the one
+                // beside it presses that, and aims with it from there; not
+                // onto Jump, which is where turning left goes
+                if let Job::Turn(from) = *job {
+                    if from.distance(t.position) > SLID {
+                        if let Some(b) = Button::at(win, t.position, &self.view).filter(|b| matches!(b, Button::Break | Button::Do)) {
+                            *job = Job::Press(b);
+                            self.press(b);
+                            return None;
+                        }
+                    }
+                }
+                let (job, _) = self.down.get_mut(&t.id)?;
                 let d = t.position - was;
                 match job {
                     Job::Look | Job::Press(_) => self.turned += d,
@@ -349,7 +424,21 @@ impl Fingers {
         }
     }
 
-    /// Whether the player crouches: while a finger is on Crouch, and after a
+    fn press(&mut self, b: Button) {
+        self.pressed.push(b);
+        if b == Button::Do {
+            self.doing = self.view.doing;
+        }
+    }
+
+    /// Whether the Move stick is pushed out onto Run, which starts a run
+    /// without lifting the thumb.
+    fn pushed_to_run(&self) -> bool {
+        let Some(Spot::Piece(_, angles)) = Button::Run.spot(Vec2::ZERO, &self.view) else { return false };
+        self.stick_at().is_some_and(|(from, at)| from.distance(at) > SLID && glass::piece_at(at - from, [PIECE[0], 1000.0], angles) <= 0.0)
+    }
+
+    /// Whether the player crouches: while a finger is on Sneak, and after a
     /// tap on it until the next, so the left thumb can go back to moving.
     fn crouch(&mut self, on: bool, dt: f32) -> bool {
         if on {
@@ -632,10 +721,15 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
     let held = |b| f.holds(b) || pressed.contains(&b);
     c.jump |= held(Button::Jump);
     c.break_held |= held(Button::Break);
-    c.place_held |= held(Button::Place);
-    c.interact_held |= held(Button::Use);
+    let place = f.doing.is_some_and(|d| d.place);
+    c.place_held |= held(Button::Do) && place;
+    c.interact_held |= held(Button::Do) && !place || held(Button::Name) && f.view.name.is_some_and(|n| !n.1);
     c.sprint |= held(Button::Run);
-    let on = held(Button::Crouch);
+    let on = held(Button::Sneak);
+    if f.pushed_to_run() {
+        c.sprint = true;
+        c.sprint_pressed |= !me.sprint;
+    }
     // flying, it goes down only while it's held, and a jump stands up
     if me.flying || pressed.contains(&Button::Jump) {
         f.low = false;
@@ -646,79 +740,263 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
         match b {
             Button::Jump => c.jump_pressed = true,
             Button::Break => c.break_pressed = true,
-            Button::Place => c.place_pressed = true,
-            Button::Use => c.interact = true,
+            Button::Do if place => c.place_pressed = true,
+            Button::Do => c.interact = true,
+            Button::Name if f.view.name.is_some_and(|n| n.1) => c.look_inside = true,
+            Button::Name => c.interact = true,
             Button::Run => c.sprint_pressed = true,
             Button::Menu => c.pause = true,
             Button::Bag => c.blocks = true,
-            Button::Inside => c.look_inside = true,
             Button::Map => c.map = true,
             Button::Chat => c.chat = true,
-            Button::Crouch => {}
+            Button::Sneak => {}
         }
     }
 }
 
+/// Blocks of the game's own that creations answer Use on, with nothing else
+/// about them to say so.
+const ANSWERS: [&str; 6] = ["Clay pot", "Old chest", "Brazier", "Hay", "Bookshelf", "Fern"];
+
+/// What the one button for using and putting down would do, in the order
+/// `game::interact` and `player::build` go through it.
+fn doing(me: &crate::player::Me, herd: &crate::creatures::Herd, settings: &Settings, carrying: bool, low: bool) -> Option<Doing> {
+    use crate::{blocks, items};
+    let uses = |word| Some(Doing { word, thing: None, place: false });
+    let held = me.held(settings.survival);
+    if settings.spectator {
+        return None;
+    }
+    if me.riding.is_some() {
+        return uses("Get off");
+    }
+    if carrying || me.aim_arch.is_some() {
+        return uses("Use");
+    }
+    if me.aim_player.is_some() {
+        return me.aim_ai.as_ref().and_then(|_| uses("Talk"));
+    }
+    if let Some(b) = me.aim_body.and_then(|id| herd.bodies.get(&id)) {
+        return uses(match () {
+            _ if low && b.hitch.is_some() => "Unhitch",
+            _ if low && (b.hitch_front.is_some() || b.hitch_back.is_some()) => "Hitch",
+            _ if b.rideable && b.rider.is_none() => "Ride",
+            _ => "Use",
+        });
+    }
+    let own = items::is_item(held);
+    if me.water.is_some() && own {
+        return uses("Use").map(|d| Doing { thing: Some(held), ..d });
+    }
+    let block = items::block(held).filter(|_| held != 0);
+    if let Some(hit) = me.target {
+        let b = blocks::block(hit.id);
+        if blocks::is_seat(hit.id) && !low {
+            return uses("Sit");
+        }
+        if let Some(verb) = blocks::use_verb(b.name).filter(|_| !low) {
+            return uses(verb);
+        }
+        if block.is_some() {
+            return Some(Doing { word: "Place", thing: Some(held), place: true });
+        }
+        if items::is_seed(held) {
+            return Some(Doing { word: "Plant", thing: Some(held), place: true });
+        }
+        // some things are for the block ahead rather than the hand
+        let name = items::name(held);
+        if own && [" hoe", "ucket", " can", "lint and steel", "Ember", "Shears", "ickle", "laque"].iter().any(|w| name.ends_with(w)) {
+            return Some(Doing { word: "Use", thing: Some(held), place: false });
+        }
+        if answers(b) {
+            return uses("Use");
+        }
+    }
+    // what only digs and hits has Break
+    let digs = [" pickaxe", " axe", " shovel", " sword"].iter().any(|w| items::name(held).ends_with(w));
+    // (sneaking, what's in hand is only used by Use)
+    (own && !digs).then_some(Doing { word: "Use", thing: Some(held), place: !low })
+}
+
+/// Whether a creation may do something when this block's used.
+fn answers(b: &crate::blocks::Block) -> bool {
+    b.kin != 0 || ANSWERS.contains(&b.name)
+}
+
+/// What Break does with this in hand, and whether to show the thing itself.
+fn breaks(name: &str, at_someone: bool) -> (&'static str, bool) {
+    let tool = [("pickaxe", "Mine"), ("axe", "Chop"), ("shovel", "Dig")].into_iter().find(|t| name.ends_with(t.0));
+    match tool {
+        _ if at_someone => ("Hit", tool.is_some() || name.ends_with("sword")),
+        Some((_, word)) => (word, true),
+        None => ("Break", name.ends_with("sword")),
+    }
+}
+
+/// All the controls, over the HUD.
 #[derive(Component)]
 struct Pad;
+/// A piece of a ring: its glass, what's on it in the middle, and its word.
 #[derive(Component)]
-struct Shown(Button);
-/// A stick: its ring, or the knob in it, which says what it does.
+struct Piece(Button);
+#[derive(Component)]
+struct Mark(Button);
+#[derive(Component)]
+struct Word(Button);
+/// Menu, Chat and Map: round, with a mark in them.
+#[derive(Component)]
+struct Dot(Button);
+/// A stick: its ring, or the knob in it.
 #[derive(Component)]
 struct StickPart {
     look: bool,
     knob: bool,
 }
+/// How far digging has got, along the outside of Break.
+#[derive(Component)]
+struct DigDot(usize);
+const DIG_DOTS: usize = 17;
+/// The button beside a name, its word, and its mark.
+#[derive(Component)]
+pub struct NameButton;
+#[derive(Component)]
+struct NameWord;
 
-const LINE: Color = Color::srgba(1.0, 1.0, 1.0, 0.45);
-const FILL: Color = Color::srgba(0.0, 0.0, 0.0, 0.22);
-const KNOB: Color = Color::srgba(0.3, 0.3, 0.3, 0.5);
-const HELD: Color = Color::srgba(0.62, 0.89, 0.75, 0.45);
+/// The pictures the controls are made of.
+#[derive(Resource, Default)]
+struct Pictures {
+    /// Which glass the pieces were made of.
+    made: String,
+    /// Each piece as it is, and pressed.
+    pieces: Vec<[Handle<Image>; 2]>,
+    marks: std::collections::HashMap<&'static str, Handle<Image>>,
+}
 
-fn circle(at: Vec2, r: f32) -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        left: px(at.x - r),
-        top: px(at.y - r),
-        width: px(r * 2.0),
-        height: px(r * 2.0),
-        border: UiRect::all(px(2)),
-        border_radius: BorderRadius::all(px(r)),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..default()
+impl Pictures {
+    fn make(&mut self, setting: &str, images: &mut Assets<Image>) {
+        if self.made == setting {
+            return;
+        }
+        self.made = setting.to_string();
+        self.pieces = Button::PIECES
+            .iter()
+            .map(|b| {
+                let Some(spot @ Spot::Piece(c, angles)) = b.spot(Vec2::ZERO, &View::default()) else { return default() };
+                [false, true].map(|lit| images.add(glass::piece([PIECE[0], PIECE[1] + if lit { SWELL } else { 0.0 }], angles, spot.mid() - c, glass::of(setting), lit)))
+            })
+            .collect();
     }
 }
 
-fn spawn(mut commands: Commands, fonts: Res<Fonts>) {
-    commands
-        .spawn((Pad, Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE, Visibility::Hidden))
-        .with_children(|p| {
-            for look in [false, true] {
-                p.spawn((StickPart { look, knob: false }, circle(Vec2::ZERO, 40.0), BorderColor::all(LINE), BackgroundColor(FILL), Pickable::IGNORE));
-                p.spawn((StickPart { look, knob: true }, circle(Vec2::ZERO, 40.0), BorderColor::all(LINE), BackgroundColor(KNOB), Pickable::IGNORE)).with_children(|t| {
-                    t.spawn((Text::new(if look { "Look" } else { "Move" }), TextFont { font: fonts.lines.clone().into(), font_size: FontSize::Px(19.0), ..default() }, TextColor(Color::srgba(1.0, 1.0, 1.0, 0.92)), crate::map::shadow(), Pickable::IGNORE));
-                });
-            }
-            for b in Button::ALL {
-                let size = if b.place(Vec2::ZERO).1 > 50.0 { 21.0 } else { 17.0 };
-                p.spawn((Shown(b), circle(Vec2::ZERO, 40.0), BorderColor::all(LINE), BackgroundColor(FILL), Pickable::IGNORE)).with_children(|t| {
-                    t.spawn((Text::new(b.name()), TextFont { font: fonts.lines.clone().into(), font_size: FontSize::Px(size), ..default() }, TextColor(Color::srgba(1.0, 1.0, 1.0, 0.92)), crate::map::shadow(), Pickable::IGNORE));
-                });
-            }
-        });
+fn round(at: Vec2, r: f32) -> Node {
+    Node { border: UiRect::all(px(2.4)), border_radius: BorderRadius::all(px(r)), ..square(at, r) }
 }
 
-/// Lays the buttons out for the screen, and shows which are held.
+fn square(at: Vec2, r: f32) -> Node {
+    Node { position_type: PositionType::Absolute, left: px(at.x - r), top: px(at.y - r), width: px(r * 2.0), height: px(r * 2.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }
+}
+
+/// The dark line round a white one.
+fn rim(edge: f32) -> Outline {
+    Outline::new(px(1.3), px(0), glass::EDGE.with_alpha(edge * 0.5))
+}
+
+fn spawn(mut commands: Commands, fonts: Res<Fonts>, mut images: ResMut<Assets<Image>>, names: Query<Entity, With<NameButton>>) {
+    let mut pictures = Pictures::default();
+    for (name, lines) in glass::MARKS {
+        pictures.marks.insert(name, images.add(glass::mark(lines)));
+    }
+    let marks = &pictures.marks;
+    let font = |size| TextFont { font: fonts.lines.clone().into(), font_size: FontSize::Px(size), ..default() };
+    commands.spawn((Pad, Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE, Visibility::Hidden)).with_children(|p| {
+        for b in Button::PIECES {
+            p.spawn((Piece(b), ImageNode::default(), square(Vec2::ZERO, 1.0), Pickable::IGNORE)).with_children(|t| {
+                t.spawn((Mark(b), ImageNode::default(), Node::default(), Pickable::IGNORE));
+                t.spawn((Node { position_type: PositionType::Absolute, top: px(glass::PIECE / 2.0 + 18.0), width: percent(100), justify_content: JustifyContent::Center, ..default() }, Pickable::IGNORE)).with_child((Word(b), Text::new(""), font(20.0), TextColor(glass::INK), crate::map::shadow(), Pickable::IGNORE));
+            });
+        }
+        for n in 0..DIG_DOTS {
+            p.spawn((DigDot(n), square(Vec2::ZERO, 1.0), BackgroundColor(Color::NONE), Pickable::IGNORE));
+        }
+        for look in [false, true] {
+            for knob in [false, true] {
+                p.spawn((StickPart { look, knob }, round(Vec2::ZERO, 1.0), BorderColor::default(), BackgroundColor(Color::NONE), rim(1.0), Pickable::IGNORE));
+            }
+        }
+        for (b, name) in [(Button::Menu, "menu"), (Button::Chat, "chat"), (Button::Map, "map")] {
+            p.spawn((Dot(b), round(Vec2::ZERO, 1.0), BorderColor::default(), BackgroundColor(Color::NONE), rim(1.0), Pickable::IGNORE)).with_child((ImageNode::new(marks[name].clone()), Node { width: px(29.0 * glass::ROOM), ..default() }, Pickable::IGNORE));
+        }
+        p.spawn((Dot(Button::Bag), square(Vec2::ZERO, 1.0), BorderColor::default(), BackgroundColor(Color::NONE), rim(1.0), Pickable::IGNORE)).with_children(|t| {
+            t.spawn((ImageNode::new(marks["bag"].clone()), Node { width: px(38.0 * glass::ROOM), margin: UiRect::bottom(px(15)), ..default() }, Pickable::IGNORE));
+            t.spawn((Node { position_type: PositionType::Absolute, bottom: px(1), ..default() }, Text::new("Bag"), font(16.0), TextColor(glass::INK), crate::map::shadow(), Pickable::IGNORE));
+        });
+    });
+    for e in &names {
+        commands.entity(e).with_children(|n| {
+            n.spawn((ImageNode::new(marks["look"].clone()), Node { width: px(24.0 * glass::ROOM), ..default() }, Pickable::IGNORE));
+            n.spawn((NameWord, Text::new(""), font(19.0), TextColor(glass::INK), crate::map::shadow(), Pickable::IGNORE));
+        });
+    }
+    commands.insert_resource(pictures);
+}
+
+/// The button beside a name, for the HUD's row (`ui::spawn_hud`).
+pub fn name_button() -> impl Bundle {
+    (
+        NameButton,
+        Node { display: Display::None, height: px(48), padding: UiRect::axes(px(16), px(0)), column_gap: px(6), align_items: AlignItems::Center, border: UiRect::all(px(2.4)), border_radius: BorderRadius::all(px(24)), ..default() },
+        BorderColor::default(),
+        BackgroundColor(Color::NONE),
+        rim(1.0),
+        Pickable::IGNORE,
+    )
+}
+
+/// Works out which buttons there are.
+#[allow(clippy::too_many_arguments)]
+fn look(
+    mut f: ResMut<Fingers>,
+    (focus, info, settings, me, herd, net): (Res<Focus>, Res<WorldInfo>, Res<Settings>, Res<crate::player::Me>, Res<crate::creatures::Herd>, Res<crate::net::Net>),
+    mut names: Query<(&mut Node, &ComputedNode, &UiGlobalTransform), With<NameButton>>,
+    mut words: Query<&mut Text, With<NameWord>>,
+) {
+    if !focus.playing() || !info.in_world {
+        return;
+    }
+    let low = f.low || f.holds(Button::Sneak);
+    let doing = doing(&me, &herd, &settings, net.carried.contains_key(&net.my_id), low);
+    let inside = me.riding.is_none() && me.aim_player.is_none() && me.aim_body.is_some();
+    // a block in hand is put down against what could have been used instead
+    let uses = doing.is_some_and(|d| d.place) && me.aim_body.is_none() && me.target.is_some_and(|h| { let b = crate::blocks::block(h.id); crate::blocks::use_verb(b.name).is_some() || answers(b) });
+    let shows = !info.hides("prompts") && !settings.spectator && (inside || uses);
+    let mut name = None;
+    if let Ok((mut node, size, at)) = names.single_mut() {
+        let k = size.inverse_scale_factor;
+        if shows && size.size().x > 1.0 {
+            name = Some((Rect::from_center_size(at.translation * k, size.size() * k), inside));
+        }
+        let want = if shows { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    if let Ok(mut t) = words.single_mut() {
+        t.set_if_neq(Text::new(if inside { "Look inside" } else { "Use" }));
+    }
+    f.view = View { doing, name, mini: crate::map::mini_shows(&settings, &info), no_map: info.no_map || info.map_off };
+}
+
+/// Lays the controls out for the screen, and shows what's held and what each
+/// would do.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn draw(
-    f: Res<Fingers>,
-    focus: Res<Focus>,
-    info: Res<WorldInfo>,
-    me: Res<crate::player::Me>,
+    (f, focus, info, me, herd, settings, atlas): (Res<Fingers>, Res<Focus>, Res<WorldInfo>, Res<crate::player::Me>, Res<crate::creatures::Herd>, Res<Settings>, Res<crate::textures::BlockAtlas>),
     windows: Query<&Window, With<PrimaryWindow>>,
+    mut pictures: ResMut<Pictures>,
+    mut images: ResMut<Assets<Image>>,
     mut root: Query<&mut Visibility, With<Pad>>,
-    mut buttons: Query<(&Shown, &mut Node, &mut BackgroundColor), Without<StickPart>>,
-    mut stick: Query<(&StickPart, &mut Node), Without<Shown>>,
+    mut pieces: ParamSet<(Query<(&Piece, &mut Node, &mut ImageNode)>, Query<(&Mark, &mut Node, &mut ImageNode)>, Query<(&Word, &mut Text)>, Query<(&DigDot, &mut Node, &mut BackgroundColor)>)>,
+    mut glasses: Query<(AnyOf<(&StickPart, &Dot, &NameButton)>, &mut Node, &mut BorderColor, &mut BackgroundColor, &mut Outline), (Without<Piece>, Without<Mark>, Without<DigDot>)>,
 ) {
     let (Ok(win), Ok(mut vis)) = (windows.single().map(|w| w.size()), root.single_mut()) else { return };
     let show = info.in_world && focus.playing();
@@ -726,17 +1004,119 @@ fn draw(
     if !show {
         return;
     }
-    for (b, mut node, mut bg) in &mut buttons {
-        let (at, r) = b.0.place(win);
-        node.set_if_neq(circle(at, r));
-        // Run and Crouch stay lit while they're on
-        let on = f.holds(b.0) || b.0 == Button::Run && me.sprint || b.0 == Button::Crouch && f.low;
-        bg.set_if_neq(BackgroundColor(if on { HELD } else { FILL }));
+    pictures.make(&settings.touch_glass, &mut images);
+    let g = glass::of(&settings.touch_glass);
+    // Run and Sneak stay lit while they're on
+    let lit = |b| f.holds(b) || b == Button::Run && me.sprint || b == Button::Sneak && f.low;
+    // what it does stays on the button while it's held
+    let doing = if f.holds(Button::Do) { f.doing } else { f.view.doing };
+    let held = me.held(settings.survival);
+    let someone = me.aim_player.is_some() || me.aim_body.is_some_and(|id| herd.bodies.contains_key(&id));
+    let (break_word, tool) = breaks(crate::items::name(held), someone);
+    for (p, mut node, mut img) in &mut pieces.p0() {
+        let Some(spot) = p.0.spot(win, &f.view) else { continue };
+        let mut n = square(spot.mid(), glass::PIECE / 2.0);
+        if p.0 == Button::Do && doing.is_none() {
+            n.display = Display::None;
+        }
+        node.set_if_neq(n);
+        let which = Button::PIECES.iter().position(|b| *b == p.0).unwrap_or(0);
+        let want = &pictures.pieces[which][lit(p.0) as usize];
+        if img.image != *want {
+            img.image = want.clone();
+        }
     }
-    for (part, mut node) in &mut stick {
-        let rest = rests(win)[part.look as usize];
-        let (from, at) = if part.look { f.turn_at() } else { f.stick_at() }.unwrap_or((rest, rest));
-        node.set_if_neq(if part.knob { circle(from + (at - from).clamp_length_max(STICK), 42.0) } else { circle(from, STICK) });
+    for (m, mut node, mut img) in &mut pieces.p1() {
+        let (mark, thing, size) = match m.0 {
+            Button::Break => (if someone { "pow" } else { "pick" }, tool.then_some(held), 48.0),
+            Button::Do => ("hand", doing.and_then(|d| d.thing), 50.0),
+            Button::Jump => ("jump", None, 50.0),
+            Button::Run => ("run", None, 50.0),
+            _ => (if f.low { "stand" } else { "sneak" }, None, 50.0),
+        };
+        let icon = thing.and_then(|t| atlas.thing_icon(t));
+        let size = if icon.is_some() { 56.0 } else { size * glass::ROOM };
+        let want = icon.unwrap_or_else(|| pictures.marks[mark].clone());
+        if img.image != want {
+            img.image = want;
+        }
+        node.set_if_neq(Node { width: px(size), height: px(size), margin: UiRect::bottom(px(24)), ..default() });
+    }
+    for (w, mut t) in &mut pieces.p2() {
+        t.set_if_neq(Text::new(match w.0 {
+            Button::Break => break_word,
+            Button::Do => doing.map_or("", |d| d.word),
+            Button::Jump => "Jump",
+            Button::Run => "Run",
+            _ if f.low => "Stand",
+            _ => "Sneak",
+        }));
+    }
+    let dug = me.breaking.map(|b| b.1);
+    let [_, right] = rests(win);
+    for (d, mut node, mut bg) in &mut pieces.p3() {
+        let along = d.0 as f32 / (DIG_DOTS - 1) as f32;
+        let a = (89.0 - 52.0 * along).to_radians();
+        let mut n = square(right + Vec2::new(a.cos(), -a.sin()) * (PIECE[1] + SWELL + 13.0), 3.5);
+        n.border_radius = BorderRadius::all(px(3.5));
+        if dug.is_none() {
+            n.display = Display::None;
+        }
+        node.set_if_neq(n);
+        bg.set_if_neq(BackgroundColor(if dug.is_some_and(|p| p > along) { glass::INK } else { glass::EDGE.with_alpha(0.4) }));
+    }
+    for ((stick, dot, name), mut node, mut line, mut bg, mut outline) in &mut glasses {
+        let (mut edge, mut colour, mut fill) = (g.edge, Color::WHITE, glass::DARK.with_alpha(g.tint));
+        let mut on = false;
+        let shape = if let Some(part) = stick {
+            let rest = rests(win)[part.look as usize];
+            let held = if part.look { f.turn_at() } else { f.stick_at() };
+            let (from, at) = held.unwrap_or((rest, rest));
+            if part.knob {
+                edge = (g.edge + 0.2).min(1.0);
+                colour = if held.is_some() { glass::MINT } else { Color::WHITE };
+                fill = colour.with_alpha(g.knob + if held.is_some() { 0.12 } else { 0.0 });
+                round(from + ((at - from) / STICK).clamp_length_max(1.0) * KNOB, 33.0)
+            } else {
+                edge = g.edge * 0.62;
+                fill = glass::DARK.with_alpha(g.tint * 0.8);
+                round(from, RING)
+            }
+        } else if let Some(d) = dot {
+            on = f.holds(d.0);
+            match d.0.spot(win, &f.view) {
+                // the minimap is its own button
+                Some(Spot::Round(..)) if d.0 == Button::Map && f.view.mini => Node { display: Display::None, ..default() },
+                Some(Spot::Round(c, r)) => round(c, r),
+                Some(Spot::Box(r)) => {
+                    edge = g.edge * 0.7;
+                    fill = glass::DARK.with_alpha(g.tint + 0.06);
+                    Node { display: if me.no_hotbar() { Display::None } else { Display::Flex }, border: UiRect::all(px(2.4)), border_radius: BorderRadius::all(px(18)), ..square(r.center(), SLOT / 2.0) }
+                }
+                _ => Node { display: Display::None, ..default() },
+            }
+        } else {
+            on = name.is_some() && f.holds(Button::Name);
+            node.clone()
+        };
+        if on {
+            (edge, colour, fill) = (1.0, glass::MINT, glass::MINT.with_alpha(0.34));
+        }
+        node.set_if_neq(shape);
+        line.set_if_neq(BorderColor::all(colour.with_alpha(edge)));
+        bg.set_if_neq(BackgroundColor(fill));
+        outline.set_if_neq(rim(edge));
+    }
+}
+
+/// How a slot of the hotbar looks: its edge, what's behind it and the line
+/// round it (`ui::update_hud`).
+pub fn slot_look(settings: &Settings, chosen: bool) -> (Color, Color, Outline) {
+    let g = glass::of(&settings.touch_glass);
+    if chosen {
+        (glass::MINT, glass::MINT.with_alpha(0.24), rim(1.0))
+    } else {
+        (Color::WHITE.with_alpha(g.edge * 0.7), glass::DARK.with_alpha(g.tint + 0.06), rim(g.edge * 0.7))
     }
 }
 
@@ -809,6 +1189,14 @@ fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>, set
     }
 }
 
+/// The systems that draw the controls, for the test that Bevy takes them.
+#[cfg(test)]
+pub fn check(mut with: impl FnMut(&mut dyn bevy::ecs::system::System<In = (), Out = ()>)) {
+    with(&mut IntoSystem::into_system(spawn));
+    with(&mut IntoSystem::into_system(look));
+    with(&mut IntoSystem::into_system(draw));
+}
+
 /// Adds touch to the game: always on Android, with `--touch` elsewhere.
 pub fn add(app: &mut App, args: &[String]) {
     if args.iter().any(|a| a == "--touch") {
@@ -821,12 +1209,12 @@ pub fn add(app: &mut App, args: &[String]) {
     let mut c = app.world_mut().get_resource_or_init::<Controls>();
     c.pad = false;
     app.init_resource::<Fingers>()
-        .add_systems(Startup, spawn.after(crate::ui::fonts))
+        .add_systems(Startup, spawn.after(crate::ui::spawn_hud))
         .add_systems(PreUpdate, fingers.before(bevy::input::InputSystems))
         .add_systems(Update, controls.after(crate::input::read).before(crate::keyboard::input))
         .add_systems(Update, away.before(crate::ui::menu_input))
         .add_systems(Update, (scroll, carry).after(controls).before(crate::ui::menu_input))
-        .add_systems(Update, draw.after(crate::Sim));
+        .add_systems(Update, (look, draw).chain().after(crate::Sim));
     if cfg!(target_os = "android") {
         app.add_systems(First, fit).add_systems(Last, first_pictures);
     } else {
@@ -844,22 +1232,97 @@ mod tests {
         TouchInput { phase, position: Vec2::new(x, y), window: Entity::PLACEHOLDER, force: None, id }
     }
 
+    const PLACE: Doing = Doing { word: "Place", thing: None, place: true };
+
+    /// Everything there can be to press.
+    fn full() -> View {
+        View { doing: Some(PLACE), name: Some((Rect::new(900.0, 74.0, 1040.0, 122.0), true)), mini: true, no_map: false }
+    }
+
+    fn mid(b: Button) -> Vec2 {
+        b.spot(WIN, &full()).unwrap().mid()
+    }
+
+    /// A 4:3 tablet, 16:10, 16:9 and long phones.
+    const WIDE: [f32; 5] = [960.0, 1152.0, 1280.0, 1600.0, 1680.0];
+
+    /// Spots along the edge of what's drawn of a button.
+    fn edge(spot: Spot) -> Vec<Vec2> {
+        match spot {
+            Spot::Piece(c, [a, b]) => (0..=8).flat_map(|i| {
+                let t = (a + (b - a) * i as f32 / 8.0).to_radians();
+                PIECE.map(|r| c + Vec2::new(t.cos(), -t.sin()) * r)
+            }).collect(),
+            Spot::Round(c, r) => (0..16).map(|i| c + Vec2::from_angle(i as f32 * 0.3927) * r).collect(),
+            Spot::Box(r) => vec![r.min, r.max, Vec2::new(r.min.x, r.max.y), Vec2::new(r.max.x, r.min.y)],
+        }
+    }
+
     #[test]
     fn touch_buttons_fit_and_never_overlap() {
-        // a 4:3 tablet, 16:10, 16:9 and long phones
-        for w in [960.0, 1152.0, 1280.0, 1600.0, 1680.0] {
+        for w in WIDE {
             let win = Vec2::new(w, 720.0);
-            for (n, a) in Button::ALL.into_iter().enumerate() {
-                let (at, r) = a.place(win);
-                assert!(at.x - r >= 0.0 && at.y - r >= 0.0 && at.x + r <= win.x && at.y + r <= win.y, "{a:?} is off a {w} wide screen");
-                assert_eq!(slot_at(win, at), None, "{a:?} is over the hotbar on a {w} wide screen");
-                assert_eq!(Button::at(win, at), Some(a));
-                for b in &Button::ALL[n + 1..] {
-                    let (bt, br) = b.place(win);
-                    assert!(at.distance(bt) >= r + br, "{a:?} and {b:?} overlap on a {w} wide screen");
+            for view in [View { name: None, ..full() }, View { name: None, mini: false, ..full() }] {
+                for a in Button::ALL {
+                    let Some(spot) = a.spot(win, &view) else { continue };
+                    assert_eq!(Button::at(win, spot.mid(), &view), Some(a), "on a {w} wide screen");
+                    for p in edge(spot) {
+                        assert!(p.x >= 0.0 && p.y >= 0.0 && p.x <= win.x && p.y <= win.y, "{a:?} is off a {w} wide screen");
+                        assert!(p.y < win.y - SLOTS_UP - SLOT - 6.0 || a == Button::Bag || slot_at(win, p).is_none(), "{a:?} is over the hotbar on a {w} wide screen");
+                        for b in Button::ALL.into_iter().filter(|b| *b != a) {
+                            let drawn = match b.spot(win, &view) {
+                                Some(Spot::Piece(c, angles)) => glass::piece_at(p - c, PIECE, angles),
+                                Some(Spot::Round(c, r)) => c.distance(p) - r,
+                                Some(Spot::Box(r)) => (p - p.clamp(r.min, r.max)).length() - 0.1,
+                                None => 1.0,
+                            };
+                            assert!(drawn > 0.0, "{a:?} and {b:?} overlap on a {w} wide screen");
+                        }
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_button_with_nothing_to_do_is_not_there() {
+        let mut f = Fingers::default();
+        let at = mid(Button::Do);
+        f.hear(&touch(TouchPhase::Started, 1, at.x, at.y), WIN, &Screen::Playing);
+        assert!(f.pressed.is_empty() && f.turn_at().is_none());
+        f.view = full();
+        f.hear(&touch(TouchPhase::Started, 2, at.x, at.y), WIN, &Screen::Playing);
+        assert!(f.holds(Button::Do) && f.doing == Some(PLACE));
+        // what it was pressed for is what it does until it's let go
+        f.view.doing = None;
+        assert_eq!(f.doing, Some(PLACE));
+    }
+
+    #[test]
+    fn a_thumb_slides_from_look_onto_break_but_not_jump() {
+        let look = rests(WIN)[1];
+        for (to, b, pressed) in [(mid(Button::Break), Button::Break, true), (mid(Button::Do), Button::Do, true), (mid(Button::Jump), Button::Jump, false)] {
+            let mut f = Fingers { view: full(), ..default() };
+            f.hear(&touch(TouchPhase::Started, 1, look.x, look.y), WIN, &Screen::Playing);
+            f.hear(&touch(TouchPhase::Moved, 1, to.x, to.y), WIN, &Screen::Playing);
+            assert_eq!(f.holds(b), pressed, "{b:?}");
+            assert_eq!(f.look_stick() == Vec2::ZERO, pressed, "the view keeps still on it");
+            f.hear(&touch(TouchPhase::Moved, 1, to.x - 20.0, to.y), WIN, &Screen::Playing);
+            assert_eq!(f.turned.x, if pressed { -20.0 } else { 0.0 }, "and goes on from there");
+        }
+    }
+
+    #[test]
+    fn pushing_move_out_onto_run_runs() {
+        let mut f = Fingers::default();
+        let at = rests(WIN)[0];
+        f.hear(&touch(TouchPhase::Started, 1, at.x, at.y), WIN, &Screen::Playing);
+        f.hear(&touch(TouchPhase::Moved, 1, at.x, at.y - 70.0), WIN, &Screen::Playing);
+        assert!(!f.pushed_to_run() && f.stick() == Vec2::Y);
+        f.hear(&touch(TouchPhase::Moved, 1, at.x, at.y - 130.0), WIN, &Screen::Playing);
+        assert!(f.pushed_to_run() && f.stick() == Vec2::Y);
+        f.hear(&touch(TouchPhase::Moved, 1, at.x + 130.0, at.y), WIN, &Screen::Playing);
+        assert!(!f.pushed_to_run());
     }
 
     #[test]
@@ -877,16 +1340,13 @@ mod tests {
 
     #[test]
     fn the_sticks_are_apart_and_clear_of_everything() {
-        for w in [960.0, 1152.0, 1280.0, 1600.0, 1680.0] {
+        for w in WIDE {
             let win = Vec2::new(w, 720.0);
             let [left, right] = rests(win);
-            assert!(right.x - left.x >= w - 2.0 * REST.x - 0.1 && right.x - left.x > 4.0 * STICK, "{w}");
+            assert!(right.x - left.x > 6.0 * STICK, "{w}");
             for at in [left, right] {
-                assert_eq!(slot_at(win, at + Vec2::Y * STICK), None, "a stick is over the hotbar on a {w} wide screen");
-                for b in Button::ALL {
-                    let (bt, r) = b.place(win);
-                    assert!(at.distance(bt) >= STICK + r, "{b:?} is on a stick on a {w} wide screen");
-                }
+                assert!(at.y + RING < win.y - SLOTS_UP - SLOT, "a stick is over the hotbar on a {w} wide screen");
+                assert_eq!(Button::at(win, at, &full()), None);
             }
         }
     }
@@ -917,7 +1377,7 @@ mod tests {
     #[test]
     fn a_drag_from_break_digs_and_aims() {
         let mut f = Fingers::default();
-        let (at, _) = Button::Break.place(WIN);
+        let at = mid(Button::Break);
         f.hear(&touch(TouchPhase::Started, 1, at.x, at.y), WIN, &Screen::Playing);
         f.hear(&touch(TouchPhase::Moved, 1, at.x - 30.0, at.y), WIN, &Screen::Playing);
         assert!(f.holds(Button::Break));
@@ -962,7 +1422,7 @@ mod tests {
     #[test]
     fn a_menu_opening_lets_go_of_everything() {
         let mut f = Fingers { playing: true, ..default() };
-        let (at, _) = Button::Break.place(WIN);
+        let at = mid(Button::Break);
         f.hear(&touch(TouchPhase::Started, 1, at.x, at.y), WIN, &Screen::Playing);
         f.turn_over(false);
         assert!(!f.holds(Button::Break) && f.pressed.is_empty());
@@ -971,10 +1431,13 @@ mod tests {
 
     #[test]
     fn hotbar_slots_are_where_they_are_drawn() {
-        let left = WIN.x / 2.0 - 276.0;
-        assert_eq!(slot_at(WIN, Vec2::new(left + 28.0, 676.0)), Some(0));
-        assert_eq!(slot_at(WIN, Vec2::new(left + 8.0 * 62.0 + 28.0, 676.0)), Some(8));
-        assert_eq!(slot_at(WIN, Vec2::new(left - 20.0, 676.0)), None);
+        assert_eq!(slot_at(WIN, slot(WIN, 0).center()), Some(0));
+        assert_eq!(slot_at(WIN, slot(WIN, 8).center()), Some(8));
+        assert_eq!(slot_at(WIN, slot(WIN, 9).center()), None, "the bag");
+        assert_eq!(slot_at(WIN, slot(WIN, 0).center() - Vec2::X * PITCH), None);
+        // nine with 6 between them, moved over by half the bag's place (`ui::spawn_hud`)
+        assert_eq!(slot(WIN, 0).min.x, (WIN.x - PITCH) / 2.0 - (9.0 * PITCH - 6.0) / 2.0);
+        assert_eq!(slot(WIN, 0).max.y, WIN.y - SLOTS_UP);
     }
 
     /// The menus with fingers on them, laid out for real.

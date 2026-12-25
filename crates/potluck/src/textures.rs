@@ -1271,8 +1271,53 @@ pub(crate) fn baked() -> (HashMap<&'static str, Vec<[f32; 4]>>, usize) {
 }
 
 pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
+    prepare().add(images)
+}
+
+/// The block atlas as plain data: every picture drawn and every map baked,
+/// but nothing yet in `Assets`. It takes the most of a second to make and
+/// needs no window or graphics card, so the game makes it on a thread of its
+/// own while they start (`boot`), and `add` is all that's left to do on the
+/// main one.
+pub struct Prepared {
+    color: Image,
+    normal: Image,
+    rough: Image,
+    glow: Image,
+    icons: HashMap<&'static str, Image>,
+    cubes: HashMap<&'static str, Image>,
+    tiles: HashMap<&'static str, u16>,
+    outlines: HashMap<&'static str, Outline>,
+    full: usize,
+    next: usize,
+    far: usize,
+}
+
+impl Prepared {
+    pub fn add(self, images: &mut Assets<Image>) -> BlockAtlas {
+        BlockAtlas {
+            color: images.add(self.color),
+            normal: images.add(self.normal),
+            rough: images.add(self.rough),
+            glow: images.add(self.glow),
+            sky: images.add(sky_image()),
+            tiles: self.tiles,
+            icons: self.icons.into_iter().map(|(k, v)| (k, images.add(v))).collect(),
+            cubes: self.cubes.into_iter().map(|(k, v)| (k, images.add(v))).collect(),
+            outlines: self.outlines,
+            full: self.full,
+            next: self.next,
+            far: self.far,
+            writes: vec![],
+        }
+    }
+}
+
+pub fn prepare() -> Prepared {
     let drawn = draw_all();
+    crate::boot::mark("textures drawn");
     let (baked, full) = baked();
+    crate::boot::mark("textures baked decoded");
     // the bakes' size only when one is used; the 64 px art needs no more
     let full = if drawn.iter().any(|(name, t)| !t.glow && t.size < ART && baked.contains_key(*name)) { full } else { ART };
     let maps: Vec<Maps> = drawn
@@ -1310,6 +1355,7 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
     // Glowing tiles go at the far end of the atlas with empty tiles beside
     // them: past the smallest mip, a far face's edge can still reach its
     // neighbour in the atlas, and a lantern's glow there shows as sparks.
+    crate::boot::mark("textures resampled");
     let mut slots: Vec<Option<usize>> = vec![None; GRID * GRID];
     let (mut next, mut far) = (0, GRID * GRID - 1);
     for (i, (_, t)) in drawn.iter().enumerate() {
@@ -1341,10 +1387,11 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
     for (slot, s) in slots.iter().enumerate() {
         if let Some(i) = s {
             tiles.insert(drawn[*i].0, slot as u16);
-            icons.insert(drawn[*i].0, images.add(icon_image(&maps[*i].color, full)));
+            icons.insert(drawn[*i].0, icon_image(&maps[*i].color, full));
             outlines.insert(drawn[*i].0, Outline::of(&maps[*i].color, full));
         }
     }
+    crate::boot::mark("textures icons");
     let mut cubes = HashMap::new();
     {
         let by_name: HashMap<&str, &Vec<[f32; 4]>> = drawn.iter().zip(&maps).map(|((name, _), m)| (*name, &m.color)).collect();
@@ -1356,16 +1403,23 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
             }
             let pieces = crate::cube_icon::pieces_of(b, &tile);
             if !pieces.is_empty() {
-                cubes.insert(b.name, images.add(cube_image(&crate::cube_icon::bake(&pieces))));
+                cubes.insert(b.name, cube_image(&crate::cube_icon::bake(&pieces)));
             }
         }
     }
-    BlockAtlas {
-        color: images.add(atlas_image(&colors, full, true, "block color atlas")),
-        normal: images.add(atlas_image(&normals, full, false, "block normal atlas")),
-        rough: images.add(atlas_image(&roughs, full, false, "block roughness atlas")),
-        glow: images.add(atlas_image(&glows, full, true, "block glow atlas")),
-        sky: images.add(sky_image()),
+    // the four atlases take most of the time (their mips), so each has a thread
+    let (color, normal, rough, glow) = std::thread::scope(|s| {
+        let color = s.spawn(|| atlas_image(&colors, full, true, "block color atlas"));
+        let normal = s.spawn(|| atlas_image(&normals, full, false, "block normal atlas"));
+        let rough = s.spawn(|| atlas_image(&roughs, full, false, "block roughness atlas"));
+        let glow = atlas_image(&glows, full, true, "block glow atlas");
+        (color.join().expect("atlas"), normal.join().expect("atlas"), rough.join().expect("atlas"), glow)
+    });
+    Prepared {
+        color,
+        normal,
+        rough,
+        glow,
         tiles,
         icons,
         cubes,
@@ -1373,7 +1427,6 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
         full,
         next,
         far,
-        writes: vec![],
     }
 }
 

@@ -283,7 +283,7 @@ pub fn spawn(mut commands: Commands, fonts: Res<Fonts>, mut images: ResMut<Asset
     let ui = fonts.ui.clone();
     let width = ICONS as f32 * STEP;
     // above the hotbar and the XP bar and its level
-    let bottom = 88.0;
+    let bottom = 88.0 + crate::touch::up();
     for right in [false, true] {
         let left = if right { HOTBAR_HALF - width } else { -HOTBAR_HALF };
         commands

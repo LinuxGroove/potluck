@@ -12,8 +12,10 @@ pub const FADE: f32 = 0.5;
 /// How soon a button may skip it.
 pub const SKIP_AFTER: f32 = 0.4;
 /// The most one frame counts toward its age, so a hitch while it's up
-/// doesn't eat the hold.
-pub const LONGEST_FRAME: f32 = 1.0 / 15.0;
+/// doesn't eat the hold. It's half a second: slow frames still pass real
+/// time (a screen that draws once a second shows it for a few seconds, not
+/// twenty), and a long stall counts as no more than that.
+pub const LONGEST_FRAME: f32 = 0.5;
 /// The longest it waits to be seen before its clock starts anyway.
 pub const WAIT_AT_MOST: f32 = 3.0;
 /// The picture's own shape.
@@ -38,6 +40,13 @@ pub struct Splash {
     last_look: f32,
 }
 
+impl Splash {
+    /// Whether the splash has been drawn on the screen.
+    pub fn seen(&self) -> bool {
+        self.seen || self.waited >= WAIT_AT_MOST
+    }
+}
+
 /// How many pictures of the window may be on their way at once, and how
 /// far apart they're asked for.
 const LOOKS: u8 = 3;
@@ -45,7 +54,7 @@ const LOOK_EVERY: f32 = 0.1;
 
 /// The splash, for a game with a window.
 pub fn add(app: &mut App) {
-    app.add_systems(Startup, spawn).add_systems(Update, show);
+    app.insert_resource(crate::boot::LateStart).add_systems(Startup, spawn).add_systems(Update, show);
 }
 
 /// Whether a picture of the window shows anything but black: the splash's
@@ -117,6 +126,7 @@ pub fn show(
     mut picture: Query<(&mut Node, &mut ImageNode), With<SplashPicture>>,
 ) {
     let Ok((e, mut s, mut back)) = splash.single_mut() else { return };
+    crate::boot::mark_once("first splash frame");
     (s.age, s.waited) = tick(s.age, s.waited, time.delta_secs(), s.seen);
     // pictures of the window until one shows the splash, which has been up
     // since the frame that one is of
@@ -130,6 +140,7 @@ pub fn show(
                 if !s.seen && shows_something(&shot.image) {
                     s.seen = true;
                     s.age = (s.waited - asked).clamp(0.0, HOLD);
+                    crate::boot::mark("splash seen");
                 }
             }
         });
@@ -141,6 +152,7 @@ pub fn show(
     let k = strength(s.age);
     if k <= 0.0 {
         commands.entity(e).despawn();
+        info!("Startup: {}", crate::boot::report());
         return;
     }
     back.0 = BACK.with_alpha(k);
@@ -198,7 +210,7 @@ mod tests {
         assert!(waited > 1.0);
         (age, _) = tick(age, waited, 1.0 / 60.0, true);
         assert_eq!(age, 1.0 / 60.0, "ordinary frames count as they are");
-        assert_eq!(tick(0.5, 0.0, 0.4, true).0, 0.5 + LONGEST_FRAME, "a hitch counts as a short frame");
+        assert_eq!(tick(0.5, 0.0, 2.0, true).0, 0.5 + LONGEST_FRAME, "a long stall counts as no more than half a second");
         assert!(tick(0.0, WAIT_AT_MOST, 0.02, false).0 > 0.0, "it doesn't wait for ever");
     }
 }

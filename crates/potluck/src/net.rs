@@ -1229,6 +1229,8 @@ pub fn host_net(
             voxels.changes.clear();
             voxels.note_changes.clear();
             info.line = String::new();
+            // a game played alone keeps its player in a mode and a box too
+            net.hear_arenas(&scripts);
         }
         return;
     };
@@ -1247,16 +1249,7 @@ pub fn host_net(
     if me.is_some() {
         net.follow_host(settings.survival, scripts.world_rules().guests_bring);
     }
-    // what mini games say about players' modes (`arena.mode`)
-    let modes = std::mem::take(&mut scripts.shared.lock().unwrap().arena_modes);
-    for (pid, kept, watch) in modes {
-        net.set_arena_mode(pid, kept, watch);
-    }
-    // and where they may be (`arena.confine`)
-    let confines = std::mem::take(&mut scripts.shared.lock().unwrap().arena_confines);
-    for (pid, to) in confines {
-        net.set_confine(pid, to);
-    }
+    net.hear_arenas(&scripts);
     // guests in survival carry what the host keeps for them here
     if let Role::Host(h) = &mut net.role {
         for p in h.players.values_mut().filter(|p| p.welcomed) {
@@ -2578,6 +2571,21 @@ impl Net {
         match &self.role {
             Role::Client(c) => c.watch,
             _ => self.own_arena.1,
+        }
+    }
+
+    /// Takes what mini games said since last time about players' modes
+    /// (`arena.mode`) and where they may be (`arena.confine`).
+    pub fn hear_arenas(&mut self, scripts: &Scripts) {
+        let (modes, confines) = {
+            let mut sh = scripts.shared.lock().unwrap();
+            (std::mem::take(&mut sh.arena_modes), std::mem::take(&mut sh.arena_confines))
+        };
+        for (pid, kept, watch) in modes {
+            self.set_arena_mode(pid, kept, watch);
+        }
+        for (pid, to) in confines {
+            self.set_confine(pid, to);
         }
     }
 

@@ -24,6 +24,8 @@ pub struct Settings {
     /// next start (the sky, materials and view are made once).
     #[serde(skip)]
     pub lighting_running: String,
+    /// How much of the touch controls shows: "faint", "clear" or "bold".
+    pub touch_glass: String,
     /// The game server: signing in, and share codes made before the market.
     pub server: String,
     /// The market, where creations are shared and remixed.
@@ -181,6 +183,7 @@ impl Default for Settings {
             lighting: "medium".into(),
             lighting_chosen: false,
             lighting_running: String::new(),
+            touch_glass: "bold".into(),
             server: crate::share::DEFAULT_SERVER.into(),
             market: crate::share::DEFAULT_MARKET.into(),
             device: String::new(),

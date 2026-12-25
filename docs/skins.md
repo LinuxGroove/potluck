@@ -4,7 +4,7 @@ How a player looks to everyone else: the four looks the game has, the look maker
 
 ## What's built
 
-**Four looks** (`skins.rs`, `LOOKS`), keeping the names they have (Ken, 2026-11-28): Rambler and Tinker on a broad body, Gardener and Skipper on a slim one. Each is a body of boxes like every other `Person`: legs, shoes, sleeves, hands, a shirt, a belt and a head, with hair, faces and clothes made of more boxes on top (a scarf, a bib and straps, a daisy in the hair, a ponytail, stripes). The boxes' names choose their textures (`textures::skins::Skin::of`: cloth, bare skin, hair, smooth), so the looks are drawn from code, need no picture files, and look the same at every lighting tier, ray traced too. They keep the armor's part names and sizes, so caps, coats, leggings, boots, shields and what's in hand fit all four (a test checks hair stays under a cap).
+**Four looks** (`skins.rs`, `LOOKS`), keeping the names they have (Ken, 2026-11-28): Rambler and Tinkerer on a broad body, Gardener and Skipper on a slim one. Each is a body of boxes like every other `Person`: legs, shoes, sleeves, hands, a shirt, a belt and a head, with hair, faces and clothes made of more boxes on top (a scarf, a bib and straps, a daisy in the hair, a ponytail, stripes). The boxes' names choose their textures (`textures::skins::Skin::of`: cloth, bare skin, hair, smooth), so the looks are drawn from code, need no picture files, and look the same at every lighting tier, ray traced too. They keep the armor's part names and sizes, so caps, coats, leggings, boots, shields and what's in hand fit all four (a test checks hair stays under a cap).
 
 **The choice** is `Settings::skin`, kept in `settings.toml`:
 

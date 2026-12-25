@@ -365,6 +365,8 @@ pub enum Act {
     Survival,
     InvertY,
     Lighting,
+    /// How much of the touch controls shows.
+    TouchGlass,
     /// Health and hunger as icons, numbers or bars.
     Vitals,
     /// Share to the market: to Everyone (true) or by code only.
@@ -3573,7 +3575,11 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     Item { label: "Inverted Y-Axis".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
                     Item { label: "Toggle sprint (off: hold)".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
                     Item { label: "Main arm on the left".into(), kind: Kind::Toggle { key: "left_handed".into(), value: settings.left_handed } },
-                    button(if settings_pad { "Pad buttons" } else { "Keys and mouse" }, Act::OpenKeys),
+                    if crate::touch::on() && !settings_pad {
+                        Item { label: "Buttons on the screen".into(), kind: Kind::Choice { act: Act::TouchGlass, value: cap(&settings.touch_glass), colour: None } }
+                    } else {
+                        button(if settings_pad { "Pad buttons" } else { "Keys and mouse" }, Act::OpenKeys)
+                    },
                     Item { label: "Hearts shake when low".into(), kind: Kind::Toggle { key: "vitals_shake".into(), value: settings.vitals_shake } },
                     Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
                     Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
@@ -4667,6 +4673,9 @@ pub struct CaptionText;
 
 pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
     let ui = fonts.ui.clone();
+    let (touch, up) = (crate::touch::on(), crate::touch::up());
+    // by touch, Menu and Chat are in the top left corner
+    let corner = if touch { 160.0 } else { 18.0 };
     commands
         .spawn((Hud, Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE))
         .with_children(|h| {
@@ -4682,14 +4691,14 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 Text::new(""),
                 TextFont { font: ui.clone().into(), font_size: FontSize::Px(15.0), ..default() },
                 TextColor(DIM),
-                Node { position_type: PositionType::Absolute, left: px(18), top: px(14), ..default() },
+                Node { position_type: PositionType::Absolute, left: px(corner), top: px(14), ..default() },
             ));
             h.spawn((
                 NextGoalText,
                 Text::new(""),
                 TextFont { font: ui.clone().into(), font_size: FontSize::Px(15.0), ..default() },
                 TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
-                Node { position_type: PositionType::Absolute, left: px(18), top: px(36), max_width: px(420), ..default() },
+                Node { position_type: PositionType::Absolute, left: px(corner), top: px(36), max_width: px(420), ..default() },
                 Visibility::Hidden,
             ));
             // over menus too (shown when the rest of the HUD hides), so a
@@ -4713,8 +4722,8 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 Visibility::Hidden,
             ));
             // what you hold, above the hotbar, and what you look at, near the top
-            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(if crate::touch::on() { crate::touch::TOP } else { 74.0 })), None)] {
-                let mut row = Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() };
+            for (look, top, bottom) in [(false, None, Some(px(96.0 + up))), (true, Some(px(74)), None)] {
+                let mut row = Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(12), ..default() };
                 if let Some(t) = top {
                     row.top = t;
                 }
@@ -4734,6 +4743,9 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 h.spawn((row, Pickable::IGNORE)).with_children(|r| {
                     if look {
                         r.spawn((text, LookText));
+                        if touch {
+                            r.spawn(crate::touch::name_button());
+                        }
                     } else {
                         r.spawn(text);
                     }
@@ -4741,7 +4753,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
             }
             // health, and creations' meters beside it (`ui.meter`), sharing the row above the hotbar
             let track = || (Node { flex_grow: 1.0, flex_basis: px(0), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)));
-            h.spawn(Node { position_type: PositionType::Absolute, bottom: px(84), left: percent(50), margin: UiRect::left(px(-240)), width: px(480), height: px(6), column_gap: px(10), ..default() }).with_children(|row| {
+            h.spawn(Node { position_type: PositionType::Absolute, bottom: px(84.0 + up), left: percent(50), margin: UiRect::left(px(-240)), width: px(480), height: px(6), column_gap: px(10), ..default() }).with_children(|row| {
                 row.spawn((HealthTrack, track())).with_children(|b| {
                     b.spawn((HealthBar, Node { width: percent(100), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(RED)));
                 });
@@ -4762,7 +4774,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
             // XP: a thin bar under the health row, and the level at its left
             h.spawn((
                 XpTrack,
-                Node { position_type: PositionType::Absolute, bottom: px(77), left: percent(50), margin: UiRect::left(px(-240)), width: px(480), height: px(3), border_radius: BorderRadius::all(px(2)), display: Display::None, ..default() },
+                Node { position_type: PositionType::Absolute, bottom: px(77.0 + up), left: percent(50), margin: UiRect::left(px(-240)), width: px(480), height: px(3), border_radius: BorderRadius::all(px(2)), display: Display::None, ..default() },
                 BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
             ))
             .with_children(|b| {
@@ -4774,19 +4786,23 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 TextFont { font: ui.clone().into(), font_size: FontSize::Px(13.0), ..default() },
                 TextColor(XP_GREEN),
                 TextLayout::justify(Justify::Right),
-                Node { position_type: PositionType::Absolute, bottom: px(70), left: percent(50), margin: UiRect::left(px(-296)), width: px(48), ..default() },
+                Node { position_type: PositionType::Absolute, bottom: px(70.0 + up), left: percent(50), margin: UiRect::left(px(-296)), width: px(48), ..default() },
                 Visibility::Hidden,
             ));
-            h.spawn((HotbarRow, Node { position_type: PositionType::Absolute, bottom: px(16), width: percent(100), justify_content: JustifyContent::Center, column_gap: px(6), ..default() })).with_children(|bar| {
+            // for fingers its slots are bigger, and the bag is a tenth after them
+            let (bottom, size, round, line, icon) = if touch { (crate::touch::SLOTS_UP, crate::touch::SLOT, 18.0, 2.4, 59.0) } else { (16.0, 56.0, 10.0, 3.0, 44.0) };
+            let bag = if touch { crate::touch::PITCH } else { 0.0 };
+            h.spawn((HotbarRow, Node { position_type: PositionType::Absolute, bottom: px(bottom), padding: UiRect::right(px(bag)), width: percent(100), justify_content: JustifyContent::Center, column_gap: px(6), ..default() })).with_children(|bar| {
                 for i in 0..9 {
                     bar.spawn((
                         HotbarSlot(i),
-                        Node { width: px(56), height: px(56), border: UiRect::all(px(3)), border_radius: BorderRadius::all(px(10)), padding: UiRect::all(px(6)), justify_content: JustifyContent::FlexEnd, align_items: AlignItems::FlexEnd, ..default() },
+                        Outline::default(),
+                        Node { width: px(size), height: px(size), border: UiRect::all(px(line)), border_radius: BorderRadius::all(px(round)), padding: UiRect::all(px(6)), justify_content: JustifyContent::FlexEnd, align_items: AlignItems::FlexEnd, ..default() },
                         BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.5)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
                     ))
                     .with_children(|s| {
-                        s.spawn((HotbarIcon(i), ImageNode::default(), UiTransform::IDENTITY, Node { position_type: PositionType::Absolute, left: px(3), top: px(3), width: px(44), height: px(44), ..default() }));
+                        s.spawn((HotbarIcon(i), ImageNode::default(), UiTransform::IDENTITY, Node { position_type: PositionType::Absolute, left: px((size - icon) / 2.0 - line), top: px((size - icon) / 2.0 - line), width: px(icon), height: px(icon), ..default() }));
                         s.spawn((HotbarCount(i), Text::new(""), TextFont { font: ui.clone().into(), font_size: FontSize::Px(14.0), ..default() }, TextColor(INK)));
                         s.spawn((
                             HotbarWear(i),
@@ -4799,8 +4815,8 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
             // creations' lines: top right, top left (under the world's line), above the hotbar
             let places = [
                 Node { position_type: PositionType::Absolute, right: px(18), top: px(14), max_width: percent(40), ..default() },
-                Node { position_type: PositionType::Absolute, left: px(18), top: px(40), max_width: percent(40), ..default() },
-                Node { position_type: PositionType::Absolute, bottom: px(130), width: percent(100), justify_content: JustifyContent::Center, ..default() },
+                Node { position_type: PositionType::Absolute, left: px(corner), top: px(40), max_width: percent(40), ..default() },
+                Node { position_type: PositionType::Absolute, bottom: px(130.0 + up), width: percent(100), justify_content: JustifyContent::Center, ..default() },
                 Node { position_type: PositionType::Absolute, top: percent(18), width: percent(100), justify_content: JustifyContent::Center, ..default() },
             ];
             for (i, node) in places.into_iter().enumerate() {
@@ -4821,7 +4837,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 TextFont { font: ui.clone().into(), font_size: FontSize::Px(16.0), ..default() },
                 TextColor(INK),
                 TextLayout::justify(Justify::Right),
-                Node { position_type: PositionType::Absolute, right: px(18), bottom: px(96), padding: UiRect::axes(px(10), px(6)), border_radius: BorderRadius::all(px(8)), ..default() },
+                Node { position_type: PositionType::Absolute, right: px(18), bottom: px(if touch { 370.0 } else { 96.0 }), padding: UiRect::axes(px(10), px(6)), border_radius: BorderRadius::all(px(8)), ..default() },
                 BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
                 Visibility::Hidden,
             ));
@@ -4844,7 +4860,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
 pub fn spawn_effects(mut commands: Commands, fonts: Res<Fonts>) {
     let ui = fonts.ui.clone();
     commands
-        .spawn((Hud, Node { position_type: PositionType::Absolute, left: px(18), bottom: px(18), flex_direction: FlexDirection::ColumnReverse, row_gap: px(6), ..default() }, Pickable::IGNORE))
+        .spawn((Hud, Node { position_type: PositionType::Absolute, left: px(18), bottom: px(if crate::touch::on() { 370 } else { 18 }), flex_direction: FlexDirection::ColumnReverse, row_gap: px(6), ..default() }, Pickable::IGNORE))
         .with_children(|col| {
             for i in 0..crate::script::MAX_EFFECTS {
                 col.spawn((
@@ -4945,7 +4961,7 @@ pub fn update_hud(
     time: Res<Time>,
     mut toasts: ResMut<Toasts>,
     mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>, Without<Prompt>)>,
-    mut slots: ParamSet<(Query<(&HotbarSlot, &mut BorderColor)>, Query<(&HotbarIcon, &mut ImageNode, &mut UiTransform)>)>,
+    mut slots: ParamSet<(Query<(&HotbarSlot, &mut BorderColor, &mut BackgroundColor, &mut UiTransform, &mut Outline), (Without<HealthBar>, Without<MeterFill>, Without<HotbarWear>)>, Query<(&HotbarIcon, &mut ImageNode, &mut UiTransform)>)>,
     mut texts: ParamSet<(
         Query<(&HotbarCount, &mut Text)>,
         Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
@@ -4980,7 +4996,16 @@ pub fn update_hud(
     if let Ok(mut n) = bars.p7().single_mut() {
         n.display = if bare || info.hides("hotbar") { Display::None } else { Display::Flex };
     }
-    for (s, mut border) in &mut slots.p0() {
+    let touch = crate::touch::on();
+    for (s, mut border, mut bg, mut lift, mut outline) in &mut slots.p0() {
+        if touch {
+            let (line, behind, rim) = crate::touch::slot_look(&settings, s.0 == me.slot);
+            border.set_if_neq(BorderColor::all(line));
+            bg.set_if_neq(BackgroundColor(behind));
+            lift.set_if_neq(if s.0 == me.slot { UiTransform::from_translation(Val2::px(0.0, -6.0)) } else { UiTransform::IDENTITY });
+            outline.set_if_neq(rim);
+            continue;
+        }
         *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
     }
     for (s, mut img, mut lift) in &mut slots.p1() {
@@ -4988,7 +5013,7 @@ pub fn update_hud(
         let empty = settings.survival && slot.empty() || slot.thing == 0;
         img.image = if empty { Handle::default() } else { atlas.thing_icon(slot.thing).unwrap_or_default() };
         img.color = if empty { Color::NONE } else { Color::WHITE };
-        let chosen = s.0 == me.slot;
+        let chosen = s.0 == me.slot && !touch;
         *lift = if chosen { UiTransform { translation: Val2::px(0.0, -2.0), scale: Vec2::splat(1.08), ..UiTransform::IDENTITY } } else { UiTransform::IDENTITY };
     }
     for (s, mut t) in &mut texts.p0() {
@@ -5005,7 +5030,7 @@ pub fn update_hud(
         match wear {
             Some((v, c)) => {
                 n.display = Display::Flex;
-                n.width = px(44.0 * v.clamp(0.0, 1.0));
+                n.width = px(if touch { 56.0 } else { 44.0 } * v.clamp(0.0, 1.0));
                 // green, then amber, then red as it runs out
                 bg.0 = if v > 0.5 { Color::srgb(0.45, 0.85, 0.4) } else if v > 0.2 { Color::srgb(0.95, 0.75, 0.25) } else { Color::srgb(0.9, 0.3, 0.25) };
                 let _ = c;
@@ -5018,7 +5043,7 @@ pub fn update_hud(
     let down = if pad {
         "B"
     } else if crate::touch::on() {
-        "Crouch"
+        "Sneak"
     } else {
         "Shift"
     };
@@ -5062,7 +5087,8 @@ pub fn update_hud(
     }
     if !pad && crate::touch::on() {
         // the buttons on the screen already say what they do
-        prompt = prompt.replace("Use Use", "Use").replace("Inside Look inside", "Inside");
+        let said = |l: &&str| !matches!(*l, "Use Ride   Look inside Look inside" | "Use Use   Look inside Look inside" | "Use Talk") && !l.starts_with("Use or Place ") && !l.contains(" + Use ");
+        prompt = prompt.lines().filter(said).collect::<Vec<_>>().join("\n").replace("Use or Sneak to get off", "Sneak to get off");
     }
     if focus.screen != Screen::Playing || info.hides("prompts") {
         // a menu is open: what pressing would do in the world doesn't apply

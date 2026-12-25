@@ -44,6 +44,19 @@ fn pick_present(
     }
 }
 
+/// Puts the usual present mode back once the splash is on the screen (or has
+/// gone), and has `pick_present` look at the card then.
+fn back_to_vsync(splash: Query<&splash::Splash>, mut play: ResMut<PlayWindow>, mut windows: Query<&mut Window, With<PrimaryWindow>>, mut done: Local<bool>) {
+    if *done || !splash.single().map_or(true, |s| s.seen()) {
+        return;
+    }
+    *done = true;
+    play.pick = true;
+    if let Ok(mut window) = windows.single_mut() {
+        window.present_mode = smooth_present();
+    }
+}
+
 /// Whether the game draws on a graphics card with no screen plugged in while
 /// another card has one, from the connectors in /sys/class/drm.
 #[cfg(target_os = "linux")]
@@ -129,7 +142,10 @@ pub fn main() {
         }
     }
     // a log file and a crash report in the data folder, before anything can go wrong
+    boot::begin();
     crashlog::start();
+    // everything that needs no window or card starts now, on threads of its own
+    boot::warm(SEED);
     // NVIDIA's driver on Wayland can lose the window a few seconds in with
     // explicit sync ("Timeline acquire sync point set, but no buffer
     // committed"), so it's off unless set otherwise
@@ -201,6 +217,11 @@ pub fn main() {
     let windowed = args.iter().any(|a| a == "--windowed") || opt("size").is_some();
     let mode = if play && settings.fullscreen && !windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed };
     let present_asked = opt("present").is_some() || args.iter().any(|a| a == "--no-vsync");
+    // the splash comes up on a window that doesn't wait for the screen: with
+    // vsync the first slow frames (pipelines compiling) took 0.5 to 1 s each on
+    // amd-halo, 1.6 s of the wait for the splash. `back_to_vsync` puts the
+    // usual mode back once it's seen
+    let splash_first = play && !present_asked && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look"));
     let mut app = App::new();
     // wgpu cuts graphics memory from blocks of 128 to 256 MB by default, and
     // half-used ones are memory the card gives the game that nothing uses
@@ -232,7 +253,7 @@ pub fn main() {
                 Some("mailbox") => PresentMode::Mailbox,
                 Some("fifo") => PresentMode::Fifo,
                 Some("relaxed") => PresentMode::FifoRelaxed,
-                _ if offscreen || args.iter().any(|a| a == "--no-vsync") => PresentMode::AutoNoVsync,
+                _ if offscreen || splash_first || args.iter().any(|a| a == "--no-vsync") => PresentMode::AutoNoVsync,
                 _ => smooth_present(),
             },
             ..default()
@@ -240,6 +261,7 @@ pub fn main() {
         ..default()
     }));
     sim(&mut app, SEED);
+    boot::mark("window and card");
     app.add_plugins((MaterialPlugin::<render::WaterMaterial>::default(), made::MadePlugin));
     render::add_menu_blur(&mut app);
     render::murk::add(&mut app);
@@ -250,8 +272,9 @@ pub fn main() {
         app.insert_resource(OffscreenSize(size));
     }
     if play {
-        app.insert_resource(PlayWindow { pick: !present_asked })
-            .add_systems(Update, (pick_present.run_if(|p: Res<PlayWindow>| p.pick), full_screen));
+        // (until the splash is seen, the present mode is the splash's own)
+        app.insert_resource(PlayWindow { pick: !present_asked && !splash_first })
+            .add_systems(Update, (pick_present.run_if(|p: Res<PlayWindow>| p.pick), full_screen, back_to_vsync.run_if(move || splash_first)));
     }
     #[cfg(feature = "raytracing")]
     if render::Tier::of(&settings.lighting) == render::Tier::Ultra {
@@ -401,11 +424,14 @@ pub fn main() {
     // --code=N8GT-3WFA, or a potluck://c/CODE or potluck://join/ADDRESS link (the website's Open in Potluck buttons)
     if opt("join").is_none() && !args.iter().any(|a| a == "--play") {
         if let Some(act) = share::link_act(&args) {
+            // a link goes straight in, so the world's creations start with the first frame
+            app.world_mut().remove_resource::<boot::LateStart>();
             app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(act.clone()));
         }
     }
     if let Some(addr) = opt("join") {
         // --join=ws://host:port goes straight into a friend's world
+        app.world_mut().remove_resource::<boot::LateStart>();
         app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::JoinAddress(addr.clone())));
     } else if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
@@ -1120,7 +1146,7 @@ fn setup(
     device: Option<Res<bevy::render::renderer::RenderDevice>>,
     offscreen: Option<Res<OffscreenSize>>,
 ) {
-    let atlas = textures::build(&mut images);
+    let atlas = boot::atlas().add(&mut images);
     let rt = render::Raytraced::new(&settings, device.as_deref());
     commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::drawn(&settings.lighting)));
     commands.insert_resource(atlas);
@@ -1140,6 +1166,7 @@ fn setup(
         commands.insert_resource(off);
     }
     me.respawn(&voxels, None);
+    boot::mark("first frame setup");
 }
 
 fn focus_mesh(me: Res<player::Me>, mut focus: ResMut<mesh::MeshFocus>) {

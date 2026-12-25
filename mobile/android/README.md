@@ -20,14 +20,20 @@ With a computer instead: turn on USB debugging on the phone, then `adb install -
 
 | To | Do |
 |---|---|
-| Walk | The **Move** stick on the left, or a drag anywhere on that side |
-| Look | The **Look** stick on the right, or a drag anywhere clear of it; dragging from **Break** or **Jump** looks too |
-| Break, put down, use | **Break** (hold), **Place**, **Use** |
+| Walk | The stick on the left, or a drag anywhere on that side |
+| Look | The stick on the right, or a drag anywhere clear of it |
+| Break, dig, hit | Hold the button at the top of the ring round the right stick; it says **Break**, **Mine**, **Chop** or **Hit**, and dragging from it aims. Pushing the stick out onto it works too |
+| Put down, use, ride, open | The button beside it, which says what it would do; with nothing to use or put down it isn't there |
+| Use something with a block in hand | **Use**, beside the thing's name |
 | Jump; fly up in creative | **Jump**; tap twice to start or stop flying, hold to rise |
-| Crouch; fly down | Tap **Crouch** to stay down and again to stand up, or hold it; hold it to fly down |
-| Run | Tap **Run** |
+| Sneak; fly down | Tap **Sneak** to stay down and **Stand** to get up, or hold it; hold it to fly down |
+| Run | Tap **Run**, or push the stick out onto it |
 | Change what's in hand | Tap the hotbar |
-| Everything else | The row along the top: **Menu**, **Bag**, **Inside**, **Map**, **Chat** |
+| Backpack | **Bag**, at the end of the hotbar |
+| Map | Tap the minimap |
+| Menu, chat | The two buttons at the top left |
+| See how a creature was made | **Look inside**, beside its name |
+| Make the buttons fainter | Settings, Controls, **Buttons on the screen**: Faint, Clear or Bold |
 | In menus | Tap to choose, drag to scroll; **Back** at the top left, or Android's own |
 | Settings | Drag a slider, or tap where you want it; tap ‹ and › to change a choice |
 | Backpack and chests | Drag things where you want them, or tap one and then a square. Hold a finger on a stack to take half; with something picked up, hold on a square to put down one |
