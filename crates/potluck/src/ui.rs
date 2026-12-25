@@ -278,6 +278,10 @@ pub enum Act {
     HostGame(String),
     /// The same, to play alone: straight in.
     SoloGame(String),
+    /// Keep the screen as a creation's cover (`photos::cover`), or go back to
+    /// the picture the game takes by itself.
+    TakeCover(String),
+    DropCover(String),
     /// Get a mini game from the market (by code), then load it (true: to
     /// host it for friends).
     GetGame(String, bool),
@@ -1985,6 +1989,9 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 }
             }
             v.push(go("Social", Act::OpenFriends, social_state(focus)));
+            if let Some(id) = crate::photos::cover_of(lib) {
+                v.push(button("Take cover picture", Act::TakeCover(id.clone())));
+            }
             if focus.account.as_ref().is_some_and(|a| a.tester) {
                 v.push(button("Send feedback", Act::OpenFeedback));
             }
@@ -2026,6 +2033,16 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             if let Some(r) = &m.remix_of {
                 v.push(note(format!("A remix of {r}")));
             }
+            if c.stray_cover() {
+                v.push(note("The cover picture in its folder isn't used: covers are pictures the game takes. Bring it into a world or play it, then choose Take cover picture."));
+            }
+            // a game is played in a world of its own, as from Play
+            if lib.is_minigame(id) && !info.in_world {
+                v.push(button("Play", Act::SoloGame(id.clone())));
+                if settings.share_worlds {
+                    v.push(button("Host for friends", Act::HostGame(id.clone())));
+                }
+            }
             let vm = scripts.vms.get(id);
             if vm.map(|v| !v.knobs.is_empty()).unwrap_or(false) {
                 v.push(button("Tweak", Act::Tweak(id.clone())));
@@ -2035,6 +2052,12 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 // where its screen is up, so every change is seen in the game
                 if info.in_world && lib.running.contains(id) && settings.game_huds && (lib.is_minigame(id) || !m.hud.is_empty()) {
                     v.push(button("Arrange the HUD", Act::Arrange(id.clone())));
+                }
+                if info.in_world && lib.running.contains(id) && crate::photos::may_cover(lib, id) {
+                    v.push(button("Take cover picture", Act::TakeCover(id.clone())));
+                }
+                if crate::photos::taken(id).is_file() {
+                    v.push(button("Automatic cover", Act::DropCover(id.clone())));
                 }
             } else {
                 v.push(button("Remix (make my own copy)", Act::Remix(id.clone())));
@@ -2078,7 +2101,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 } else {
                     v.push(button("Show on my screen", Act::Run(id.clone())));
                 }
-            } else if !info.in_world {
+            } else if !info.in_world && !lib.is_minigame(id) {
                 v.push(note("This is a creation, not a world to visit. It runs inside a world: start or open one, then open it again from the pause menu's Creations and choose Bring into this world."));
             } else if info.in_world {
                 if lib.running.contains(id) {

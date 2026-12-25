@@ -97,6 +97,8 @@ pub struct Game {
     pub from_market: bool,
     /// One of Potluck's own.
     pub ours: bool,
+    /// One this player made, from their creations folder.
+    pub mine: bool,
     /// When it was last played here, in seconds since 1970.
     pub played: u64,
 }
@@ -150,6 +152,7 @@ fn local(c: &Creation) -> Game {
         here: Some(c.id.clone()),
         from_market: matches!(c.origin, Origin::Code(_) | Origin::Friend(_)),
         ours: matches!(c.origin, Origin::Base),
+        mine: matches!(c.origin, Origin::Mine),
         code,
         ..Default::default()
     }

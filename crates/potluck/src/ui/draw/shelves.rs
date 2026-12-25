@@ -7,8 +7,13 @@ use crate::discover::{self, Covers, Span, Tile};
 
 const GAP: f32 = 14.0;
 /// The room under a tile's picture, for its name and the line under it.
-const WORDS: f32 = 44.0;
-const HEAD: f32 = 27.0;
+const WORDS: f32 = 42.0;
+const HEAD: f32 = 26.0;
+/// The least a row of tiles takes, with its heading.
+const ROW: f32 = 155.0;
+/// How much wider than what shows of it a picture may be, its top and bottom
+/// left out.
+const CROP: f32 = 1.15;
 const CHIP_ROW: f32 = 40.0;
 /// The room at the bottom for what the chosen tile is about.
 const ABOUT: f32 = 44.0;
@@ -18,6 +23,9 @@ pub struct Shelves {
     pub cols: usize,
     /// How wide a tile is, and all of them, before scaling.
     tile: f32,
+    /// How tall a tile's picture shows: a little less than all of it where
+    /// that lets whole rows fit.
+    picture: f32,
     wide: f32,
     room: f32,
     touch: bool,
@@ -38,18 +46,23 @@ impl Shelves {
             // under the title's list, the same number on every screen
             let wide = win.x - AIR_LEFT - 36.0;
             let cols = discover::STRIP;
-            return Shelves { cols, tile: ((wide - GAP * (cols - 1) as f32) / cols as f32).min(186.0), wide, room: 0.0, touch };
+            let tile = ((wide - GAP * (cols - 1) as f32) / cols as f32).min(186.0);
+            return Shelves { cols, tile, picture: tile / PICTURE, wide, room: 0.0, touch };
         }
         let wide = win.x - 2.0 * (40.0 + 30.0) - 8.0;
-        let cols = ((wide + GAP) / (212.0 + GAP)).round().clamp(3.0, 7.0) as usize;
-        let tile = (wide - GAP * (cols - 1) as f32) / cols as f32;
         // the sheet's edges and padding, its head and pages, the prompts
         let room = win.y - (2.0 * 24.0 + 22.0 + 18.0 + 50.0 + 14.0 + ABOUT + 44.0);
-        Shelves { cols, tile, wide, room, touch }
+        // as many whole rows as there's room for, each with its heading, so a
+        // page shows the same number of them wherever it's scrolled to
+        let rows = (room / ROW).floor().max(1.0);
+        let picture = ((room / rows).floor() - HEAD - GAP - WORDS).clamp(60.0, 120.0);
+        let cols = ((wide + GAP) / (picture * PICTURE * CROP + GAP)).ceil().clamp(3.0, 7.0) as usize;
+        let tile = (wide - GAP * (cols - 1) as f32) / cols as f32;
+        Shelves { cols, tile, picture: picture.min(tile / PICTURE), wide, room, touch }
     }
 
     fn tile_height(&self) -> f32 {
-        self.tile / PICTURE + WORDS
+        self.picture + WORDS
     }
 
     /// The room the title's strip takes, with its heading.
@@ -131,11 +144,17 @@ impl Shelves {
 
 /// A tile's picture: the cover its maker's game took, a photo of what's here,
 /// one of the things it makes, or its kind's colors.
-fn tile_picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, name: &str, t: &Tile, pics: &Pictures, letter: f32) {
+fn tile_picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, name: &str, t: &Tile, pics: &Pictures, letter: f32, tall: Option<(f32, f32)>) {
     let here = t.here.as_ref().and_then(|id| pics.lib.list.get(id));
     let photo = pics.covers.get(&t.cover).or_else(|| here.and_then(|c| pics.photos.get(&c.id)));
     let icon = here.and_then(|c| made_icon(pics.atlas, c));
-    p.spawn(Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, width: percent(100), ..default() }).with_children(|w| {
+    let mut whole = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, width: percent(100), ..default() };
+    // `tall`: how much of the picture shows, and how tall all of it is
+    if let Some((shows, all)) = tall {
+        (whole.height, whole.overflow) = (ctx.u(shows), Overflow::clip());
+        whole.justify_content = if all > shows { JustifyContent::Center } else { JustifyContent::FlexStart };
+    }
+    p.spawn(whole).with_children(|w| {
         picture_of(w, ctx, &t.kind.to_lowercase(), name, photo, icon, false, letter);
         if let Some((text, live)) = &t.badge {
             w.spawn((
@@ -159,7 +178,7 @@ fn tile(p: &mut ChildSpawnerCommands, ctx: &Ctx, sh: &Shelves, n: usize, item: &
         e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(20.0) }])));
     }
     e.with_children(|c| {
-        tile_picture(c, ctx, &item.label, t, pics, 46.0);
+        tile_picture(c, ctx, &item.label, t, pics, 46.0, Some((sh.picture, sh.tile / PICTURE)));
         // names too long for a tile end in dots: the whole one is under the shelves
         let cut = |s: &str, size: f32| {
             let most = ((sh.tile - 20.0) / (size * 0.53)) as usize;
@@ -258,7 +277,7 @@ pub fn thing(sheet: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focu
         let i = &a.item;
         let t = Tile { kind: discover::kind_word(i), badge: (i.playing > 0).then(|| (format!("{} PLAYING", i.playing), true)), cover: (i.cover && !i.code.is_empty()).then(|| (i.code.clone(), i.version)), here: a.here.clone(), ..default() };
         b.spawn((Node { flex_direction: FlexDirection::Column, width: ctx.u(PAGE_DETAIL), flex_shrink: 0.0, align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() }, BackgroundColor(white(0.05)))).with_children(|d| {
-            tile_picture(d, ctx, &i.name, &t, pics, 96.0);
+            tile_picture(d, ctx, &i.name, &t, pics, 96.0, None);
             d.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(16.0)), row_gap: ctx.u(9.0), ..default() }).with_children(|w| {
                 let by = if i.by.is_empty() { discover::kind_word(i) } else { format!("{} by {}", discover::kind_word(i), i.by) };
                 w.spawn((Text::new(by.to_uppercase()), ctx.kicker(12.5, 1.2), TextColor(MINT)));
@@ -296,4 +315,35 @@ pub fn strip(root: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, sh: &Shelves,
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_shows_the_same_number_of_rows_all_the_way_down() {
+        let tile = |shelf: bool| Item { label: "Game".into(), kind: Kind::Place(Act::Back, Box::new(Tile { shelf, ..default() })) };
+        let head = |n: usize| Item { label: format!("Row {n}"), kind: Kind::Head };
+        for win in [Vec2::new(1280.0, 720.0), Vec2::new(1152.0, 720.0), Vec2::new(960.0, 720.0), Vec2::new(1680.0, 720.0)] {
+            let sh = Shelves::new(win, 1.0, false, false);
+            let rows = |items: &[Item], sel: usize, first: &mut usize| {
+                let (from, to) = sh.fit(items, sel, *first);
+                *first = from;
+                discover::lines(items, sh.cols)[from..to].iter().filter(|s| matches!(items[s.start].kind, Kind::Place(..))).count()
+            };
+            // rows that slide, each with a heading
+            let sliding: Vec<Item> = (0..8).flat_map(|n| std::iter::once(head(n)).chain((0..9).map(move |_| tile(false)))).collect();
+            let mut first = 0;
+            for n in (0..8).chain((0..8).rev()) {
+                assert_eq!(rows(&sliding, n * 10 + 1, &mut first), 3, "row {n} at {win}");
+            }
+            // and one long shelf under a single heading
+            let shelf: Vec<Item> = std::iter::once(head(0)).chain((0..sh.cols * 8).map(|_| tile(true))).collect();
+            let mut first = 0;
+            for n in (0..8).chain((0..8).rev()) {
+                assert_eq!(rows(&shelf, n * sh.cols + 1, &mut first), 3, "shelf {n} at {win}");
+            }
+        }
+    }
 }
