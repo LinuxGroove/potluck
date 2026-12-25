@@ -126,7 +126,7 @@ impl Coord {
 const TP: &str = "/tp X Y Z, /tp X Z or /tp NAME";
 const KIT: &str = "/kit [NAME]: gives NAME (or you) the world's starting kit again. Ops only.";
 const GIVE: &str = "/give NAME ITEM [QUANTITY]: puts them in NAME's pockets. Ops only.";
-const TIME: &str = "/time set day|noon|night|midnight|TICKS, /time add TICKS or /time query. Ops only.";
+const TIME: &str = "/time set day|noon|night|midnight|TICKS, /time add TICKS or /time query. A day is 24000 ticks, or 20 minutes; 30s and 0.5d work too. Ops only.";
 const WEATHER: &str = "/weather clear|rain|thunder|snow|fog|cloudy [TIME]. Ops only.";
 const SEASON: &str = "/season set spring|summer|autumn|winter|auto, or /season query. Ops only.";
 const MODES: &str = "/gamemode survival, creative or spectator";
@@ -246,7 +246,7 @@ pub const OPS: &[(&str, &str)] = &[
     ("/feed [NAME]", "fills their hunger"),
     ("/fly NAME [on|off]", "lets them fly, or not"),
     ("/send NAME WORLD", "sends them through that world's portal"),
-    ("/time set day|noon|night|midnight|N", "sets the time of day; add N, or query"),
+    ("/time set day|noon|night|midnight|N", "sets the time of day (a day is 24000 ticks, 20 minutes); add N, or query"),
     ("/weather clear|rain|thunder [TIME]", "sets the weather; also snow, fog, cloudy"),
     ("/season set spring|summer|autumn|winter", "sets the season; auto goes by the days again"),
 ];
