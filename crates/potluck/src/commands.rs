@@ -21,17 +21,23 @@
 //! can change. Younger players still go to and are sent to nobody but by
 //! the world's host.
 //!
-//! The player's own game runs `/help`, `/gamemode` and `/tp` to a place
-//! (`local`); the host runs `/msg`, `/r`, `/tp NAME` and the ops' commands
-//! (`host`), since only it knows everyone, where they are and who's an op.
+//! Every command goes to the world's host, a player's own game being its
+//! host when they play alone. `host` decides, `carry` does it, and what only
+//! a player's own game can do (its mode, flying, a trip) goes back to it as
+//! a `Do`, for `own`.
+
+mod carry;
+
+pub use carry::{Done, Hands};
 
 use std::sync::LazyLock;
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use potluck_commands::{arg, word, Args, Env, Gate, Kind, Node, Tree};
 pub use potluck_commands::{Coord, Failure, Help, Tab, Why};
 
-use crate::chat::{tidy, Chat, Line, Say, Source, Speaker, To};
+use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
 
 /// What a command asks for. A name left out is "": the player's own.
@@ -237,25 +243,26 @@ pub fn list() -> Vec<potluck_commands::Listed> {
     TREE.list()
 }
 
-/// What the player's own game needs to run a command.
+/// What a player's own game does when the host has heard a command.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Do {
+    /// Survival or creative, as Settings switches it.
+    Mode { survival: bool },
+    /// Watching: float and touch nothing.
+    Spectate,
+    /// Fly or land; None turns it round.
+    Fly { on: Option<bool> },
+    /// Lines in the chat box only this player sees: (from, words).
+    Lines(Vec<(String, String)>),
+}
+
+/// What this game needs to do what the host said.
 pub struct Here<'a> {
     pub chat: &'a mut Chat,
     pub settings: &'a mut crate::settings::Settings,
     pub me: &'a mut crate::player::Me,
-    pub travel: &'a mut Travel,
-    pub toasts: &'a mut crate::ui::Toasts,
-    /// What a trip goes by here: (survival, whether the world lets this
-    /// player go), from `Net::trip_rules`.
-    pub trips: (bool, bool),
-    /// This player is an op, with others to be one among (not alone).
-    pub op: bool,
-    /// The mode the world keeps this player in, if it does.
-    pub kept: Option<bool>,
     /// This player may fly (`Net::may_fly`).
     pub fly: bool,
-    /// The world has cheats (`Net::cheats_here`): off, the commands that
-    /// change the game for you aren't there.
-    pub cheats: bool,
     /// Seconds since the game started.
     pub now: f64,
 }
@@ -288,79 +295,44 @@ pub fn kept_line(survival: bool) -> &'static str {
     }
 }
 
-/// Runs a command typed on this game: what it can do itself, and what it
-/// asks the host for (through chat, as a line would go).
-pub fn local(text: &str, mut h: Here) {
-    let names = h.chat.names.clone();
-    let cmd = match read(text, &Words { players: &names, op: h.op, cheats: h.cheats, everyone: false }) {
-        Some(Ok(c)) => c,
-        // the host knows who's here, what there is and who may: it says
-        Some(Err(Failure { why: Why::Nobody(_) | Why::Several(..) | Why::NoItem(_) | Why::NotAllowed, .. })) => return h.chat.out.push(Say { text: text.into(), place: None }),
-        Some(Err(f)) => return h.say(f.to_string()),
-        None => return,
-    };
-    match cmd {
-        Command::Help => {
-            for line in help(h.op) {
-                h.chat.note(&line.how, line.what, h.now);
+/// What a command's words are for the party alone: they go through the
+/// market, so this world's host never gets them.
+pub fn party(text: &str) -> Option<String> {
+    let w = Words { players: &[], op: false, cheats: true, everyone: false };
+    match read(text, &w) {
+        Some(Ok(Command::Party(words))) => Some(words),
+        _ => None,
+    }
+}
+
+/// Whether the answer to this may be a trip this game takes.
+pub fn asks_to_go(text: &str) -> bool {
+    let w = Words { players: &[], op: false, cheats: true, everyone: false };
+    matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
+}
+
+/// Does on this game what the host said a command comes to.
+pub fn own(what: Do, mut h: Here) {
+    match what {
+        Do::Lines(lines) => {
+            for (who, words) in lines {
+                h.chat.note(&who, &words, h.now);
             }
         }
-        Command::Spectate if h.kept.is_some() && !h.op => h.say(kept_line(h.settings.survival)),
-        Command::Spectate => {
+        Do::Spectate => {
             h.settings.spectator = true;
             h.say("Spectator: you float and watch. /gamemode creative or survival ends it.");
         }
-        Command::Mode { survival } if h.settings.spectator => {
+        Do::Mode { survival } if survival == h.settings.survival && !h.settings.spectator => h.say(if survival { "You're in survival already." } else { "You're in creative already." }),
+        Do::Mode { survival } => {
             h.settings.spectator = false;
             h.settings.survival = survival;
             h.settings.save();
             h.say(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
         }
-        Command::Mode { survival } if survival == h.settings.survival => h.say(if survival { "You're in survival already." } else { "You're in creative already." }),
-        // kept in a mode: only ops change it, through the host
-        Command::Mode { .. } if h.kept.is_some() && !h.op => h.say(kept_line(h.settings.survival)),
-        Command::Mode { .. } if h.kept.is_some() => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Mode { survival } => {
-            h.settings.survival = survival;
-            h.settings.save();
-            h.say(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
-        }
-        Command::Tp(x, y, z) => {
-            let p = h.me.pos;
-            let to = Vec3::new(x.of(p.x), y.map_or(p.y, |y| y.of(p.y)), z.of(p.z));
-            let edge = (crate::world::BORDER - 2) as f32;
-            if to.x.abs() > edge || to.z.abs() > edge {
-                return h.say("That's past the edge of the world.");
-            }
-            let name = match y {
-                Some(_) => format!("{}, {}, {}", to.x.floor(), to.y.floor(), to.z.floor()),
-                None => format!("{}, {}", to.x.floor(), to.z.floor()),
-            };
-            match may_go(&Goal::Spot, h.trips.0, h.trips.1, h.me.riding.is_some(), h.travel.rest) {
-                // with a height, there if it's clear; without, on the ground
-                Ok(wait) => h.travel.start(h.me, to, y.is_some(), &name, wait),
-                Err(why) => h.say(why),
-            }
-        }
-        Command::TpTo(_) => match may_go(&Goal::Player, h.trips.0, h.trips.1, h.me.riding.is_some(), h.travel.rest) {
-            // only the host knows where everyone is: ask it
-            Ok(_) => {
-                h.chat.asked = true;
-                h.chat.out.push(Say { text: text.into(), place: None });
-            }
-            Err(why) => h.say(why),
-        },
-        // someone else's flying is an op's to say (naming yourself is /fly)
-        Command::Fly { name, .. } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
-            if h.op {
-                h.chat.out.push(Say { text: text.into(), place: None });
-            } else {
-                h.say("Only ops can change someone else's flying. /fly alone is yours.");
-            }
-        }
-        Command::Fly { .. } if h.settings.spectator => h.say("Spectators already float. /gamemode creative or survival ends it."),
-        Command::Fly { .. } if !h.fly => h.say(if h.settings.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }),
-        Command::Fly { on, .. } => {
+        Do::Fly { .. } if h.settings.spectator => h.say("Spectators already float. /gamemode creative or survival ends it."),
+        Do::Fly { .. } if !h.fly => h.say("You can't fly here now."),
+        Do::Fly { on } => {
             let on = on.unwrap_or(!h.me.flying);
             h.me.flying = on;
             if on {
@@ -368,25 +340,23 @@ pub fn local(text: &str, mut h: Here) {
             }
             h.say(if on { "Flying: Jump rises, Crouch sinks." } else { "Walking." });
         }
-        // through the market, not this world
-        Command::Party(words) => h.chat.party.push(words),
-        // the rest the host does
-        _ => h.chat.out.push(Say { text: text.into(), place: None }),
     }
 }
 
-/// Somewhere the host says to go: the player this game asked for (`/tp
-/// NAME`), or where an op sends this player (`by`).
+/// Somewhere the host says to go: where this game asked to (`/tp`), or
+/// where an op sends this player (`by`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Going {
-    /// Who's there.
+    /// Who's there, or the place.
     pub name: String,
     pub at: Vec3,
+    /// Just there if it's clear, or else on the ground at that spot.
+    pub exact: bool,
     /// The op who sent this player, if one did.
     pub by: Option<String>,
 }
 
-/// Goes to a player the host found for `/tp NAME`, if this game asked, or
+/// Goes where the host says `/tp` goes, if this game asked, or
 /// where an op sent this player. `trips` is `Net::trip_rules`.
 pub fn found(chat: &mut Chat, trips: (bool, bool), me: &crate::player::Me, travel: &mut Travel, toasts: &mut crate::ui::Toasts) {
     for g in std::mem::take(&mut chat.found) {
@@ -398,11 +368,12 @@ pub fn found(chat: &mut Chat, trips: (bool, bool), me: &crate::player::Me, trave
             Some(by) if me.riding.is_some() => toasts.push(format!("{by} tried to send you to {}: get off first.", g.name)),
             Some(by) => {
                 toasts.push(if by == &g.name { format!("{by} brought you to them.") } else { format!("{by} sent you to {}.", g.name) });
-                travel.start(me, g.at, true, &g.name, 0.0);
+                travel.start(me, g.at, g.exact, &g.name, 0.0);
             }
             None if !std::mem::take(&mut chat.asked) => {}
+            // whether they're riding or have just been somewhere, only this game knows
             None => match may_go(&Goal::Player, trips.0, trips.1, me.riding.is_some(), travel.rest) {
-                Ok(wait) => travel.start(me, g.at, true, &g.name, wait),
+                Ok(wait) => travel.start(me, g.at, g.exact, &g.name, wait),
                 Err(why) => toasts.push(why),
             },
         }
@@ -410,15 +381,41 @@ pub fn found(chat: &mut Chat, trips: (bool, bool), me: &crate::player::Me, trave
 }
 
 /// Someone in the world, as the host knows them.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Player {
     pub id: u32,
     pub name: String,
+    /// Younger, or incognito: nobody goes or writes to them.
     pub young: bool,
+    /// Incognito: no private messages either way.
+    pub quiet: bool,
     pub pos: Vec3,
     pub op: bool,
     /// An AI player, and what it last said it's doing.
     pub ai: Option<String>,
+    /// Playing survival.
+    pub survival: bool,
+    /// The mode the world keeps them in, if it does.
+    pub kept: Option<bool>,
+    /// They may fly.
+    pub fly: bool,
+    /// What a trip goes by for them (`Net::trip_rules`).
+    pub trips: (bool, bool),
+}
+
+/// A command someone sent, and what the host knows to answer it.
+pub struct Asked<'a> {
+    pub who: Speaker<'a>,
+    pub text: &'a str,
+    /// Everyone here, whoever sent it among them.
+    pub here: &'a [Player],
+    /// The host's own player, if it has one (a server hasn't).
+    pub owner: Option<u32>,
+    /// The world has cheats, as far as this player goes.
+    pub cheats: bool,
+    /// The world has chat.
+    pub chat: bool,
+    pub now: f64,
 }
 
 /// What the host does with a command a player sent.
@@ -431,6 +428,8 @@ pub enum Answer {
     Go { who: u32, going: Going },
     /// Someone is an op now, or isn't, and the mode they're kept in.
     Powers { who: u32, op: bool, kept: Option<bool> },
+    /// Something their own game does.
+    Own { who: u32, what: Do },
     /// A line on someone's screen.
     Tell { who: u32, text: String },
     /// Things for a player's pockets (the host's word on `/give`).
@@ -526,23 +525,27 @@ fn whom<'a>(here: &'a [Player], who: &Speaker, name: &str) -> Result<&'a Player,
 }
 
 /// The host's word on a command a player sent: what to do, or why not
-/// (empty when there's nothing to say). `owner` is the host's own player,
-/// if it has one (a server hasn't); `kept` is the mode each player is kept
-/// in, by id.
-#[allow(clippy::too_many_arguments)]
-pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: Option<u32>, kept: &dyn Fn(u32) -> Option<bool>, can_fly: &dyn Fn(u32) -> bool, allowed: bool, now: f64) -> Result<Vec<Answer>, String> {
-    let op = here.iter().any(|p| p.id == who.id && p.op);
+/// (empty when there's nothing to say).
+pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
+    let Asked { who, text, here, owner, cheats, chat: allowed, now } = ask;
     let names: Vec<String> = here.iter().map(|p| p.name.clone()).collect();
-    let cmd = match read(text, &Words { players: &names, op, cheats: true, everyone: true }) {
+    let own = here.iter().find(|p| p.id == who.id);
+    let op = own.is_some_and(|p| p.op);
+    let cmd = match read(text, &Words { players: &names, op, cheats, everyone: true }) {
         Some(Ok(c)) => c,
         Some(Err(why)) => return Err(why.to_string()),
         None => return Err(String::new()),
     };
-    let ops_only = || if op { Ok(()) } else { Err("Only ops can do that here.".to_string()) };
+    let ops_only = |what: &str| if op { Ok(()) } else { Err(what.to_string()) };
     let find = |name: &str| whom(here, &who, name);
+    // the console has no body to move or switch
+    let me = || own.filter(|p| p.id != crate::chat::CONSOLE).ok_or_else(|| "The console isn't a player: name one.".to_string());
     // younger players go to and are sent to nobody but by the world's host
     let host = owner == Some(who.id);
     let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
+    if matches!(cmd, Command::Msg { .. } | Command::Reply(_)) && own.is_some_and(|p| p.quiet) {
+        return Err("Private messages are off while you're incognito.".into());
+    }
     match cmd {
         Command::Msg { to, words } => {
             let to = find(&to)?;
@@ -554,16 +557,15 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             chat.private(who, to, &words, allowed, now).map(|l| vec![Answer::Private(l)])
         }
         Command::TpTo(name) => {
-            chat.slow(who.id, now)?;
             let them = find(&name)?;
             if them.id == who.id {
                 return Err("That's you.".into());
             }
+            may_go(&Goal::Player, me()?.trips.0, me()?.trips.1, false, 0.0)?;
             guarded(them)?;
-            Ok(vec![Answer::Go { who: who.id, going: Going { name: them.name.clone(), at: them.pos, by: None } }])
+            Ok(vec![Answer::Go { who: who.id, going: Going { name: them.name.clone(), at: them.pos, exact: true, by: None } }])
         }
         Command::TpSend { name, to } => {
-            chat.slow(who.id, now)?;
             let (them, to) = (find(&name)?, find(&to)?);
             if them.id == to.id {
                 return Err(format!("{} is there already.", them.name));
@@ -572,7 +574,7 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
                 return Err(format!("You can't teleport {}.", them.name));
             }
             guarded(to)?;
-            let mut out = vec![Answer::Go { who: them.id, going: Going { name: to.name.clone(), at: to.pos, by: (them.id != who.id).then(|| who.name.chars().take(20).collect()) } }];
+            let mut out = vec![Answer::Go { who: them.id, going: Going { name: to.name.clone(), at: to.pos, exact: true, by: (them.id != who.id).then(|| who.name.chars().take(20).collect()) } }];
             if them.id != who.id {
                 out.push(Answer::Tell { who: who.id, text: format!("Sent {} to {}.", them.name, to.name) });
             }
@@ -584,7 +586,7 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             if Some(them.id) == owner {
                 return Err(format!("{} is the world's host: their mode is their own.", them.name));
             }
-            if kept(them.id) == Some(survival) {
+            if them.kept == Some(survival) {
                 return Err(format!("{} is kept in {line} already.", them.name));
             }
             let mut out = vec![Answer::Powers { who: them.id, op: them.op, kept: Some(survival) }];
@@ -594,16 +596,43 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             }
             Ok(out)
         }
-        // an op kept in a mode changing their own (`local` sends it here)
         Command::Mode { survival } => {
-            Ok(vec![Answer::Powers { who: who.id, op: true, kept: Some(survival) }])
+            let own = me()?;
+            match own.kept {
+                // an op the world keeps in a mode is kept in the other
+                Some(_) if op && !host => Ok(vec![Answer::Powers { who: who.id, op: true, kept: Some(survival) }]),
+                Some(k) if k != survival => Err(kept_line(k).into()),
+                _ => Ok(vec![Answer::Own { who: who.id, what: Do::Mode { survival } }]),
+            }
         }
+        Command::Spectate => match me()?.kept {
+            Some(k) if !op => Err(kept_line(k).into()),
+            _ => Ok(vec![Answer::Own { who: who.id, what: Do::Spectate }]),
+        },
+        Command::Tp(x, y, z) => {
+            let own = me()?;
+            let p = own.pos;
+            let at = Vec3::new(x.of(p.x), y.map_or(p.y, |y| y.of(p.y)), z.of(p.z));
+            let edge = (crate::world::BORDER - 2) as f32;
+            if !at.is_finite() || at.x.abs() > edge || at.z.abs() > edge {
+                return Err("That's past the edge of the world.".into());
+            }
+            may_go(&Goal::Spot, own.trips.0, own.trips.1, false, 0.0)?;
+            let name = match y {
+                Some(_) => format!("{}, {}, {}", at.x.floor(), at.y.floor(), at.z.floor()),
+                None => format!("{}, {}", at.x.floor(), at.z.floor()),
+            };
+            Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
+        }
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        // the market carries it; only that it was used comes here
+        Command::Party(_) => Ok(vec![]),
         Command::Op(name) => {
             let them = find(&name)?;
             if them.op {
                 return Err(format!("{} is an op already.", them.name));
             }
-            Ok(vec![Answer::Powers { who: them.id, op: true, kept: kept(them.id) }, Answer::Tell { who: who.id, text: format!("{} is an op until they leave.", them.name) }])
+            Ok(vec![Answer::Powers { who: them.id, op: true, kept: them.kept }, Answer::Tell { who: who.id, text: format!("{} is an op until they leave.", them.name) }])
         }
         Command::Deop(name) => {
             let them = find(&name)?;
@@ -613,7 +642,7 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             if !them.op {
                 return Err(format!("{} isn't an op.", them.name));
             }
-            let mut out = vec![Answer::Powers { who: them.id, op: false, kept: kept(them.id) }];
+            let mut out = vec![Answer::Powers { who: them.id, op: false, kept: them.kept }];
             if them.id != who.id {
                 out.push(Answer::Tell { who: who.id, text: format!("{} isn't an op now.", them.name) });
             }
@@ -629,13 +658,20 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
         Command::Kit(name) => Ok(vec![Answer::Kit { to: find(&name)?.id, by: who.id }]),
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),
-        Command::Fly { name, on } if !name.is_empty() => {
-            ops_only()?;
+        Command::Fly { name, on } if name.is_empty() || own.is_some_and(|p| p.name.trim() == name) => {
+            let own = me()?;
+            if !own.fly {
+                return Err(if own.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }.into());
+            }
+            Ok(vec![Answer::Own { who: who.id, what: Do::Fly { on } }])
+        }
+        Command::Fly { name, on } => {
+            ops_only("Only ops can change someone else's flying. /fly alone is yours.")?;
             let them = find(&name)?;
             if them.op {
                 return Err(format!("{} is an op, so can always fly.", them.name));
             }
-            let now = can_fly(them.id);
+            let now = them.fly;
             let want = on.unwrap_or(!now);
             if want == now {
                 return Err(format!("{} {} fly already.", them.name, if now { "can" } else { "can't" }));
@@ -650,19 +686,15 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
         }
         // younger players too: it only ever takes them to a block they put down
         Command::Home => {
-            chat.slow(who.id, now)?;
             Ok(vec![Answer::Home { who: who.id }])
         }
         Command::Find => {
-            chat.slow(who.id, now)?;
             Ok(vec![Answer::Find { who: who.id }])
         }
         Command::Lobby => {
-            chat.slow(who.id, now)?;
             Ok(vec![Answer::Portal { who: who.id, to: crate::portals::LOBBY.into() }])
         }
         Command::World(to) => {
-            chat.slow(who.id, now)?;
             Ok(vec![Answer::Portal { who: who.id, to }])
         }
         Command::Worlds => Ok(vec![Answer::Worlds { who: who.id }]),
@@ -686,8 +718,6 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             Ok(vec![Answer::Tell { who: who.id, text }])
         }
         Command::AiControl(how) => Ok(vec![Answer::AiControl { who: who.id, how }]),
-        // the player's own game runs the rest
-        _ => Err(String::new()),
     }
 }
 

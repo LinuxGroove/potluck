@@ -37,6 +37,10 @@ pub struct Failure {
     pub why: Why,
     /// How the command is typed.
     pub usage: String,
+    /// The command it's a try at, if there's one by that name.
+    pub name: Option<&'static str>,
+    /// Some of what was read, or was refused, isn't for everyone.
+    pub gated: bool,
 }
 
 impl Failure {
@@ -120,7 +124,7 @@ impl<R: Clone> Reading<'_, R> {
                 return Some(Read { run: run.clone(), args: args.clone(), name: path.first().copied().unwrap_or(""), gated });
             }
             let expected = node.next.iter().filter(|n| n.offered(self.env)).flat_map(expects).collect();
-            self.fail(path, at..at, expected, if path.is_empty() { Why::Unknown } else { Why::Short });
+            self.fail(path, at..at, expected, if path.is_empty() { Why::Unknown } else { Why::Short }, gated);
             return None;
         }
         let typed = first(rest);
@@ -146,16 +150,18 @@ impl<R: Clone> Reading<'_, R> {
                 Err(why) => {
                     // whoever may not use it hears that, not who's here
                     let why = if self.env.may(n.gate) { why } else { Why::NotAllowed };
-                    self.fail(path, span.clone(), expects(n), why);
+                    self.fail(path, span.clone(), expects(n), why, gated || n.gated());
                     continue;
                 }
             };
             if n.cheat && !self.env.cheats() {
-                self.fail(path, span.clone(), vec![], Why::NoCheats);
+                self.fail(path, span.clone(), vec![], Why::NoCheats, gated || n.gated());
+                self.named(path, n);
                 continue;
             }
             if !self.env.may(n.gate) {
-                self.fail(path, span.clone(), vec![], Why::NotAllowed);
+                self.fail(path, span.clone(), vec![], Why::NotAllowed, gated || n.gated());
+                self.named(path, n);
                 continue;
             }
             for (value, len) in ways {
@@ -180,15 +186,22 @@ impl<R: Clone> Reading<'_, R> {
             Why::Wrong
         };
         if !wanted.is_empty() || why == Why::TooMuch {
-            self.fail(path, span, wanted, why);
+            self.fail(path, span, wanted, why, gated);
         }
         None
+    }
+
+    /// A command refused at its own word is still that command.
+    fn named(&mut self, path: &[&'static str], n: &Node<R>) {
+        if let Some(b) = self.best.as_mut().filter(|_| path.is_empty()) {
+            b.name = Some(n.label());
+        }
     }
 
     /// Keeps the failure that got furthest. Of two as far along, one that
     /// says what's wrong with a name beats "something else goes here", and
     /// two of those say both.
-    fn fail(&mut self, path: &[&'static str], at: std::ops::Range<usize>, expected: Vec<(&'static str, String)>, why: Why) {
+    fn fail(&mut self, path: &[&'static str], at: std::ops::Range<usize>, expected: Vec<(&'static str, String)>, why: Why, gated: bool) {
         let loose = |w: &Why| matches!(w, Why::Wrong | Why::TooMuch | Why::Short | Why::Unknown);
         if let Some(b) = &mut self.best {
             if b.at.start > at.start || b.at.start == at.start && loose(&why) && !loose(&b.why) {
@@ -205,7 +218,7 @@ impl<R: Clone> Reading<'_, R> {
         }
         let got = self.line[at.clone()].chars().take(20).collect();
         let usage = path.first().and_then(|n| self.tree.usage(n, self.env)).unwrap_or_default();
-        self.best = Some(Failure { node: path.to_vec(), at, expected, got, why, usage });
+        self.best = Some(Failure { node: path.to_vec(), at, expected, got, why, usage, name: path.first().copied(), gated });
     }
 }
 

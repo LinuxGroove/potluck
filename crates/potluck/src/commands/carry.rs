@@ -1,0 +1,259 @@
+//! Doing what the host decided a command does (`Answer`s), and telling
+//! whoever sent it what came of it.
+
+use super::{Answer, Do, Player, SeasonHow, TimeHow, DAY_TICKS};
+use crate::chat::{Chat, Line, Source, CONSOLE};
+use crate::net::{Msg, Net};
+use crate::script::Scripts;
+
+/// What a command came to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Done {
+    /// It did what it says.
+    pub ok: bool,
+    /// How many of what it changes it changed: things given, players sent.
+    pub count: u32,
+}
+
+impl Done {
+    pub fn all(count: u32) -> Done {
+        Done { ok: true, count }
+    }
+
+    pub fn not() -> Done {
+        Done { ok: false, count: 0 }
+    }
+}
+
+/// What the host needs to do what it decided.
+pub struct Hands<'a> {
+    pub chat: &'a mut Chat,
+    pub net: &'a mut Net,
+    pub toasts: &'a mut crate::ui::Toasts,
+    pub scripts: &'a mut Scripts,
+    pub clock: &'a mut crate::render::Clock,
+    /// Everyone here as the command found them.
+    pub here: &'a [Player],
+    /// The host's own player (or the console, while it runs a command).
+    pub owner: Option<u32>,
+    pub now: f64,
+}
+
+impl Hands<'_> {
+    /// Does each of these in turn. It worked unless one of them didn't.
+    pub fn carry(&mut self, answers: Vec<Answer>) -> Done {
+        let mut done = Done::all(0);
+        for a in answers {
+            let d = self.one(a);
+            done = Done { ok: done.ok && d.ok, count: done.count + d.count };
+        }
+        done
+    }
+
+    /// A line on someone's screen, this game's own player's too.
+    pub fn tell(&mut self, who: u32, text: impl Into<String>) {
+        if self.owner == Some(who) {
+            self.toasts.push(text.into());
+        } else {
+            self.net.tell(who, &text.into());
+        }
+    }
+
+    fn name(&self, id: u32) -> String {
+        self.here.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default()
+    }
+
+    fn survival(&self, id: u32) -> bool {
+        self.here.iter().any(|p| p.id == id && p.survival)
+    }
+
+    fn one(&mut self, answer: Answer) -> Done {
+        match answer {
+            Answer::Private(line) => {
+                self.private(line);
+                Done::all(1)
+            }
+            Answer::Go { who, going } => {
+                if self.owner == Some(who) {
+                    self.chat.found.push(going);
+                } else {
+                    self.net.send_to(who, Msg::Found { name: going.name, at: going.at.to_array(), exact: going.exact, by: going.by });
+                }
+                Done::all(1)
+            }
+            // the host's own player is always an op, and never kept
+            Answer::Powers { who, .. } | Answer::Fly { who, .. } if self.owner == Some(who) => Done::not(),
+            Answer::Powers { who, op, kept } => {
+                self.net.set_powers(who, op, kept);
+                Done::all(1)
+            }
+            Answer::Fly { who, allowed } => {
+                self.net.set_fly(who, allowed);
+                Done::all(1)
+            }
+            // the console has no chat box, so it reads them with its answer
+            Answer::Own { who: CONSOLE, what } => {
+                if let Do::Lines(lines) = what {
+                    for (how, what) in lines {
+                        self.toasts.push(format!("{how}: {what}"));
+                    }
+                }
+                Done::all(0)
+            }
+            Answer::Own { who, what } => {
+                if self.owner == Some(who) {
+                    self.chat.doing.push(what);
+                } else {
+                    self.net.send_to(who, Msg::Do(what));
+                }
+                Done::all(0)
+            }
+            Answer::Vital { to, by, feed } => {
+                let who = self.name(to);
+                if !self.survival(to) {
+                    self.tell(by, format!("{who} is in creative: they're always well."));
+                    return Done::not();
+                }
+                self.scripts.command(to, if feed { "feed" } else { "heal" });
+                self.tell(by, format!("{} {who}.", if feed { "Fed" } else { "Healed" }));
+                Done::all(1)
+            }
+            Answer::Kit { to, by } => self.kit(to, by),
+            Answer::Give { to, thing, n, by } => self.give(to, thing, n, by),
+            Answer::Time { who, how } => {
+                let text = match how {
+                    TimeHow::Query => format!("The time is {} of {}.", super::ticks_of(self.clock.time), DAY_TICKS as u32),
+                    TimeHow::Set(t) | TimeHow::Add(t) => {
+                        let to = if matches!(how, TimeHow::Add(_)) { (self.clock.time + t).rem_euclid(1.0) } else { t };
+                        self.clock.time = to;
+                        self.scripts.set_day(to);
+                        self.net.broadcast_time(to);
+                        format!("The time is {}.", super::ticks_of(to))
+                    }
+                };
+                self.tell(who, text);
+                Done::all(0)
+            }
+            Answer::Weather { who, kind, strength, seconds } => {
+                // MC picks a while when none is said: ten to twenty minutes
+                let seconds = seconds.unwrap_or(600.0 + (self.now * 1000.0).fract() as f32 * 600.0);
+                self.scripts.hold_weather(kind, strength, seconds);
+                let word = if kind == crate::sky::Kind::Storm { "thunder" } else { kind.name() };
+                self.tell(who, format!("The weather is {word} for {} minutes.", (seconds / 60.0).ceil() as u32));
+                Done::all(0)
+            }
+            Answer::Season { who, how } => {
+                let text = match how {
+                    SeasonHow::Set(s) => {
+                        self.scripts.lock_season(Some(s));
+                        format!("The season is {} until /season set auto.", s.name())
+                    }
+                    SeasonHow::Auto => {
+                        self.scripts.lock_season(None);
+                        "The seasons go by the days again.".to_string()
+                    }
+                    SeasonHow::Query => {
+                        let s = self.scripts.sky();
+                        format!("It's {}{}.", s.season.name(), if self.scripts.season_locked().is_some() { ", held" } else { "" })
+                    }
+                };
+                self.tell(who, text);
+                Done::all(0)
+            }
+            Answer::AiControl { who, how } => {
+                let text = self.net.ai_control(how);
+                self.tell(who, text);
+                Done::all(0)
+            }
+            Answer::Home { who } => {
+                self.scripts.command(who, "home");
+                Done::all(1)
+            }
+            Answer::Find { who } => {
+                self.scripts.command(who, "find");
+                Done::all(0)
+            }
+            Answer::Portal { who, to } => {
+                self.net.portal_asks.push((who, to));
+                Done::all(1)
+            }
+            Answer::Worlds { who } => {
+                let text = self.worlds(who);
+                self.tell(who, text);
+                Done::all(0)
+            }
+            Answer::Tell { who, text } => {
+                self.tell(who, text);
+                Done::all(0)
+            }
+        }
+    }
+
+    fn give(&mut self, to: u32, thing: crate::items::Thing, n: u32, by: u32) -> Done {
+        let who = self.name(to);
+        let what = crate::items::name(thing);
+        if !self.survival(to) {
+            self.tell(by, format!("{who} is in creative: they have everything already."));
+            return Done::not();
+        }
+        let got = self.scripts.give_to(to, thing, n);
+        if got == 0 {
+            self.tell(by, format!("{who} has no room for {what}."));
+            return Done::not();
+        }
+        if to != by {
+            let from = self.name(by);
+            self.tell(to, format!("{from} gave you {got} {what}."));
+        }
+        self.tell(by, if got < n { format!("Gave {who} {got} {what}: that's all that fit.") } else { format!("Gave {who} {got} {what}.") });
+        Done::all(got)
+    }
+
+    fn kit(&mut self, to: u32, by: u32) -> Done {
+        let who = self.name(to);
+        if !self.survival(to) {
+            self.tell(by, format!("{who} is in creative: they have everything already."));
+            return Done::not();
+        }
+        let got = self.scripts.give_kit(to);
+        if got.is_empty() {
+            self.tell(by, format!("There's no kit to give {who}, or no room for it."));
+            return Done::not();
+        }
+        if to != by {
+            self.tell(to, format!("Your starting kit: {}.", got.join(", ")));
+        }
+        self.tell(by, format!("Gave {who} the kit: {}.", got.join(", ")));
+        Done::all(got.len() as u32)
+    }
+
+    /// The worlds on this server, as `/worlds` says them.
+    fn worlds(&self, who: u32) -> String {
+        let Some(link) = self.net.rules().and_then(|r| r.link.clone()) else { return "This server has one world.".into() };
+        let (list, ..) = link.views(self.net.young_of(who), self.net.op_of(who));
+        let words: Vec<String> = list
+            .iter()
+            .map(|v| {
+                let how = if v.here {
+                    "you're here".to_string()
+                } else if v.state.word().is_empty() {
+                    format!("{} playing", v.players)
+                } else {
+                    format!("{} playing, {}", v.players, v.state.word())
+                };
+                format!("{} ({how})", v.name)
+            })
+            .collect();
+        if words.is_empty() { "This server has no other worlds.".into() } else { format!("Worlds: {}. /world NAME goes there.", words.join(", ")) }
+    }
+
+    /// A private line goes to the one it's for and back to who sent it; the
+    /// host keeps it too, for a server's log, never for joiners.
+    fn private(&mut self, line: Line) {
+        let ends = [if let Source::Player(id) = line.from { Some(id) } else { None }, line.to.as_ref().map(|t| t.id)];
+        for pid in ends.into_iter().flatten().filter(|p| Some(*p) != self.owner) {
+            self.net.send_chat_to(pid, vec![line.clone()]);
+        }
+        self.chat.keep(line, self.now);
+    }
+}

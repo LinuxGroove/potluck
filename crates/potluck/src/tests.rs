@@ -805,21 +805,18 @@ fn a_new_world_asks_for_its_settings_and_plays_by_them() {
 
 #[test]
 fn a_world_without_cheats_has_no_commands_that_change_the_game() {
-    use crate::commands::{local, Here};
-    use crate::settings::Settings;
-    let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), crate::waypoints::Travel::default(), crate::ui::Toasts::default());
+    use crate::commands::{host, Asked, Do, Player};
+    let mut chat = crate::chat::Chat::default();
+    let here = [Player { id: 1, name: "Ken".into(), op: true, trips: (false, true), ..Default::default() }];
+    let mut ask = |text: &str| host(&mut chat, Asked { who: crate::chat::Speaker { id: 1, name: "Ken", young: false }, text, here: &here, owner: Some(1), cheats: false, chat: true, now: 0.0 });
     for line in ["/gamemode survival", "/tp 1 2 3", "/time set noon", "/give Ada Planks", "/weather rain", "/gamemode spectator"] {
-        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
-        local(line, here);
+        assert_eq!(ask(line).unwrap_err(), "Cheats are off in this world.", "{line}");
     }
-    assert!(!settings.survival && !settings.spectator, "the mode didn't change");
-    assert!(travel.trip.is_none());
-    assert!(chat.out.is_empty(), "nothing went to a host");
-    assert_eq!(chat.lines.iter().filter(|(l, _)| l.text == "Cheats are off in this world.").count(), 6, "{:?}", chat.lines.iter().map(|(l, _)| l.text.clone()).collect::<Vec<_>>());
     // what isn't a cheat still works
-    let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
-    local("/help", here);
-    assert!(chat.lines.len() > 8, "/help lists what there is: {}", chat.lines.len());
+    match ask("/help").unwrap().as_slice() {
+        [crate::commands::Answer::Own { who: 1, what: Do::Lines(l) }] => assert!(l.len() > 8, "/help lists what there is: {}", l.len()),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -7201,7 +7198,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     app.insert_resource(crate::settings::Settings { name: "Ken's world".into(), ..Default::default() });
     app.update();
     let port = free_port();
-    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { mode: crate::hosting::Mode::Creative, ..Default::default() } }).unwrap();
     struct Guest {
         to: std::sync::mpsc::Sender<Vec<u8>>,
         from: Receiver<Wire>,
@@ -7266,7 +7263,8 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     assert!(cy.toasts.iter().any(|t| t.contains("quick lines")), "{:?}", cy.toasts);
     // where someone is, for /tp NAME, but never a younger player
     say(&drew, "/tp Kaden");
-    say(&drew, "/tp Cy");
+    // a command's own message does the same
+    drew.to.send(net::frame_msg(&Msg::Command("/tp Cy".into()))).unwrap();
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| !g[0].found.is_empty() && g[0].toasts.len() >= 4);
     assert_eq!(drew.found, [("Kaden".to_string(), [10.5, 40.0, -20.5])]);
     assert!(drew.toasts.iter().any(|t| t == "You can't teleport to Cy."), "{:?}", drew.toasts);
@@ -7301,6 +7299,8 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let run = |app: &mut App, text: &str| {
         app.world_mut().resource_mut::<Acts>().0.push(Act::Say(text.into()));
+        app.world_mut().run_system_once(crate::chat::acts).unwrap();
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
         app.world_mut().run_system_once(crate::chat::acts).unwrap();
     };
     let toasts = |app: &mut App| {
@@ -7339,25 +7339,32 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     app.world_mut().resource_mut::<crate::net::Net>().leave();
     // and anyone else stays, with a word on why
     {
-        use crate::commands::{local, Here};
-        let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
-        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, cheats: true, now: 0.0 };
-        local("/tp 1 2 3", here);
-        assert!(travel.trip.is_none());
-        assert!(chat.lines.iter().any(|(l, _)| l.text.contains("doesn't let players teleport")), "{:?}", chat.lines);
+        use crate::commands::{host, Asked, Player};
+        let mut chat = crate::chat::Chat::default();
+        let here = [Player { id: 2, name: "Drew".into(), ..Default::default() }];
+        let why = host(&mut chat, Asked { who: crate::chat::Speaker { id: 2, name: "Drew", young: false }, text: "/tp 1 2 3", here: &here, owner: Some(1), cheats: true, chat: true, now: 0.0 });
+        assert!(why.unwrap_err().contains("doesn't let players teleport"));
     }
-    // the host's commands go to it as lines would, and /tp NAME waits for its answer
-    run(&mut app, "/msg Kaden hi");
-    run(&mut app, "/tp Kaden");
-    let out: Vec<String> = app.world().resource::<crate::chat::Chat>().out.iter().map(|s| s.text.clone()).collect();
-    assert_eq!(out, ["/msg Kaden hi", "/tp Kaden"]);
-    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(crate::commands::Going { name: "Kaden".into(), at: Vec3::new(50.0, 20.0, 50.0), by: None });
+    // every command goes to the host before anything's done
+    for line in ["/msg Kaden hi", "/tp Kaden", "/gamemode survival", "/fly", "/p to my party", "/nonsense"] {
+        app.world_mut().resource_mut::<Acts>().0.push(Act::Say(line.into()));
+    }
+    app.world_mut().run_system_once(crate::chat::acts).unwrap();
+    {
+        let mut chat = app.world_mut().resource_mut::<crate::chat::Chat>();
+        assert_eq!(std::mem::take(&mut chat.commands), ["/msg Kaden hi", "/tp Kaden", "/gamemode survival", "/fly", "/p (to the party)", "/nonsense"], "what's for the party isn't for this world");
+        assert_eq!(std::mem::take(&mut chat.party), ["to my party"]);
+        assert!(chat.out.is_empty() && chat.asked);
+    }
+    assert!(!app.world().resource::<Settings>().survival);
+    // and /tp NAME goes where it answers
+    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(crate::commands::Going { name: "Kaden".into(), at: Vec3::new(50.0, 20.0, 50.0), exact: true, by: None });
     app.world_mut().run_system_once(crate::chat::acts).unwrap();
     let trip = app.world().resource::<Travel>().trip.clone().expect("off to Kaden");
     assert_eq!((trip.to, trip.name.as_str()), (Vec3::new(50.0, 20.0, 50.0), "Kaden"));
     app.world_mut().resource_mut::<Travel>().trip = None;
     // an answer nobody asked for goes nowhere
-    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(crate::commands::Going { name: "Kaden".into(), at: Vec3::ZERO, by: None });
+    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(crate::commands::Going { name: "Kaden".into(), at: Vec3::ZERO, exact: true, by: None });
     app.world_mut().run_system_once(crate::chat::acts).unwrap();
     assert!(app.world().resource::<Travel>().trip.is_none());
     // /help, for this player only; typos say so
@@ -7365,7 +7372,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     run(&mut app, "/help");
     let chat = app.world().resource::<crate::chat::Chat>();
     let shown: Vec<String> = chat.seen().map(|(l, _)| l.who_for(chat.me)).collect();
-    assert_eq!(shown.len(), crate::commands::help(false).len());
+    assert_eq!(shown.len(), crate::commands::help(true).len(), "alone, it's your world");
     assert!(shown[0].starts_with("/msg"), "{shown:?}");
     assert!(chat.history(false).is_empty(), "nobody else gets it");
     run(&mut app, "/gamemod creative");
@@ -7433,7 +7440,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
                     match net::decode(w) {
                         Some(Event::Msg(_, Msg::Welcome { id, .. })) => g.id = Some(id),
                         Some(Event::Msg(_, Msg::Toast(t))) => g.toasts.push(t),
-                        Some(Event::Msg(_, Msg::Found { name, at, by })) => g.found.push((name, at, by)),
+                        Some(Event::Msg(_, Msg::Found { name, at, by, .. })) => g.found.push((name, at, by)),
                         Some(Event::Msg(_, Msg::Powers { op, kept })) => g.powers.push((op, kept)),
                         _ => {}
                     }
@@ -7442,7 +7449,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
         }
     };
     let say = |g: &Guest, t: &str| g.to.send(net::frame_msg(&Msg::Say(Say { text: t.into(), place: None }))).unwrap();
-    let ken_says = |app: &mut App, t: &str| app.world_mut().resource_mut::<crate::chat::Chat>().out.push(Say { text: t.into(), place: None });
+    let ken_says = |app: &mut App, t: &str| app.world_mut().resource_mut::<crate::chat::Chat>().commands.push(t.into());
     let kaden_says = |kaden: &mut App, t: &str| {
         kaden.world_mut().resource_mut::<Acts>().0.push(Act::Say(t.into()));
         kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
@@ -7469,6 +7476,8 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     // Settings' switch, and /gamemode, stay put for whoever isn't an op
     kaden.world_mut().resource_mut::<Settings>().survival = false;
     kaden_says(&mut kaden, "/gamemode creative");
+    toasts(&mut kaden);
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| !k.world().resource::<Toasts>().0.is_empty());
     assert!(survival(&kaden));
     assert!(toasts(&mut kaden).iter().all(|t| t == "This world keeps you in survival."));
     // the host hears Drew's pockets as survival's, whatever Drew's game says
@@ -7521,11 +7530,13 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     kaden_says(&mut kaden, "/gamemode survival");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| survival(k));
     kaden_says(&mut kaden, "/tp 100 40 -20");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| k.world().resource::<Travel>().trip.is_some());
     let trip = kaden.world_mut().resource_mut::<Travel>().trip.take().expect("ops go");
     assert_eq!(trip.to, Vec3::new(100.0, 40.0, -20.0));
     toasts(&mut kaden);
     let before = kaden.world().resource::<crate::chat::Chat>().seen().count();
     kaden_says(&mut kaden, "/help");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| k.world().resource::<crate::chat::Chat>().seen().count() > before);
     let chat = kaden.world().resource::<crate::chat::Chat>();
     assert_eq!(chat.seen().count() - before, crate::commands::help(true).len(), "ops' /help lists theirs too");
     // and stops being one
@@ -7542,6 +7553,35 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
     let s = kaden.world().resource::<Settings>();
     assert!(!s.survival && s.own_survival.is_none(), "creative, as Kaden had it");
+}
+
+/// A command is never a line of chat, and has a length and a count of its
+/// own: long ones and floods are refused, and chat still has its few lines.
+#[test]
+fn commands_have_a_length_and_a_rate_of_their_own() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::chat::{Chat, MAX_COMMAND};
+    use crate::ui::Toasts;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings::default()).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, lines: Vec<String>| {
+        app.world_mut().resource_mut::<Chat>().commands.extend(lines);
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
+        std::mem::take(&mut app.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>()
+    };
+    let long = format!("/r {}", "a".repeat(MAX_COMMAND));
+    assert_eq!(crate::chat::tidy_command(&long).chars().count(), MAX_COMMAND + 1);
+    assert!(run(&mut app, vec![long])[0].contains("too long"));
+    // alone, the world is yours: gated commands work
+    assert!(run(&mut app, vec!["/time set noon".into()])[0].contains("6000"));
+    assert_eq!(app.world().resource::<crate::render::Clock>().time, 0.5);
+    let said = run(&mut app, vec!["/time query".into(); 30]);
+    assert!(said.iter().any(|t| t.contains("Slow down")), "{said:?}");
+    assert!(app.world().resource::<Chat>().lines.is_empty(), "none of it is chat");
+    assert!(app.world_mut().resource_mut::<Chat>().slow(1, 0.0).is_ok(), "and chat's own count hasn't moved");
 }
 
 #[test]
@@ -12351,12 +12391,10 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert_eq!(candidates("/fly ", &plain).1, ["on", "off"]);
     assert_eq!(candidates("/fly drew ", &ops).1, ["on", "off"]);
     // the host: ops give and let others fly, others can't
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
     let here = vec![at(1, "Ken", true), at(2, "Drew", false), at(3, "Boss", true)];
     let mut chat = Chat::default();
-    let kept = |_: u32| None;
-    let can_fly = |_: u32| false;
-    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, Speaker { id, name, young: false }, text, &here, Some(1), &kept, &can_fly, true, 0.0);
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name, young: false }, text, here: &here, owner: Some(1), cheats: true, chat: true, now: 0.0 });
     match ask(1, "Ken", "/give Drew Stone 5").unwrap().as_slice() {
         [Answer::Give { to: 2, n: 5, by: 1, .. }] => {}
         other => panic!("{other:?}"),
@@ -12376,7 +12414,7 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert!(matches!(a[0], Answer::Fly { who: 2, allowed: Some(true) }));
     assert!(ask(1, "Ken", "/fly Drew off").is_err(), "can't fly already");
     assert!(ask(1, "Ken", "/fly Boss").is_err(), "ops always fly");
-    assert!(ask(2, "Drew", "/fly Drew on").is_err(), "only ops set others; own is local");
+    assert!(ask(2, "Drew", "/fly Drew on").is_err(), "only ops say who may fly");
 }
 
 #[test]
@@ -12394,12 +12432,10 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert_eq!(clock_of(18000.0), 0.0);
     assert_eq!(ticks_of(0.5), 6000);
     assert_eq!(ticks_of(clock_of(1000.0)), 1000);
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
     let here = vec![at(1, "Ken", true), at(2, "Drew", false)];
     let mut chat = Chat::default();
-    let kept = |_: u32| None;
-    let can_fly = |_: u32| false;
-    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, Speaker { id, name, young: false }, text, &here, Some(1), &kept, &can_fly, true, 0.0);
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name, young: false }, text, here: &here, owner: Some(1), cheats: true, chat: true, now: 0.0 });
     let one = |a: Vec<Answer>| a.into_iter().next().unwrap();
     assert!(matches!(one(ask(1, "Ken", "/time set midnight").unwrap()), Answer::Time { how: TimeHow::Set(t), .. } if t == 0.0));
     assert!(matches!(one(ask(1, "Ken", "/time set 6000").unwrap()), Answer::Time { how: TimeHow::Set(t), .. } if t == 0.5));
@@ -14926,12 +14962,12 @@ fn every_command_has_words_for_the_field_guide() {
 fn the_host_refuses_every_ops_command_to_everyone_else() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{host, Player};
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
-    let here = [at(1, "Ken", true), at(2, "Drew", false)];
-    let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), Speaker { id, name, young: false }, line, &here, Some(1), &|_| None, &|_| true, true, 0.0);
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
+    let here = [at(1, "Ken", true), at(2, "Drew", false), at(3, "Cy", false)];
+    let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), crate::commands::Asked { who: Speaker { id, name, young: false }, text: line, here: &here, owner: Some(1), cheats: true, chat: true, now: 0.0 });
     let example = |word: &str| {
         match word.trim_matches(['[', ']']) {
-            "NAME" => "Drew",
+            "NAME" => "Cy",
             "OTHER" => "Ken",
             "ITEM" => "Stone",
             "N" => "5",
