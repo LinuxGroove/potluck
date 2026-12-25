@@ -14906,3 +14906,14 @@ fn lighting_that_stops_a_phone_is_let_go() {
     assert_eq!(crate::render::recover(&home, &mut s).as_deref(), Some("medium"));
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+/// The field guide's page of commands comes from this list, so each says
+/// what it does.
+#[test]
+fn every_command_has_words_for_the_field_guide() {
+    let list = crate::commands::list();
+    assert!(list.len() >= 20, "{}", list.len());
+    for c in &list {
+        assert!(c.lines.iter().all(|l| !l.what.is_empty()), "/{} says nothing about what it does", c.name);
+    }
+}
