@@ -1,22 +1,8 @@
 //! Commands in chat, as Minecraft has them: a line that starts with a
-//! slash does something instead of going to everyone. A few, kept simple:
-//!
-//! - `/msg NAME words` (or `/tell`, `/w`): only NAME sees them, and you.
-//! - `/r words`: answers whoever last sent you a private message.
-//! - `/tp X Y Z`, `/tp X Z` (on the ground there) or `/tp NAME`: go there.
-//!   `~` is where you are along that way, `~5` five blocks on from it.
-//! - `/gamemode survival` or `/gamemode creative`.
-//! - `/fly`: fly, or land; `/fly on` and `/fly off` say which. Creative
-//!   players may; survival ones only when an op says so.
-//! - `/help`: these.
-//!
-//! And for ops:
-//!
-//! - `/give NAME ITEM [N]`: puts N (one) of an item in NAME's pockets.
-//! - `/fly NAME [on|off]`: lets NAME fly, or not (ops always may).
-//! - `/tp NAME OTHER`: sends NAME to OTHER.
-//! - `/gamemode MODE NAME`: keeps NAME in that mode.
-//! - `/op NAME` and `/deop NAME`: makes NAME an op until they leave, or not.
+//! slash does something instead of going to everyone. `TREE` is every
+//! command: what's typed, who may, what `/help` and Tab say, and what goes
+//! wrong all come from it (`crates/commands` reads lines by it, and
+//! docs/commands-plan.md is where it's going).
 //!
 //! A command never lets a player do what the menus don't: `/tp` follows
 //! the map's rules (`waypoints::may_go`: anywhere at once while building,
@@ -39,24 +25,28 @@
 //! (`local`); the host runs `/msg`, `/r`, `/tp NAME` and the ops' commands
 //! (`host`), since only it knows everyone, where they are and who's an op.
 
+use std::sync::LazyLock;
+
 use bevy::prelude::*;
+use potluck_commands::{arg, word, Args, Env, Gate, Kind, Node, Tree};
+pub use potluck_commands::{Coord, Failure, Help, Tab, Why};
 
 use crate::chat::{tidy, Chat, Line, Say, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
 
-/// What a command asks for.
+/// What a command asks for. A name left out is "": the player's own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Help,
-    /// What follows `/msg`: a name, then the words.
-    Msg(String),
-    /// What follows `/r`: the words.
+    Msg { to: String, words: String },
     Reply(String),
     Party(String),
     /// To a place: x, then y if given, then z.
     Tp(Coord, Option<Coord>, Coord),
-    /// To a player, by name; or, for ops, one player to another.
+    /// To a player, by name.
     TpTo(String),
+    /// One player to another (ops).
+    TpSend { name: String, to: String },
     Mode { survival: bool },
     /// Watching: float through everything and touch nothing.
     Spectate,
@@ -66,8 +56,8 @@ pub enum Command {
     Op(String),
     /// Makes someone not an op (ops).
     Deop(String),
-    /// What follows `/give`: a name, an item and how many (ops).
-    Give(String),
+    /// Things for someone's pockets (ops).
+    Give { to: String, item: String, n: u32 },
     /// The world's starting kit, for a name or yourself (ops).
     Kit(String),
     /// Full health, for a name or yourself (ops).
@@ -76,180 +66,176 @@ pub enum Command {
     Feed(String),
     /// Flying: your own (no name), or whether an op lets someone fly.
     Fly { name: String, on: Option<bool> },
-    /// What follows `/time`, `/weather` and `/season` (ops).
-    Time(String),
-    Weather(String),
-    Season(String),
-    /// What follows `/ai`: `list` or `find NAME` (ops).
-    Ai(String),
+    Time(TimeHow),
+    Weather { kind: crate::sky::Kind, strength: f32, seconds: Option<f32> },
+    Season(SeasonHow),
+    /// Every AI player and what it's doing (ops).
+    AiList,
+    /// Where any player is (ops).
+    AiFind(String),
+    /// "pause", "resume" or "stop" for all of them (ops).
+    AiControl(&'static str),
     /// Home: to the player's own Hearthstone (the Hearths creation).
     Home,
     /// Find: what the chests, crates and barrels near the player hold (the
     /// Storage creation).
     Find,
     /// On a server of many worlds: back to the Lobby, the worlds there, one
-    /// of them by name, or (ops) send someone to one: "NAME WORLD".
+    /// of them by name, or (ops) send someone to one.
     Lobby,
     Worlds,
     World(String),
-    Send(String),
+    Send { name: String, world: String },
 }
 
-/// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Coord {
-    At(f32),
-    On(f32),
-}
+/// The most `/give` puts in at once.
+pub const MAX_GIVE: u32 = 999;
 
-impl Coord {
-    fn parse(s: &str) -> Option<Coord> {
-        let (on, n) = match s.strip_prefix('~') {
-            Some("") => return Some(Coord::On(0.0)),
-            Some(rest) => (true, rest),
-            None => (false, s),
-        };
-        // "inf" and "nan" parse as numbers, and go nowhere
-        let v = n.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
-        Some(if on { Coord::On(v) } else { Coord::At(v) })
+const TIMES: Kind = Kind::Choice(&[("day", &[]), ("noon", &[]), ("night", &[]), ("midnight", &[]), ("sunrise", &[]), ("sunset", &[])]);
+const WEATHERS: Kind = Kind::Choice(&[("clear", &[]), ("rain", &[]), ("thunder", &["storm"]), ("snow", &[]), ("fog", &[]), ("cloudy", &[])]);
+const SEASONS: Kind = Kind::Choice(&[("spring", &[]), ("summer", &[]), ("autumn", &["fall"]), ("winter", &[]), ("auto", &["calendar"])]);
+const MODES: Kind = Kind::Choice(&[("survival", &["s", "0"]), ("creative", &["c", "1"])]);
+const ON_OFF: Kind = Kind::Choice(&[("on", &["true"]), ("off", &["false"])]);
+const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5", "10", "32", "64"] };
+
+type Does = fn(&Args) -> Command;
+
+/// Every command, in the order `/help` lists them. What's typed, what goes
+/// wrong, Tab, `/help` and who may all come from here (docs/commands-plan.md).
+static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
+    use Kind::{Column, Item, Player, Span, Spot, Text};
+    fn cmd(name: &'static str, about: &'static str) -> Node<Does> {
+        word(name).about(about)
     }
+    fn ops(name: &'static str, about: &'static str) -> Node<Does> {
+        word(name).about(about).needs(Gate::World).cheat()
+    }
+    fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
+        arg(label, kind).runs(does)
+    }
+    let ask_time: Does = |_| Command::Time(TimeHow::Query);
+    Tree::new([
+        cmd("msg", "only they see them").or(&["tell", "w", "whisper"]).then(arg("NAME", Player).then(end("words", Text, |a| Command::Msg { to: a.text("NAME"), words: a.text("words") }))),
+        cmd("r", "answers the last private message").or(&["reply"]).then(end("words", Text, |a| Command::Reply(a.text("words")))),
+        cmd("p", "only your party sees them, wherever they are").or(&["party"]).then(end("words", Text, |a| Command::Party(a.text("words")))),
+        cmd("tp", "go there, while building")
+            .or(&["teleport"])
+            .cheat()
+            .then(end("X Y Z", Spot, |a| spot(a, "X Y Z")))
+            .then(end("X Z", Column, |a| spot(a, "X Z")))
+            .then(end("NAME", Player, |a| Command::TpTo(a.text("NAME"))).then(end("OTHER", Player, |a| Command::TpSend { name: a.text("NAME"), to: a.text("OTHER") }).needs(Gate::World).about("sends NAME to OTHER; ops go anywhere"))),
+        cmd("gamemode", "switch, as in Settings")
+            .cheat()
+            .then(
+                end("survival|creative", MODES, |a| Command::Mode { survival: a.choice("survival|creative") == Some("survival") })
+                    .then(end("NAME", Player, |a| Command::ModeOf { survival: a.choice("survival|creative") == Some("survival"), name: a.text("NAME") }).needs(Gate::World).about("keeps NAME in that mode")),
+            )
+            .then(word("spectator").about("float and watch, touching nothing").or(&["sp", "3"]).runs(|_| Command::Spectate)),
+        cmd("fly", "fly, or land; creative, or when an op says")
+            .runs(fly)
+            .then(end("on|off", ON_OFF, fly))
+            .then(end("NAME", Player, fly).shown_to(Gate::World).about("lets them fly, or not").then(end("on|off", ON_OFF, fly))),
+        cmd("find", "look in the chests near you for something, and put things away").runs(|_| Command::Find),
+        cmd("home", "back to your Hearthstone, after a short wait").runs(|_| Command::Home),
+        cmd("lobby", "on a server of many worlds: back to the Lobby").or(&["hub"]).runs(|_| Command::Lobby),
+        cmd("worlds", "on a server of many worlds: the list").runs(|_| Command::Worlds),
+        cmd("world", "on a server of many worlds: off to one").or(&["server"]).then(end("WORLD", Text, |a| Command::World(a.text("WORLD")))),
+        word("help").about("every command you may use").or(&["?"]).runs(|_| Command::Help),
+        ops("op", "makes them an op until they leave").then(end("NAME", Player, |a| Command::Op(a.text("NAME")))),
+        ops("deop", "makes them not an op").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
+        ops("give", "puts N of an item in their pockets").then(arg("NAME", Player).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
+        ops("kit", "gives them (or you) the world's starting kit").runs(|a| Command::Kit(a.text("NAME"))).then(end("NAME", Player, |a| Command::Kit(a.text("NAME")))),
+        ops("heal", "fills their health, or yours").runs(|a| Command::Heal(a.text("NAME"))).then(end("NAME", Player, |a| Command::Heal(a.text("NAME")))),
+        ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Player, |a| Command::Feed(a.text("NAME")))),
+        // where someone is isn't the game's to change, so not a cheat
+        word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Player).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
+        ops("time", "the time of day, by a word or in ticks (30s and 0.5d work too); a day is 24000 ticks, or 20 minutes")
+            .then(word("set").then(end("WHEN", TIMES, |a| Command::Time(TimeHow::Set(time_named(a.choice("WHEN").unwrap_or("")).unwrap_or(0.0))))).then(end("TICKS", Span { min: 0.0, max: 1e7 }, |a| Command::Time(TimeHow::Set(clock_of(a.ticks("TICKS").unwrap_or(0.0)))))))
+            .then(word("add").then(end("TICKS", Span { min: -1e12, max: 1e12 }, |a| Command::Time(TimeHow::Add((a.ticks("TICKS").unwrap_or(0.0) / DAY_TICKS).rem_euclid(1.0))))))
+            .then(word("query").runs(ask_time).then(word("daytime").hidden().runs(ask_time))),
+        ops("weather", "sets the weather, for a time (100, 30s, 0.5d) or a while").then(end("WEATHER", WEATHERS, weather).then(end("TIME", Span { min: 1.0, max: 1_000_000.0 }, weather))),
+        ops("season", "sets the season; auto goes by the days again")
+            .then(word("set").then(end("SEASON", SEASONS, season)))
+            .then(word("query").runs(|_| Command::Season(SeasonHow::Query)))
+            .then(end("SEASON", SEASONS, season).hidden()),
+        ops("ai", "where AI players are and what they're doing; hold, free or send them away")
+            .then(word("list").runs(|_| Command::AiList))
+            .then(word("find").then(end("NAME", Text, |a| Command::AiFind(a.text("NAME")))))
+            .then(end("HOW", Kind::Choice(&[("pause", &[]), ("resume", &[]), ("stop", &[])]), |a| Command::AiControl(a.choice("HOW").unwrap_or("stop")))),
+    ])
+});
 
-    /// Where it is, from where you are along the same way.
-    pub fn of(self, here: f32) -> f32 {
-        match self {
-            Coord::At(v) => v,
-            Coord::On(d) => here + d,
-        }
+fn spot(a: &Args, label: &str) -> Command {
+    let (x, y, z) = a.spot(label).unwrap_or((Coord::On(0.0), None, Coord::On(0.0)));
+    Command::Tp(x, y, z)
+}
+
+fn give(a: &Args) -> Command {
+    Command::Give { to: a.text("NAME"), item: a.text("ITEM"), n: a.whole("N").unwrap_or(1) as u32 }
+}
+
+fn fly(a: &Args) -> Command {
+    Command::Fly { name: a.text("NAME"), on: a.choice("on|off").map(|w| w == "on") }
+}
+
+fn weather(a: &Args) -> Command {
+    let (kind, strength) = a.choice("WEATHER").and_then(weather_named).unwrap_or((crate::sky::Kind::Clear, 0.0));
+    Command::Weather { kind, strength, seconds: a.ticks("TIME").map(|t| t / 20.0) }
+}
+
+fn season(a: &Args) -> Command {
+    Command::Season(a.choice("SEASON").and_then(crate::sky::Season::named).map_or(SeasonHow::Auto, SeasonHow::Set))
+}
+
+/// What the tree knows of the world: who's here and what this player may do.
+pub struct Words<'a> {
+    /// Everyone in the world, by name.
+    pub players: &'a [String],
+    /// This player is an op.
+    pub op: bool,
+    /// The world has cheats.
+    pub cheats: bool,
+    /// `players` is everyone. A guest's game may not know them all.
+    pub everyone: bool,
+}
+
+impl Env for Words<'_> {
+    fn may(&self, gate: Gate) -> bool {
+        gate == Gate::Everyone || self.op
+    }
+    fn cheats(&self) -> bool {
+        self.cheats
+    }
+    fn players(&self) -> Vec<String> {
+        self.players.iter().filter(|p| !p.trim().is_empty()).cloned().collect()
+    }
+    fn knows_everyone(&self) -> bool {
+        self.everyone
+    }
+    fn is_item(&self, name: &str) -> bool {
+        crate::items::by_name(name).is_some()
+    }
+    fn items(&self, typed: &str) -> Vec<String> {
+        item_names(typed)
     }
 }
 
-const TP: &str = "/tp X Y Z, /tp X Z or /tp NAME";
-const KIT: &str = "/kit [NAME]: gives NAME (or you) the world's starting kit again. Ops only.";
-const GIVE: &str = "/give NAME ITEM [QUANTITY]: puts them in NAME's pockets. Ops only.";
-const TIME: &str = "/time set day|noon|night|midnight|TICKS, /time add TICKS or /time query. A day is 24000 ticks, or 20 minutes; 30s and 0.5d work too. Ops only.";
-const WEATHER: &str = "/weather clear|rain|thunder|snow|fog|cloudy [TIME]. Ops only.";
-const SEASON: &str = "/season set spring|summer|autumn|winter|auto, or /season query. Ops only.";
-const MODES: &str = "/gamemode survival, creative or spectator";
-
-/// What these words ask for, if they're a command: None when they don't
-/// start with a slash, so they're for chat.
-pub fn parse(text: &str) -> Option<Result<Command, String>> {
-    let rest = text.trim().strip_prefix('/')?;
-    let (word, args) = match rest.split_once(char::is_whitespace) {
-        Some((w, a)) => (w, a.trim()),
-        None => (rest, ""),
-    };
-    Some(match word.to_lowercase().as_str() {
-        "help" | "?" => Ok(Command::Help),
-        "msg" | "tell" | "w" | "whisper" if args.is_empty() => Err("/msg NAME words: only they see them.".into()),
-        "msg" | "tell" | "w" | "whisper" => Ok(Command::Msg(args.into())),
-        "r" | "reply" if args.is_empty() => Err("/r words: an answer to whoever last sent you a private message.".into()),
-        "r" | "reply" => Ok(Command::Reply(args.into())),
-        "p" | "party" if args.is_empty() => Err("/p words: only your party sees them.".into()),
-        "p" | "party" => Ok(Command::Party(args.into())),
-        "tp" | "teleport" => {
-            let parts: Vec<&str> = args.split_whitespace().collect();
-            let coords: Option<Vec<Coord>> = parts.iter().map(|p| Coord::parse(p)).collect();
-            match (parts.len(), coords) {
-                (0, _) => Err(TP.into()),
-                (2, Some(c)) => Ok(Command::Tp(c[0], None, c[1])),
-                (3, Some(c)) => Ok(Command::Tp(c[0], Some(c[1]), c[2])),
-                (n, Some(_)) if n > 3 => Err(TP.into()),
-                // one word or more, not all numbers: a name, which may have spaces
-                _ => Ok(Command::TpTo(args.into())),
-            }
-        }
-        "gamemode" => {
-            let (mode, name) = match args.split_once(char::is_whitespace) {
-                Some((m, n)) => (m, n.trim()),
-                None => (args, ""),
-            };
-            if name.is_empty() && matches!(mode.to_lowercase().as_str(), "spectator" | "sp" | "3") {
-                return Some(Ok(Command::Spectate));
-            }
-            let survival = match mode.to_lowercase().as_str() {
-                "survival" | "s" | "0" => Some(true),
-                "creative" | "c" | "1" => Some(false),
-                _ => None,
-            };
-            match (survival, name) {
-                (Some(survival), "") => Ok(Command::Mode { survival }),
-                (Some(survival), name) => Ok(Command::ModeOf { survival, name: name.into() }),
-                (None, _) if args.is_empty() => Err(format!("{MODES}.")),
-                (None, _) => Err(format!("Potluck has survival and creative: {MODES}.")),
-            }
-        }
-        "home" => Ok(Command::Home),
-        "find" => Ok(Command::Find),
-        "lobby" | "hub" => Ok(Command::Lobby),
-        "worlds" => Ok(Command::Worlds),
-        "world" | "server" if args.is_empty() => Err("/world NAME: off to that world. /worlds lists them.".into()),
-        "world" | "server" => Ok(Command::World(args.into())),
-        "send" if args.is_empty() => Err("/send NAME WORLD: sends them through that world's portal.".into()),
-        "send" => Ok(Command::Send(args.into())),
-        "give" if args.is_empty() => Err(GIVE.into()),
-        "give" => Ok(Command::Give(args.into())),
-        "kit" => Ok(Command::Kit(args.into())),
-        "heal" => Ok(Command::Heal(args.into())),
-        "feed" => Ok(Command::Feed(args.into())),
-        "fly" => {
-            let mut parts: Vec<&str> = args.split_whitespace().collect();
-            let on = match parts.last().map(|w| w.to_lowercase()).as_deref() {
-                Some("on" | "true") => Some(true),
-                Some("off" | "false") => Some(false),
-                _ => None,
-            };
-            if on.is_some() {
-                parts.pop();
-            }
-            Ok(Command::Fly { name: parts.join(" "), on })
-        }
-        "time" if args.is_empty() => Err(TIME.into()),
-        "time" => Ok(Command::Time(args.into())),
-        "weather" if args.is_empty() => Err(WEATHER.into()),
-        "weather" => Ok(Command::Weather(args.into())),
-        "season" if args.is_empty() => Err(SEASON.into()),
-        "season" => Ok(Command::Season(args.into())),
-        "ai" if args.is_empty() => Err(AI.into()),
-        "ai" => Ok(Command::Ai(args.into())),
-        "op" if args.is_empty() => Err("/op NAME: makes them an op until they leave.".into()),
-        "op" => Ok(Command::Op(args.into())),
-        "deop" if args.is_empty() => Err("/deop NAME: makes them not an op.".into()),
-        "deop" => Ok(Command::Deop(args.into())),
-        "" => Err("Type a command after the slash. /help lists them.".into()),
-        other => Err(format!("There's no /{}. /help lists the commands.", other.chars().take(20).collect::<String>())),
-    })
+/// What this line asks for, if it's a command: None when it doesn't start
+/// with a slash, so it's for chat.
+pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
+    Some(TREE.read(text, w)?.map(|r| (r.run)(&r.args)))
 }
 
-/// The commands, for `/help`: (how to type it, what it does).
-pub const HELP: &[(&str, &str)] = &[
-    ("/msg NAME words", "only they see them"),
-    ("/r words", "answers the last private message"),
-    ("/p words", "only your party sees them, wherever they are"),
-    ("/tp X Y Z  or  /tp NAME", "go there, while building"),
-    ("/gamemode survival  or  creative", "switch, as in Settings"),
-    ("/gamemode spectator", "float and watch; survival or creative ends it"),
-    ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
-    ("/find", "look in the chests near you for something, and put things away"),
-    ("/home", "back to your Hearthstone, after a short wait"),
-    ("/lobby, /worlds  or  /world NAME", "on a server of many worlds: the Lobby, the list, or off to one"),
-];
+/// The commands a player may type, and what each does, for `/help`.
+pub fn help(op: bool) -> Vec<Help> {
+    TREE.help(&Words { players: &[], op, cheats: true, everyone: false })
+}
 
-/// What ops can do too, for their `/help`.
-pub const OPS: &[(&str, &str)] = &[
-    ("/tp NAME OTHER", "sends NAME to OTHER; ops go anywhere"),
-    ("/gamemode MODE NAME", "keeps NAME in that mode"),
-    ("/op NAME  or  /deop NAME", "makes them an op, or not"),
-    ("/give NAME ITEM [N]", "puts N of an item in their pockets"),
-    ("/kit [NAME]", "gives them the world's starting kit"),
-    ("/heal [NAME]", "fills their health"),
-    ("/feed [NAME]", "fills their hunger"),
-    ("/fly NAME [on|off]", "lets them fly, or not"),
-    ("/send NAME WORLD", "sends them through that world's portal"),
-    ("/time set day|noon|night|midnight|N", "sets the time of day (a day is 24000 ticks, 20 minutes); add N, or query"),
-    ("/weather clear|rain|thunder [TIME]", "sets the weather; also snow, fog, cloudy"),
-    ("/season set spring|summer|autumn|winter", "sets the season; auto goes by the days again"),
-];
+/// Every command there is, for the website's field guide.
+#[cfg(test)]
+pub fn list() -> Vec<potluck_commands::Listed> {
+    TREE.list()
+}
 
 /// What the player's own game needs to run a command.
 pub struct Here<'a> {
@@ -282,7 +268,6 @@ impl Here<'_> {
     }
 }
 
-/// What the world keeping someone in a mode says.
 /// The game mode's name, for the settings.
 pub fn mode_name(s: &crate::settings::Settings) -> &'static str {
     if s.spectator {
@@ -294,12 +279,7 @@ pub fn mode_name(s: &crate::settings::Settings) -> &'static str {
     }
 }
 
-/// Whether a command changes the game itself (the mode, where you are, the
-/// time, what you have): what a world with cheats off leaves out.
-pub fn is_cheat(cmd: &Command) -> bool {
-    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Kit(_) | Command::Heal(_) | Command::Feed(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
-}
-
+/// What the world keeping someone in a mode says.
 pub fn kept_line(survival: bool) -> &'static str {
     if survival {
         "This world keeps you in survival."
@@ -310,19 +290,19 @@ pub fn kept_line(survival: bool) -> &'static str {
 
 /// Runs a command typed on this game: what it can do itself, and what it
 /// asks the host for (through chat, as a line would go).
-pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
-    let cmd = match cmd {
-        Ok(c) => c,
-        Err(why) => return h.say(why),
+pub fn local(text: &str, mut h: Here) {
+    let names = h.chat.names.clone();
+    let cmd = match read(text, &Words { players: &names, op: h.op, cheats: h.cheats, everyone: false }) {
+        Some(Ok(c)) => c,
+        // the host knows who's here, what there is and who may: it says
+        Some(Err(Failure { why: Why::Nobody(_) | Why::Several(..) | Why::NoItem(_) | Why::NotAllowed, .. })) => return h.chat.out.push(Say { text: text.into(), place: None }),
+        Some(Err(f)) => return h.say(f.to_string()),
+        None => return,
     };
-    if !h.cheats && is_cheat(&cmd) {
-        return h.say("Cheats are off in this world.");
-    }
     match cmd {
         Command::Help => {
-            let ops = if h.op { OPS } else { &[] };
-            for (how, what) in HELP.iter().chain(ops) {
-                h.chat.note(how, what, h.now);
+            for line in help(h.op) {
+                h.chat.note(&line.how, line.what, h.now);
             }
         }
         Command::Spectate if h.kept.is_some() && !h.op => h.say(kept_line(h.settings.survival)),
@@ -362,11 +342,6 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
                 Err(why) => h.say(why),
             }
         }
-        // an op may be sending someone else: the host says, and `found` checks
-        Command::TpTo(_) if h.op => {
-            h.chat.asked = true;
-            h.chat.out.push(Say { text: text.into(), place: None });
-        }
         Command::TpTo(_) => match may_go(&Goal::Player, h.trips.0, h.trips.1, h.me.riding.is_some(), h.travel.rest) {
             // only the host knows where everyone is: ask it
             Ok(_) => {
@@ -375,33 +350,15 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
             }
             Err(why) => h.say(why),
         },
-        Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.say("Only ops can do that here."),
-        Command::Time(_) | Command::Weather(_) | Command::Season(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Ai(_) if !h.op => h.say("Only ops can do that here."),
-        Command::Ai(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        // the host hands it to the Hearths creation, which knows where home is
-        Command::Home | Command::Find | Command::Lobby | Command::Worlds | Command::World(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Send(_) if !h.op => h.say("Only ops can do that here."),
-        Command::Send(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Give(_) if !h.op => h.say("Only ops can do that here."),
-        Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Kit(_) if !h.op => h.say("Only ops can do that here."),
-        Command::Kit(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Heal(_) | Command::Feed(_) if !h.op => h.say("Only ops can do that here."),
-        Command::Heal(_) | Command::Feed(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
-        Command::Fly { name, on } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
+        Command::Fly { name, .. } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
             if h.op {
                 h.chat.out.push(Say { text: text.into(), place: None });
             } else {
-                let _ = on;
                 h.say("Only ops can change someone else's flying. /fly alone is yours.");
             }
         }
-        Command::Fly { on, .. } if h.settings.spectator => {
-            let _ = on;
-            h.say("Spectators already float. /gamemode creative or survival ends it.");
-        }
+        Command::Fly { .. } if h.settings.spectator => h.say("Spectators already float. /gamemode creative or survival ends it."),
         Command::Fly { .. } if !h.fly => h.say(if h.settings.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }),
         Command::Fly { on, .. } => {
             let on = on.unwrap_or(!h.me.flying);
@@ -413,7 +370,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
         }
         // through the market, not this world
         Command::Party(words) => h.chat.party.push(words),
-        Command::Msg(_) | Command::Reply(_) | Command::ModeOf { .. } | Command::Op(_) | Command::Deop(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        // the rest the host does
+        _ => h.chat.out.push(Say { text: text.into(), place: None }),
     }
 }
 
@@ -522,19 +480,6 @@ pub enum SeasonHow {
 /// sunset and 18000 midnight.
 pub const DAY_TICKS: f32 = 24000.0;
 
-/// A span as Minecraft writes it: `100` or `100t` ticks, `5s` seconds,
-/// `0.5d` days.
-fn span(s: &str) -> Option<f32> {
-    let s = s.to_lowercase();
-    let (n, per) = match s.chars().last()? {
-        'd' => (&s[..s.len() - 1], DAY_TICKS),
-        's' => (&s[..s.len() - 1], 20.0),
-        't' => (&s[..s.len() - 1], 1.0),
-        _ => (&s[..], 1.0),
-    };
-    n.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7).map(|v| v * per)
-}
-
 /// The time of day for a tick count, as the clock holds it.
 pub fn clock_of(ticks: f32) -> f32 {
     (0.25 + ticks / DAY_TICKS).rem_euclid(1.0)
@@ -545,143 +490,81 @@ pub fn ticks_of(time: f32) -> u32 {
     ((time - 0.25).rem_euclid(1.0) * DAY_TICKS).round() as u32 % DAY_TICKS as u32
 }
 
-pub(crate) fn time_how(rest: &str) -> Result<TimeHow, String> {
-    let words: Vec<String> = rest.split_whitespace().map(|w| w.to_lowercase()).collect();
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    match words.as_slice() {
-        ["set", v] => {
-            let ticks = match *v {
-                "day" => 1000.0,
-                "noon" => 6000.0,
-                "night" => 13000.0,
-                "midnight" => 18000.0,
-                "sunrise" => 0.0,
-                "sunset" => 12000.0,
-                v => span(v).filter(|t| *t >= 0.0).ok_or(TIME)?,
-            };
-            Ok(TimeHow::Set(clock_of(ticks)))
-        }
-        ["add", v] => {
-            let ticks = span(v).ok_or(TIME)?;
-            Ok(TimeHow::Add((ticks / DAY_TICKS).rem_euclid(1.0)))
-        }
-        ["query"] | ["query", "daytime"] => Ok(TimeHow::Query),
-        _ => Err(TIME.into()),
-    }
+/// The clock's time for a word (`noon`) or a tick count (`6000`, `5s`).
+pub fn time_named(word: &str) -> Option<f32> {
+    let ticks = match word.trim().to_lowercase().as_str() {
+        "sunrise" => 0.0,
+        "day" => 1000.0,
+        "noon" => 6000.0,
+        "sunset" => 12000.0,
+        "night" => 13000.0,
+        "midnight" => 18000.0,
+        n => potluck_commands::ticks(n).filter(|t| *t >= 0.0)?,
+    };
+    Some(clock_of(ticks))
 }
 
-pub(crate) fn weather_of(rest: &str) -> Result<(crate::sky::Kind, f32, Option<f32>), String> {
+/// The weather for a word, and how strong it is.
+pub fn weather_named(word: &str) -> Option<(crate::sky::Kind, f32)> {
     use crate::sky::Kind;
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let (kind, strength) = match words.first().map(|w| w.to_lowercase()).as_deref() {
-        Some("clear") => (Kind::Clear, 0.0),
-        Some("rain") => (Kind::Rain, 0.7),
-        Some("thunder" | "storm") => (Kind::Storm, 1.0),
-        Some("snow") => (Kind::Snow, 0.7),
-        Some("fog") => (Kind::Fog, 0.7),
-        Some("cloudy") => (Kind::Cloudy, 0.6),
-        _ => return Err(WEATHER.into()),
-    };
-    let seconds = match words.get(1) {
-        None => None,
-        Some(d) if words.len() == 2 => {
-            let ticks = span(d).filter(|t| *t >= 1.0 && *t <= 1_000_000.0).ok_or("The time is 1 to 1000000 ticks: 100, 30s or 0.5d.")?;
-            Some(ticks / 20.0)
-        }
-        _ => return Err(WEATHER.into()),
-    };
-    Ok((kind, strength, seconds))
+    Some(match word.trim().to_lowercase().as_str() {
+        "clear" => (Kind::Clear, 0.0),
+        "rain" => (Kind::Rain, 0.7),
+        "thunder" | "storm" => (Kind::Storm, 1.0),
+        "snow" => (Kind::Snow, 0.7),
+        "fog" => (Kind::Fog, 0.7),
+        "cloudy" => (Kind::Cloudy, 0.6),
+        _ => return None,
+    })
 }
 
-fn season_how(rest: &str) -> Result<SeasonHow, String> {
-    use crate::sky::Season;
-    let words: Vec<String> = rest.split_whitespace().map(|w| w.to_lowercase()).collect();
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let (name, ok) = match words.as_slice() {
-        ["query"] => return Ok(SeasonHow::Query),
-        ["set", n] => (*n, true),
-        [n] => (*n, true),
-        _ => ("", false),
-    };
-    match name {
-        "auto" | "calendar" if ok => Ok(SeasonHow::Auto),
-        "fall" if ok => Ok(SeasonHow::Set(Season::Autumn)),
-        n => Season::named(n).filter(|_| ok).map(SeasonHow::Set).ok_or_else(|| SEASON.into()),
-    }
-}
-
-/// Who a command names at the start of `text`, among those here: the
-/// longest name the text starts with, as whole words and in any case, so
-/// names with spaces work. Returns them and the words after.
-pub fn named<'a>(here: &'a [Player], text: &'a str) -> Result<(&'a Player, &'a str), String> {
-    let text = text.trim();
-    let mut cuts: Vec<usize> = text.char_indices().filter(|(_, c)| c.is_whitespace()).map(|(i, _)| i).collect();
-    cuts.push(text.len());
-    for &cut in cuts.iter().rev() {
-        let name = text[..cut].trim().to_lowercase();
-        let found: Vec<&Player> = here.iter().filter(|p| !p.name.trim().is_empty() && p.name.trim().to_lowercase() == name).collect();
-        match found.len() {
-            0 => continue,
-            1 => return Ok((found[0], text[cut..].trim())),
-            n => return Err(format!("{n} players here are called {}.", found[0].name)),
-        }
-    }
-    let first: String = text.split_whitespace().next().unwrap_or("").chars().take(20).collect();
-    Err(format!("Nobody called {first} is here."))
+/// The player a command named, or whoever typed it when it named nobody.
+/// (The console isn't a player, though it's among `here` to have ops' rights.)
+fn whom<'a>(here: &'a [Player], who: &Speaker, name: &str) -> Result<&'a Player, String> {
+    let found = if name.is_empty() { here.iter().find(|p| p.id == who.id) } else { here.iter().find(|p| p.name.trim() == name) };
+    found.ok_or_else(|| "Say who: that needs a player's name.".into())
 }
 
 /// The host's word on a command a player sent: what to do, or why not
 /// (empty when there's nothing to say). `owner` is the host's own player,
 /// if it has one (a server hasn't); `kept` is the mode each player is kept
 /// in, by id.
-/// `/heal` and `/feed`: whoever is named, or the one who typed them.
-fn vital(here: &[Player], who: Speaker, rest: &str, feed: bool, allowed: Result<(), String>) -> Result<Vec<Answer>, String> {
-    allowed?;
-    let usage = if feed { "/feed [NAME]: fills their hunger." } else { "/heal [NAME]: fills their health." };
-    let them = if rest.trim().is_empty() {
-        here.iter().find(|p| p.id == who.id).ok_or_else(|| usage.to_string())?
-    } else {
-        named(here, rest).map_err(|e| format!("{e} {usage}"))?.0
-    };
-    Ok(vec![Answer::Vital { to: them.id, by: who.id, feed }])
-}
-
+#[allow(clippy::too_many_arguments)]
 pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: Option<u32>, kept: &dyn Fn(u32) -> Option<bool>, can_fly: &dyn Fn(u32) -> bool, allowed: bool, now: f64) -> Result<Vec<Answer>, String> {
-    let cmd = match parse(text) {
+    let op = here.iter().any(|p| p.id == who.id && p.op);
+    let names: Vec<String> = here.iter().map(|p| p.name.clone()).collect();
+    let cmd = match read(text, &Words { players: &names, op, cheats: true, everyone: true }) {
         Some(Ok(c)) => c,
-        Some(Err(why)) => return Err(why),
+        Some(Err(why)) => return Err(why.to_string()),
         None => return Err(String::new()),
     };
-    let op = here.iter().any(|p| p.id == who.id && p.op);
     let ops_only = || if op { Ok(()) } else { Err("Only ops can do that here.".to_string()) };
+    let find = |name: &str| whom(here, &who, name);
+    // younger players go to and are sent to nobody but by the world's host
+    let host = owner == Some(who.id);
+    let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
     match cmd {
-        Command::Msg(rest) => {
-            let (to, words) = named(here, &rest)?;
-            chat.private(who, to, words, allowed, now).map(|l| vec![Answer::Private(l)])
+        Command::Msg { to, words } => {
+            let to = find(&to)?;
+            chat.private(who, to, &words, allowed, now).map(|l| vec![Answer::Private(l)])
         }
         Command::Reply(words) => {
             let Some(last) = chat.replies.get(&who.id).copied() else { return Err("Nobody's sent you a private message yet.".into()) };
             let Some(to) = here.iter().find(|p| p.id == last) else { return Err("Whoever sent you that has left.".into()) };
             chat.private(who, to, &words, allowed, now).map(|l| vec![Answer::Private(l)])
         }
-        Command::TpTo(names) => {
+        Command::TpTo(name) => {
             chat.slow(who.id, now)?;
-            let (them, rest) = named(here, &names)?;
-            // younger players go to and are sent to nobody but by the world's host
-            let host = owner == Some(who.id);
-            let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
-            if rest.is_empty() {
-                if them.id == who.id {
-                    return Err("That's you.".into());
-                }
-                guarded(them)?;
-                return Ok(vec![Answer::Go { who: who.id, going: Going { name: them.name.clone(), at: them.pos, by: None } }]);
+            let them = find(&name)?;
+            if them.id == who.id {
+                return Err("That's you.".into());
             }
-            ops_only()?;
-            let (to, more) = named(here, rest)?;
-            if !more.is_empty() {
-                return Err(format!("{TP}, or /tp NAME OTHER."));
-            }
+            guarded(them)?;
+            Ok(vec![Answer::Go { who: who.id, going: Going { name: them.name.clone(), at: them.pos, by: None } }])
+        }
+        Command::TpSend { name, to } => {
+            chat.slow(who.id, now)?;
+            let (them, to) = (find(&name)?, find(&to)?);
             if them.id == to.id {
                 return Err(format!("{} is there already.", them.name));
             }
@@ -696,8 +579,7 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             Ok(out)
         }
         Command::ModeOf { survival, name } => {
-            ops_only()?;
-            let (them, _) = named(here, &name)?;
+            let them = find(&name)?;
             let line = if survival { "survival" } else { "creative" };
             if Some(them.id) == owner {
                 return Err(format!("{} is the world's host: their mode is their own.", them.name));
@@ -714,20 +596,17 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
         }
         // an op kept in a mode changing their own (`local` sends it here)
         Command::Mode { survival } => {
-            ops_only()?;
             Ok(vec![Answer::Powers { who: who.id, op: true, kept: Some(survival) }])
         }
         Command::Op(name) => {
-            ops_only()?;
-            let (them, _) = named(here, &name)?;
+            let them = find(&name)?;
             if them.op {
                 return Err(format!("{} is an op already.", them.name));
             }
             Ok(vec![Answer::Powers { who: them.id, op: true, kept: kept(them.id) }, Answer::Tell { who: who.id, text: format!("{} is an op until they leave.", them.name) }])
         }
         Command::Deop(name) => {
-            ops_only()?;
-            let (them, _) = named(here, &name)?;
+            let them = find(&name)?;
             if Some(them.id) == owner {
                 return Err(format!("{} is the world's host, and always an op.", them.name));
             }
@@ -740,38 +619,19 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             }
             Ok(out)
         }
-        Command::Give(rest) => {
-            ops_only()?;
-            let (them, tail) = named(here, &rest).map_err(|e| format!("{e} {GIVE}"))?;
-            let (item, n) = match tail.rsplit_once(char::is_whitespace) {
-                Some((item, n)) if n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty() => (item.trim(), n.parse::<u32>().unwrap_or(u32::MAX)),
-                _ => (tail, 1),
-            };
-            if item.is_empty() {
-                return Err(GIVE.into());
-            }
-            let Some(thing) = crate::items::by_name(item) else {
+        Command::Give { to, item, n } => {
+            let them = find(&to)?;
+            let Some(thing) = crate::items::by_name(&item) else {
                 return Err(format!("There's no {} to give.", item.chars().take(30).collect::<String>()));
             };
-            if n == 0 || n > MAX_GIVE {
-                return Err(format!("Give between 1 and {MAX_GIVE} at a time."));
-            }
             Ok(vec![Answer::Give { to: them.id, thing, n, by: who.id }])
         }
-        Command::Kit(rest) => {
-            ops_only()?;
-            let them = if rest.trim().is_empty() {
-                here.iter().find(|p| p.id == who.id).ok_or_else(|| KIT.to_string())?
-            } else {
-                named(here, &rest).map_err(|e| format!("{e} {KIT}"))?.0
-            };
-            Ok(vec![Answer::Kit { to: them.id, by: who.id }])
-        }
-        Command::Heal(rest) => vital(here, who, &rest, false, ops_only()),
-        Command::Feed(rest) => vital(here, who, &rest, true, ops_only()),
+        Command::Kit(name) => Ok(vec![Answer::Kit { to: find(&name)?.id, by: who.id }]),
+        Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
+        Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),
         Command::Fly { name, on } if !name.is_empty() => {
             ops_only()?;
-            let (them, _) = named(here, &name)?;
+            let them = find(&name)?;
             if them.op {
                 return Err(format!("{} is an op, so can always fly.", them.name));
             }
@@ -806,98 +666,29 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             Ok(vec![Answer::Portal { who: who.id, to }])
         }
         Command::Worlds => Ok(vec![Answer::Worlds { who: who.id }]),
-        Command::Send(rest) => {
-            ops_only()?;
-            let (them, to) = named(here, &rest)?;
-            if to.trim().is_empty() {
-                return Err("/send NAME WORLD: sends them through that world's portal.".into());
-            }
-            Ok(vec![Answer::Portal { who: them.id, to: to.trim().into() }, Answer::Tell { who: who.id, text: format!("Sending {} to {}.", them.name, to.trim()) }])
+        Command::Send { name, world } => {
+            let them = find(&name)?;
+            Ok(vec![Answer::Portal { who: them.id, to: world.clone() }, Answer::Tell { who: who.id, text: format!("Sending {} to {world}.", them.name) }])
         }
-        Command::Time(rest) => {
-            ops_only()?;
-            Ok(vec![Answer::Time { who: who.id, how: time_how(&rest)? }])
-        }
-        Command::Weather(rest) => {
-            ops_only()?;
-            let (kind, strength, seconds) = weather_of(&rest)?;
-            Ok(vec![Answer::Weather { who: who.id, kind, strength, seconds }])
-        }
-        Command::Season(rest) => {
-            ops_only()?;
-            Ok(vec![Answer::Season { who: who.id, how: season_how(&rest)? }])
-        }
-        Command::Ai(rest) => {
-            ops_only()?;
-            let mut words = rest.split_whitespace();
-            let ais: Vec<&Player> = here.iter().filter(|p| p.ai.is_some()).collect();
+        Command::Time(how) => Ok(vec![Answer::Time { who: who.id, how }]),
+        Command::Weather { kind, strength, seconds } => Ok(vec![Answer::Weather { who: who.id, kind, strength, seconds }]),
+        Command::Season(how) => Ok(vec![Answer::Season { who: who.id, how }]),
+        Command::AiList => {
             let line = |p: &Player| format!("{} at {}, {}, {}: {}", p.name, p.pos.x.round(), p.pos.y.round(), p.pos.z.round(), p.ai.as_deref().filter(|g| !g.is_empty()).unwrap_or("no word yet"));
-            let text = match words.next().map(|w| w.to_lowercase()).as_deref() {
-                Some("list") => {
-                    if ais.is_empty() {
-                        "No AI players here.".to_string()
-                    } else {
-                        ais.iter().map(|p| line(p)).collect::<Vec<_>>().join("\n")
-                    }
-                }
-                Some("find") => {
-                    let name = words.collect::<Vec<_>>().join(" ");
-                    match here.iter().find(|p| p.name.eq_ignore_ascii_case(&name) || p.name.to_lowercase().starts_with(&name.to_lowercase())) {
-                        Some(p) => format!("{} is at {}, {}, {}.", p.name, p.pos.x.round(), p.pos.y.round(), p.pos.z.round()),
-                        None => format!("There's nobody called {name} here."),
-                    }
-                }
-                Some(w) if matches!(w, "pause" | "resume" | "stop") => {
-                    let how = match w {
-                        "pause" => "pause",
-                        "resume" => "resume",
-                        _ => "stop",
-                    };
-                    return Ok(vec![Answer::AiControl { who: who.id, how }]);
-                }
-                _ => return Err(AI.into()),
+            let ais: Vec<String> = here.iter().filter(|p| p.ai.is_some()).map(line).collect();
+            Ok(vec![Answer::Tell { who: who.id, text: if ais.is_empty() { "No AI players here.".into() } else { ais.join("\n") } }])
+        }
+        Command::AiFind(name) => {
+            let text = match here.iter().find(|p| p.name.eq_ignore_ascii_case(&name) || p.name.to_lowercase().starts_with(&name.to_lowercase())) {
+                Some(p) => format!("{} is at {}, {}, {}.", p.name, p.pos.x.round(), p.pos.y.round(), p.pos.z.round()),
+                None => format!("There's nobody called {name} here."),
             };
             Ok(vec![Answer::Tell { who: who.id, text }])
         }
+        Command::AiControl(how) => Ok(vec![Answer::AiControl { who: who.id, how }]),
         // the player's own game runs the rest
         _ => Err(String::new()),
     }
-}
-
-/// The most `/give` puts in at once.
-pub const MAX_GIVE: u32 = 999;
-
-/// What tab completion goes by.
-pub struct Words<'a> {
-    /// Everyone in the world, by name.
-    pub players: &'a [String],
-    /// This player is an op.
-    pub op: bool,
-}
-
-const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
-const COMMANDS: &[&str] = &["/find", "/fly", "/gamemode", "/help", "/home", "/msg", "/p", "/r", "/tp"];
-const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/kit", "/op", "/season", "/time", "/weather"];
-const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
-
-/// What follows a player's name at the start of `rest`, when it starts with
-/// one (the longest, as whole words, in any case) and a space.
-fn after_player<'a>(rest: &'a str, players: &[String]) -> Option<&'a str> {
-    let lower = rest.to_lowercase();
-    players
-        .iter()
-        .filter(|p| !p.trim().is_empty())
-        .filter(|p| {
-            let n = p.trim().to_lowercase();
-            lower.starts_with(&n) && lower[n.len()..].starts_with(char::is_whitespace)
-        })
-        .max_by_key(|p| p.trim().len())
-        .map(|p| rest[p.trim().len()..].trim_start())
-}
-
-fn starting(options: impl IntoIterator<Item = impl AsRef<str>>, typed: &str) -> Vec<String> {
-    let t = typed.to_lowercase();
-    options.into_iter().map(|o| o.as_ref().to_string()).filter(|o| o.to_lowercase().starts_with(&t)).collect()
 }
 
 /// The names of items and blocks that start with what's typed (or, with
@@ -921,102 +712,18 @@ fn item_names(typed: &str) -> Vec<String> {
 /// What could come at the end of `text`, a command being typed: where the
 /// part being completed starts, and what it could be there.
 pub fn candidates(text: &str, w: &Words) -> (usize, Vec<String>) {
-    if !text.starts_with('/') {
-        return (0, vec![]);
-    }
-    let Some((cmd, rest)) = text[1..].split_once(char::is_whitespace) else {
-        let all = COMMANDS.iter().chain(if w.op { OP_COMMANDS } else { &[] });
-        return (0, starting(all, text));
-    };
-    let rest = rest.trim_start();
-    let base = text.len() - rest.len();
-    let players = |typed: &str| starting(w.players, typed);
-    match cmd.to_lowercase().as_str() {
-        "give" if w.op => match after_player(rest, w.players) {
-            None => (base, players(rest)),
-            Some(tail) => {
-                let at = text.len() - tail.len();
-                if tail.ends_with(char::is_whitespace) && crate::items::by_name(tail.trim_end()).is_some() {
-                    (text.len(), QUANTITIES.iter().map(|q| q.to_string()).collect())
-                } else {
-                    (at, item_names(tail))
-                }
-            }
-        },
-        "fly" => match after_player(rest, w.players).filter(|_| w.op) {
-            Some(_) => (text.len(), vec!["on".into(), "off".into()]),
-            None if w.op => (base, players(rest).into_iter().chain(starting(["on", "off"], rest)).collect()),
-            None => (base, starting(["on", "off"], rest)),
-        },
-        "msg" | "tell" | "w" | "whisper" | "op" | "deop" => match after_player(rest, w.players) {
-            Some(_) => (text.len(), vec![]),
-            None => (base, players(rest)),
-        },
-        "time" if w.op => match rest.split_once(char::is_whitespace) {
-            None => (base, starting(["set", "add", "query"], rest)),
-            Some(("set", v)) => (text.len() - v.trim_start().len(), starting(["day", "noon", "night", "midnight", "sunrise", "sunset"], v.trim_start())),
-            Some(_) => (text.len(), vec![]),
-        },
-        "weather" if w.op => match rest.split_once(char::is_whitespace) {
-            None => (base, starting(["clear", "rain", "thunder", "snow", "fog", "cloudy"], rest)),
-            Some(_) => (text.len(), vec![]),
-        },
-        "season" if w.op => match rest.split_once(char::is_whitespace) {
-            None => (base, starting(["set", "query"], rest)),
-            Some(("set", v)) => (text.len() - v.trim_start().len(), starting(["spring", "summer", "autumn", "winter", "auto"], v.trim_start())),
-            Some(_) => (text.len(), vec![]),
-        },
-        "tp" | "teleport" => match after_player(rest, w.players) {
-            Some(tail) if w.op => (text.len() - tail.len(), players(tail)),
-            Some(_) => (text.len(), vec![]),
-            None => (base, players(rest)),
-        },
-        "gamemode" => match rest.split_once(char::is_whitespace) {
-            None => (base, starting(["survival", "creative", "spectator"], rest)),
-            Some((_, name)) if w.op => (text.len() - name.trim_start().len(), players(name.trim_start())),
-            Some(_) => (text.len(), vec![]),
-        },
-        _ => (text.len(), vec![]),
-    }
-}
-
-/// What Tab does in the chat field.
-#[derive(Debug, PartialEq)]
-pub enum Tab {
-    /// The field says this now: a word finished, or as far as the options agree.
-    Text(String),
-    /// There's a choice: a selector lists the options.
-    Pick,
-    /// Nothing to complete here.
-    Nothing,
+    potluck_commands::candidates(&TREE, text, w)
 }
 
 /// Tab on `text`: finishes the word when one option fits, goes as far as
 /// they agree, and otherwise says to show the options.
 pub fn tab(text: &str, w: &Words) -> Tab {
-    let (start, options) = candidates(text, w);
-    match options.len() {
-        0 => Tab::Nothing,
-        1 => Tab::Text(format!("{}{} ", &text[..start], options[0])),
-        _ => {
-            let first: Vec<char> = options[0].chars().collect();
-            let mut len = first.len();
-            for o in &options[1..] {
-                len = len.min(first.iter().zip(o.chars()).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count());
-            }
-            if len > text[start..].chars().count() {
-                Tab::Text(format!("{}{}", &text[..start], first[..len].iter().collect::<String>()))
-            } else {
-                Tab::Pick
-            }
-        }
-    }
+    potluck_commands::tab(&TREE, text, w)
 }
 
 /// `text` with the option picked from the selector put in.
 pub fn picked(text: &str, w: &Words, choice: &str) -> String {
-    let (start, _) = candidates(text, w);
-    format!("{}{} ", &text[..start], choice)
+    potluck_commands::picked(&TREE, text, w, choice)
 }
 
 impl Chat {

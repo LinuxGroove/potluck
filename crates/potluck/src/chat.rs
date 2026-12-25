@@ -405,6 +405,11 @@ impl Chat {
         line
     }
 
+    /// What Tab goes by for this game's player.
+    pub fn command_words(&self) -> crate::commands::Words<'_> {
+        crate::commands::Words { players: &self.names, op: self.op, cheats: true, everyone: false }
+    }
+
     /// Keeps a line seen here.
     pub fn keep(&mut self, line: Line, now: f64) {
         if self.lines.iter().any(|(l, _)| l.id == line.id && l.at == line.at && l.text == line.text) {
@@ -933,7 +938,7 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
     if focus.fields.contains_key("picks") && settings.chat && allowed {
         // the selector: the options for the word being typed
         let typed = focus.fields.get("say").cloned().unwrap_or_default();
-        let (_, options) = crate::commands::candidates(&typed, &crate::commands::Words { players: &chat.names, op: chat.op });
+        let (_, options) = crate::commands::candidates(&typed, &chat.command_words());
         v.push(note("Pick one"));
         for o in options {
             v.push(Item { label: o.clone(), kind: Kind::Chip(Act::Pick(o)) });
@@ -1038,11 +1043,11 @@ pub fn acts(
                 let text = tidy(&text);
                 focus.fields.remove("say");
                 focus.go(Screen::Playing);
-                if let Some(cmd) = crate::commands::parse(&text) {
+                if text.starts_with('/') {
                     // alone, there's nobody to be an op among
                     let op = net.op() && !matches!(net.role, crate::net::Role::Solo);
                     let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, cheats: net.cheats_here(), now: time.elapsed_secs_f64() };
-                    crate::commands::local(cmd, &text, here);
+                    crate::commands::local(&text, here);
                 } else if !text.is_empty() {
                     chat.out.push(Say { text, place: None });
                 }
@@ -1050,7 +1055,7 @@ pub fn acts(
             Act::Complete => {
                 use crate::commands::Tab;
                 let text = focus.fields.get("say").cloned().unwrap_or_default();
-                let words = crate::commands::Words { players: &chat.names, op: chat.op };
+                let words = chat.command_words();
                 match crate::commands::tab(&text, &words) {
                     Tab::Text(t) => {
                         focus.fields.insert("say".into(), t);
@@ -1066,7 +1071,7 @@ pub fn acts(
                 focus.fields.remove("picks");
                 if !choice.is_empty() {
                     let text = focus.fields.get("say").cloned().unwrap_or_default();
-                    let words = crate::commands::Words { players: &chat.names, op: chat.op };
+                    let words = chat.command_words();
                     focus.fields.insert("say".into(), crate::commands::picked(&text, &words, &choice));
                 }
                 // back on the field

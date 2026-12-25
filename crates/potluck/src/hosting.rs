@@ -292,10 +292,7 @@ impl ServerConfig {
         if self.time.trim().is_empty() && self.base == "only" && !self.base_only.is_empty() && self.base_only.iter().all(|id| crate::creations::ON_REQUEST.contains(&id.as_str())) {
             return Some(0.5);
         }
-        match crate::commands::time_how(&format!("set {}", self.time.trim())) {
-            Ok(crate::commands::TimeHow::Set(t)) if !self.time.trim().is_empty() => Some(t),
-            _ => None,
-        }
+        crate::commands::time_named(&self.time)
     }
 
     /// The seasons this world has, when `season` limits them.
@@ -315,7 +312,7 @@ impl ServerConfig {
 
     /// The kinds of weather this world has, when `weather` limits them.
     pub fn weathers(&self) -> Vec<(crate::sky::Kind, f32)> {
-        let mut v: Vec<_> = self.weather.iter().filter_map(|n| crate::commands::weather_of(n.trim()).ok().map(|(k, s, _)| (k, s))).collect();
+        let mut v: Vec<_> = self.weather.iter().filter_map(|n| crate::commands::weather_named(n)).collect();
         v.dedup_by_key(|w| w.0);
         v
     }
@@ -369,7 +366,7 @@ impl ServerConfig {
             return Err(format!("time = \"{}\" isn't a time: day, noon, night, midnight, sunrise, sunset or a tick count", self.time));
         }
         for w in &self.weather {
-            if crate::commands::weather_of(w.trim()).is_err() {
+            if crate::commands::weather_named(w).is_none() {
                 return Err(format!("weather = \"{w}\" isn't weather: clear, cloudy, rain, thunder, snow or fog"));
             }
         }

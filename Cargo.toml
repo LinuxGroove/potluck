@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/potluck", "crates/pieces", "crates/hud", "crates/catalog", "crates/potluck-android"]
+members = ["crates/potluck", "crates/pieces", "crates/hud", "crates/catalog", "crates/commands", "crates/potluck-android"]
 # the Android app is built by its own workflow, not with everything else
-default-members = ["crates/potluck", "crates/pieces", "crates/hud", "crates/catalog"]
+default-members = ["crates/potluck", "crates/pieces", "crates/hud", "crates/catalog", "crates/commands"]
 
 [workspace.package]
 version = "0.1.0"

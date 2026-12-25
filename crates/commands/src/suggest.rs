@@ -1,0 +1,93 @@
+//! What could come next in a line being typed, and what Tab does with it.
+
+use crate::args::first;
+use crate::{Env, Kind, Node, Tree, What};
+
+/// What could come at the end of `line`, a command being typed: where the
+/// part being typed starts, and what it could be there.
+pub fn candidates<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> (usize, Vec<String>) {
+    let Some(rest) = line.strip_prefix('/') else { return (0, vec![]) };
+    if !rest.contains(char::is_whitespace) {
+        // the command itself, with its slash
+        let t = rest.to_lowercase();
+        let mut v: Vec<String> = tree.root.next.iter().filter(|n| n.offered(env) && n.label().starts_with(&t)).map(|n| format!("/{}", n.label())).collect();
+        v.sort();
+        return (0, v);
+    }
+    let mut best = (0, vec![]);
+    walk(&tree.root, line, 1, env, &mut best);
+    if best.0 == 0 { (line.len(), vec![]) } else { best }
+}
+
+fn walk<R>(node: &Node<R>, line: &str, from: usize, env: &dyn Env, best: &mut (usize, Vec<String>)) {
+    let rest = line[from..].trim_start();
+    let at = line.len() - rest.len();
+    for n in node.next.iter().filter(|n| n.offered(env)) {
+        let (offers, fits) = match &n.what {
+            What::Word(w, _) => (if !rest.contains(char::is_whitespace) && w.starts_with(&rest.to_lowercase()) { vec![w.to_string()] } else { vec![] }, false),
+            What::Arg(_, k) => (k.offers(rest, env), *k == Kind::Text),
+        };
+        // only as far along as this is the part being typed
+        if !offers.is_empty() || fits || rest.is_empty() {
+            if at > best.0 {
+                *best = (at, offers);
+            } else if at == best.0 {
+                best.1.extend(offers.into_iter().filter(|o| !best.1.contains(o)).collect::<Vec<_>>());
+            }
+        }
+        if rest.is_empty() {
+            continue;
+        }
+        let ways: Vec<usize> = match &n.what {
+            What::Word(w, others) => {
+                let t = first(rest).to_lowercase();
+                if *w == t || others.contains(&t.as_str()) { vec![t.len()] } else { vec![] }
+            }
+            What::Arg(_, k) => k.read(rest, n.run.is_some(), env).map(|v| v.into_iter().map(|(_, len)| len).collect()).unwrap_or_default(),
+        };
+        for len in ways {
+            // read, and a space after it: on to what follows
+            if rest[len..].starts_with(char::is_whitespace) {
+                if n.next.iter().all(|m| !m.offered(env)) && rest[len..].trim().is_empty() && line.len() > best.0 {
+                    *best = (line.len(), vec![]);
+                }
+                walk(n, line, at + len, env, best);
+            }
+        }
+    }
+}
+
+/// What Tab does in the chat field.
+#[derive(Debug, PartialEq)]
+pub enum Tab {
+    /// The field says this now: a word finished, or as far as the options agree.
+    Text(String),
+    /// There's a choice: a selector lists the options.
+    Pick,
+    /// Nothing to complete here.
+    Nothing,
+}
+
+/// Tab on `line`: finishes the word when one option fits, goes as far as
+/// they agree, and otherwise says to show the options.
+pub fn tab<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> Tab {
+    let (start, options) = candidates(tree, line, env);
+    match options.len() {
+        0 => Tab::Nothing,
+        1 => Tab::Text(format!("{}{} ", &line[..start], options[0])),
+        _ => {
+            let lead: Vec<char> = options[0].chars().collect();
+            let mut len = lead.len();
+            for o in &options[1..] {
+                len = len.min(lead.iter().zip(o.chars()).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count());
+            }
+            if len > line[start..].chars().count() { Tab::Text(format!("{}{}", &line[..start], lead[..len].iter().collect::<String>())) } else { Tab::Pick }
+        }
+    }
+}
+
+/// `line` with the option picked from the selector put in.
+pub fn picked<R>(tree: &Tree<R>, line: &str, env: &dyn Env, choice: &str) -> String {
+    let (start, _) = candidates(tree, line, env);
+    format!("{}{} ", &line[..start], choice)
+}

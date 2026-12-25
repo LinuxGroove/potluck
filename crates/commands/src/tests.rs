@@ -1,0 +1,163 @@
+use super::*;
+
+struct Town {
+    op: bool,
+    cheats: bool,
+    all: bool,
+    names: Vec<&'static str>,
+}
+
+impl Env for Town {
+    fn may(&self, gate: Gate) -> bool {
+        gate == Gate::Everyone || self.op
+    }
+    fn cheats(&self) -> bool {
+        self.cheats
+    }
+    fn players(&self) -> Vec<String> {
+        self.names.iter().map(|n| n.to_string()).collect()
+    }
+    fn knows_everyone(&self) -> bool {
+        self.all
+    }
+    fn is_item(&self, name: &str) -> bool {
+        ["stone", "stone bricks", "iron pickaxe"].contains(&name.to_lowercase().as_str())
+    }
+    fn items(&self, typed: &str) -> Vec<String> {
+        ["Stone", "Stone bricks", "Iron pickaxe"].iter().filter(|i| i.to_lowercase().starts_with(&typed.to_lowercase())).map(|i| i.to_string()).collect()
+    }
+}
+
+fn town(op: bool) -> Town {
+    Town { op, cheats: true, all: true, names: vec!["Ken", "Ken V", "Ken Stone", "Bo", "bo"] }
+}
+
+const COUNT: Kind = Kind::Whole { min: 1, max: 999, offer: &["1", "64"] };
+const ON: Kind = Kind::Choice(&[("on", &["true"]), ("off", &["false"])]);
+
+fn tree() -> Tree<&'static str> {
+    Tree::new([
+        word("msg").or(&["w"]).about("only they see them").then(arg("NAME", Kind::Player).then(arg("words", Kind::Text).runs("msg"))),
+        word("give").needs(Gate::World).cheat().about("gives things").then(arg("NAME", Kind::Player).then(arg("ITEM", Kind::Item).runs("give").then(arg("N", COUNT).runs("give")))),
+        word("tp").then(arg("X Y Z", Kind::Spot).runs("spot")).then(arg("X Z", Kind::Column).runs("column")).then(arg("NAME", Kind::Player).runs("to").then(arg("OTHER", Kind::Player).needs(Gate::World).runs("send"))),
+        word("fly").about("fly, or land").runs("fly").then(arg("on|off", ON).runs("fly")).then(arg("NAME", Kind::Player).shown_to(Gate::World).runs("let").then(arg("on|off", ON).runs("let"))),
+    ])
+}
+
+fn fails(line: &str, env: &Town) -> Failure {
+    tree().read(line, env).unwrap().unwrap_err()
+}
+
+#[test]
+fn a_line_is_read_word_by_word_with_names_of_many_words() {
+    let (t, e) = (tree(), town(true));
+    let ok = |l: &str| t.read(l, &e).unwrap().unwrap();
+    assert!(t.read("hello / there", &e).is_none());
+    let r = ok("/give ken v stone bricks 5");
+    assert_eq!((r.run, r.args.text("NAME"), r.args.text("ITEM"), r.args.whole("N"), r.gated), ("give", "Ken V".into(), "stone bricks".into(), Some(5), true));
+    // the longest name is Ken Stone, but then there'd be nothing to give
+    assert_eq!(ok("/give Ken Stone").args.text("NAME"), "Ken");
+    assert_eq!(ok("/give \"Ken Stone\" iron_pickaxe").args.text("ITEM"), "iron pickaxe");
+    assert_eq!(ok("/W Ken  hi  there ").args.text("words"), "hi  there");
+    assert_eq!(ok("/w Ken hi").name, "msg");
+    assert_eq!(ok("/tp ~ ~2 -3").args.spot("X Y Z"), Some((Coord::On(0.0), Some(Coord::On(2.0)), Coord::At(-3.0))));
+    assert_eq!(ok("/tp 1 2").run, "column");
+    assert_eq!(ok("/tp Ken V Ken").run, "send");
+    assert_eq!(ok("/fly ON").args.choice("on|off"), Some("on"));
+    assert_eq!(ok("/fly ken false").args.choice("on|off"), Some("off"));
+}
+
+#[test]
+fn a_failure_says_where_and_what_was_expected() {
+    let e = town(true);
+    let f = fails("/give Ken iron_pickaxe lots", &e);
+    assert_eq!((f.at.clone(), f.why.clone(), f.node.clone()), (23..27, Why::Wrong, vec!["give", "NAME", "ITEM"]));
+    assert_eq!(f.to_string(), "N: expected a whole number from 1 to 999, got \"lots\". /give NAME ITEM [N]");
+    assert!(f.marked("/give Ken iron_pickaxe lots").contains("\n                       ^^^^ N: expected"));
+    assert_eq!(fails("/give Kenny stone", &e).to_string(), "Nobody called Kenny is here.");
+    assert_eq!(fails("/give Bo stone", &e).why, Why::Several(2, "Bo".into()));
+    assert_eq!(fails("/give Ken gold", &e).to_string(), "There's no gold to give.");
+    assert_eq!(fails("/give Ken", &e).why, Why::Short);
+    assert_eq!(fails("/tp 1 2 3 4", &e).why, Why::TooMuch);
+    assert_eq!(fails("/nope", &e).to_string(), "There's no /nope. /help lists the commands.");
+    assert!(fails("/", &e).to_string().contains("after the slash"));
+}
+
+#[test]
+fn what_isnt_yours_is_neither_run_nor_offered() {
+    let (t, e) = (tree(), town(false));
+    assert_eq!(fails("/give Ken stone", &e).why, Why::NotAllowed);
+    assert_eq!(fails("/tp Ken Ken", &e).why, Why::NotAllowed);
+    // nor does it say who isn't here
+    assert_eq!(fails("/tp Ken Nobody", &e).why, Why::NotAllowed);
+    assert_eq!(candidates(&t, "/", &e).1, ["/fly", "/msg", "/tp"]);
+    assert!(candidates(&t, "/give ", &e).1.is_empty());
+    assert_eq!(candidates(&t, "/fly ", &e).1, ["on", "off"]);
+    assert_eq!(t.help(&e).iter().map(|h| h.how.as_str()).collect::<Vec<_>>(), ["/msg NAME words", "/fly [on|off]"]);
+    let no = Town { cheats: false, ..town(true) };
+    assert_eq!(fails("/give Ken stone", &no).why, Why::NoCheats);
+}
+
+#[test]
+fn a_guests_game_takes_names_it_doesnt_know() {
+    let (t, e) = (tree(), Town { all: false, ..town(false) });
+    let ok = |l: &str| t.read(l, &e).unwrap().unwrap();
+    assert_eq!(ok("/tp Mary Jane").args.text("NAME"), "Mary Jane");
+    assert_eq!(ok("/tp 7").args.text("NAME"), "7");
+    assert_eq!(ok("/msg Zed hi").args.text("words"), "hi");
+    assert_eq!(fails("/tp 1 2 3 4", &e).why, Why::TooMuch);
+}
+
+#[test]
+fn tab_finishes_offers_or_says_nothing() {
+    let (t, e) = (tree(), town(true));
+    assert_eq!(tab(&t, "/gi", &e), Tab::Text("/give ".into()));
+    assert_eq!(tab(&t, "/give ", &e), Tab::Pick);
+    assert_eq!(tab(&t, "/give Ken i", &e), Tab::Text("/give Ken Iron pickaxe ".into()));
+    assert_eq!(candidates(&t, "/give Ken stone br", &e), (10, vec!["Stone bricks".into()]));
+    assert_eq!(candidates(&t, "/give Ken V stone ", &e), (18, vec!["1".into(), "64".into()]));
+    assert_eq!(candidates(&t, "/msg Ken V ", &e).1, Vec::<String>::new());
+    assert_eq!(picked(&t, "/give k", &e, "Ken V"), "/give Ken V ");
+}
+
+/// Whatever is typed, reading it neither stops the game nor runs long, a
+/// failure points inside the line, and each thing offered can be typed.
+#[test]
+fn any_line_at_all_is_safe_to_read() {
+    let t = tree();
+    let bits = ["/", "give", "tp", "fly", "msg", "Ken", "Ken V", "Bo", "stone", "\"", "\"Ken V\"", "é", "~", "~1", "-3", "1e9", "on", " ", "  ", "\u{3000}", "🙂", "999", "NaN"];
+    let mut n = 7u64;
+    for i in 0..20_000 {
+        let e = Town { all: i % 3 != 0, cheats: i % 7 != 0, ..town(i % 2 == 0) };
+        let mut line = String::from("/");
+        for _ in 0..(i % 8) {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            line.push_str(bits[(n >> 33) as usize % bits.len()]);
+            if n >> 40 & 1 == 0 {
+                line.push(' ');
+            }
+        }
+        if let Some(Err(f)) = t.read(&line, &e) {
+            assert!(f.at.end <= line.len() && !f.to_string().is_empty() && !f.marked(&line).is_empty(), "{line:?}");
+        }
+        let (start, offers) = candidates(&t, &line, &e);
+        assert!(line.is_char_boundary(start), "{line:?}");
+        for o in offers {
+            let l = picked(&t, &line, &e, &o);
+            if let Some(Err(f)) = t.read(&l, &e) {
+                // what was offered is never itself the part that's wrong
+                assert!(f.at.start >= start + o.len() || matches!(f.why, Why::Several(..) | Why::NoCheats) || f.at.start < start, "{l:?}: {f}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_list_has_every_command_whoever_its_for() {
+    let list = tree().list();
+    assert_eq!(list.iter().map(|l| l.name).collect::<Vec<_>>(), ["msg", "give", "tp", "fly"]);
+    assert_eq!((list[0].also, list[0].gated, list[0].cheat), (&["w"][..], false, false));
+    assert!(list[1].gated && list[1].cheat && list[1].lines[0].how == "/give NAME ITEM [N]");
+    // with nothing said about it, it's still there with how to type it
+    assert!(list[2].lines[0].how.contains("/tp X Z") && list[2].lines[0].what.is_empty(), "{:?}", list[2]);
+}

@@ -1,0 +1,219 @@
+//! Reading a line by the tree, and saying where it went wrong.
+
+use crate::args::{Args, either, first};
+use crate::{Env, Kind, Node, Tree, What};
+
+/// What was wrong with a line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Why {
+    /// There's no such command.
+    Unknown,
+    /// It ends before it says enough.
+    Short,
+    /// Something else should be here.
+    Wrong,
+    /// It should have ended before this.
+    TooMuch,
+    Nobody(String),
+    /// Two or more here have that name.
+    Several(usize, String),
+    NoItem(String),
+    /// Not this player's to run.
+    NotAllowed,
+    /// The world has cheats off.
+    NoCheats,
+}
+
+/// Where a line stopped making sense, and what should have been there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    /// The words and arguments read before it.
+    pub node: Vec<&'static str>,
+    /// Which part of the line it's about, in bytes.
+    pub at: std::ops::Range<usize>,
+    /// Each thing that could have been there: its label, and what it is.
+    pub expected: Vec<(&'static str, String)>,
+    pub got: String,
+    pub why: Why,
+    /// How the command is typed.
+    pub usage: String,
+}
+
+impl Failure {
+    /// The line with a mark under the part that's wrong, for a console.
+    pub fn marked(&self, line: &str) -> String {
+        let before = line.get(..self.at.start).unwrap_or(line).chars().count();
+        let wide = line.get(self.at.clone()).map_or(0, |s| s.chars().count()).max(1);
+        format!("{line}\n{}{} {self}", " ".repeat(before), "^".repeat(wide))
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let wanted = || {
+            let mut kinds: Vec<String> = vec![];
+            for (_, w) in &self.expected {
+                if !kinds.contains(w) {
+                    kinds.push(w.clone());
+                }
+            }
+            either(&kinds)
+        };
+        // an argument says which one it is
+        let label = match self.expected.as_slice() {
+            [(l, w)] if l != w => format!("{l}: "),
+            _ => String::new(),
+        };
+        let usage = if self.usage.is_empty() { String::new() } else { format!(" {}", self.usage) };
+        match &self.why {
+            Why::Unknown if self.got.is_empty() => write!(f, "Type a command after the slash. /help lists them."),
+            Why::Unknown => write!(f, "There's no /{}. /help lists the commands.", self.got),
+            Why::Short => write!(f, "{label}expected {}.{usage}", wanted()),
+            Why::Wrong => write!(f, "{label}expected {}, got \"{}\".{usage}", wanted(), self.got),
+            Why::TooMuch => write!(f, "\"{}\" is more than it takes.{usage}", self.got),
+            Why::Nobody(name) => write!(f, "Nobody called {name} is here."),
+            Why::Several(n, name) => write!(f, "{n} players here are called {name}."),
+            Why::NoItem(name) => write!(f, "There's no {name} to give."),
+            Why::NotAllowed => write!(f, "Only ops can do that here."),
+            Why::NoCheats => write!(f, "Cheats are off in this world."),
+        }
+    }
+}
+
+/// A line that reads as a command.
+#[derive(Clone, Debug)]
+pub struct Read<R> {
+    pub run: R,
+    pub args: Args,
+    /// The command's own name, whichever way it was typed.
+    pub name: &'static str,
+    /// Some of it isn't for everyone.
+    pub gated: bool,
+}
+
+impl<R: Clone> Tree<R> {
+    /// What a line starting with a slash asks for. None when it doesn't
+    /// start with one, so it's something to say.
+    pub fn read(&self, line: &str, env: &dyn Env) -> Option<Result<Read<R>, Failure>> {
+        let start = line.len() - line.trim_start().len();
+        line[start..].strip_prefix('/')?;
+        let mut reading = Reading { line, env, tree: self, best: None };
+        let out = reading.go(&self.root, start + 1, &mut vec![], &mut Args::default(), false);
+        Some(out.ok_or_else(|| reading.best.take().expect("a line that isn't read has a reason")))
+    }
+}
+
+struct Reading<'a, R> {
+    line: &'a str,
+    env: &'a dyn Env,
+    tree: &'a Tree<R>,
+    /// The failure furthest along the line so far.
+    best: Option<Failure>,
+}
+
+impl<R: Clone> Reading<'_, R> {
+    fn go(&mut self, node: &Node<R>, from: usize, path: &mut Vec<&'static str>, args: &mut Args, gated: bool) -> Option<Read<R>> {
+        let rest = self.line[from..].trim_start();
+        let at = self.line.len() - rest.len();
+        if rest.trim_end().is_empty() {
+            if let Some(run) = &node.run {
+                return Some(Read { run: run.clone(), args: args.clone(), name: path.first().copied().unwrap_or(""), gated });
+            }
+            let expected = node.next.iter().filter(|n| n.offered(self.env)).flat_map(expects).collect();
+            self.fail(path, at..at, expected, if path.is_empty() { Why::Unknown } else { Why::Short });
+            return None;
+        }
+        let typed = first(rest);
+        let span = at..at + typed.len();
+        let mut wanted = vec![];
+        for n in &node.next {
+            // the ways this part of the line can be read as `n`
+            let ways = match &n.what {
+                What::Word(w, others) => {
+                    let t = typed.to_lowercase();
+                    if *w == t || others.contains(&t.as_str()) { Ok(vec![(None, typed.len())]) } else { Err(Why::Wrong) }
+                }
+                What::Arg(l, kind) => kind.read(rest, n.run.is_some(), self.env).map(|v| v.into_iter().map(|(v, len)| (Some((*l, v)), len)).collect()),
+            };
+            let ways = match ways {
+                Ok(w) => w,
+                Err(Why::Wrong) => {
+                    if n.offered(self.env) {
+                        wanted.extend(expects(n));
+                    }
+                    continue;
+                }
+                Err(why) => {
+                    // whoever may not use it hears that, not who's here
+                    let why = if self.env.may(n.gate) { why } else { Why::NotAllowed };
+                    self.fail(path, span.clone(), expects(n), why);
+                    continue;
+                }
+            };
+            if n.cheat && !self.env.cheats() {
+                self.fail(path, span.clone(), vec![], Why::NoCheats);
+                continue;
+            }
+            if !self.env.may(n.gate) {
+                self.fail(path, span.clone(), vec![], Why::NotAllowed);
+                continue;
+            }
+            for (value, len) in ways {
+                path.push(n.label());
+                let kept = value.is_some();
+                args.0.extend(value);
+                let done = self.go(n, at + len, path, args, gated || n.gate != crate::Gate::Everyone);
+                if done.is_some() {
+                    return done;
+                }
+                path.pop();
+                if kept {
+                    args.0.pop();
+                }
+            }
+        }
+        let why = if path.is_empty() {
+            Why::Unknown
+        } else if node.next.iter().all(|n| !n.offered(self.env)) {
+            Why::TooMuch
+        } else {
+            Why::Wrong
+        };
+        if !wanted.is_empty() || why == Why::TooMuch {
+            self.fail(path, span, wanted, why);
+        }
+        None
+    }
+
+    /// Keeps the failure that got furthest. Of two as far along, one that
+    /// says what's wrong with a name beats "something else goes here", and
+    /// two of those say both.
+    fn fail(&mut self, path: &[&'static str], at: std::ops::Range<usize>, expected: Vec<(&'static str, String)>, why: Why) {
+        let loose = |w: &Why| matches!(w, Why::Wrong | Why::TooMuch | Why::Short | Why::Unknown);
+        if let Some(b) = &mut self.best {
+            if b.at.start > at.start || b.at.start == at.start && loose(&why) && !loose(&b.why) {
+                return;
+            }
+            if b.at.start == at.start && b.why == why && why == Why::Wrong {
+                b.expected.extend(expected);
+                return;
+            }
+            // the first thing a name got wrong is what's said
+            if b.at.start == at.start && !loose(&b.why) {
+                return;
+            }
+        }
+        let got = self.line[at.clone()].chars().take(20).collect();
+        let usage = path.first().and_then(|n| self.tree.usage(n, self.env)).unwrap_or_default();
+        self.best = Some(Failure { node: path.to_vec(), at, expected, got, why, usage });
+    }
+}
+
+/// What `n` would be, one entry for each word it could be.
+fn expects<R>(n: &Node<R>) -> Vec<(&'static str, String)> {
+    match &n.what {
+        What::Word(w, _) => vec![(w, w.to_string())],
+        What::Arg(_, Kind::Choice(all)) => all.iter().map(|(w, _)| (*w, w.to_string())).collect(),
+        What::Arg(l, k) => vec![(l, k.expects())],
+    }
+}
