@@ -231,6 +231,12 @@ pub fn help(op: bool) -> Vec<Help> {
     TREE.help(&Words { players: &[], op, cheats: true, everyone: false })
 }
 
+/// Every command there is, for the website's field guide.
+#[cfg(test)]
+pub fn list() -> Vec<potluck_commands::Listed> {
+    TREE.list()
+}
+
 /// What the player's own game needs to run a command.
 pub struct Here<'a> {
     pub chat: &'a mut Chat,

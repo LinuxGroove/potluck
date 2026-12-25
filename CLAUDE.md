@@ -89,7 +89,7 @@ Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for ru
 | `creations/` | The base game's creations (each folder listed in `BASE` in `creations.rs` is embedded at build time), `AGENTS.md` (the API, copied into every remix) and the API's types |
 | `snap/`, `packaging/potluck-server/snap/` | The game's snap and the server's (with Caddy for `domain`); `tools/snap-project.sh` makes the project folder for the server's and the players'. The market's snap is built in the private `LinuxGroove/potluck-market` repository |
 | `docs/api.md` | The creation API's modules, limits and the promise that goes with them |
-| `site/`, `tools/website.py`, `tools/sitelib/` | The website: the hand-written pages, and the field guide (every block, item, creature, recipe and base creation) and the creation API made from what `site.rs` exports; published by `.github/workflows/site.yml` (site/README.md) |
+| `site/`, `tools/website.py`, `tools/sitelib/` | The website: the hand-written pages, and the field guide (every block, item, creature, recipe, command and base creation) and the creation API made from what `site.rs` exports; published by `.github/workflows/site.yml` (site/README.md) |
 | `docs/hosting.md` | Hosting: measured costs of a world, a player and a creation, minimum machines, deploying worlds and the market, the scaling plan and the code changes it needs |
 
 ## How the game is built
