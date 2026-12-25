@@ -1407,11 +1407,19 @@ pub fn prepare() -> Prepared {
             }
         }
     }
+    // the four atlases take most of the time (their mips), so each has a thread
+    let (color, normal, rough, glow) = std::thread::scope(|s| {
+        let color = s.spawn(|| atlas_image(&colors, full, true, "block color atlas"));
+        let normal = s.spawn(|| atlas_image(&normals, full, false, "block normal atlas"));
+        let rough = s.spawn(|| atlas_image(&roughs, full, false, "block roughness atlas"));
+        let glow = atlas_image(&glows, full, true, "block glow atlas");
+        (color.join().expect("atlas"), normal.join().expect("atlas"), rough.join().expect("atlas"), glow)
+    });
     Prepared {
-        color: atlas_image(&colors, full, true, "block color atlas"),
-        normal: atlas_image(&normals, full, false, "block normal atlas"),
-        rough: atlas_image(&roughs, full, false, "block roughness atlas"),
-        glow: atlas_image(&glows, full, true, "block glow atlas"),
+        color,
+        normal,
+        rough,
+        glow,
         tiles,
         icons,
         cubes,
