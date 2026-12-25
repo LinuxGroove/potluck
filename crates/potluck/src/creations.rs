@@ -282,6 +282,12 @@ impl Creation {
         [crate::photos::taken(&self.id), crate::photos::file(&self.id)].into_iter().find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 4 * 1024 * 1024))
     }
 
+    /// Whether its maker put a cover picture in its folder, which is never
+    /// used and there's no other, so its page can say so.
+    pub fn stray_cover(&self) -> bool {
+        self.editable() && !crate::photos::taken(&self.id).is_file() && self.dir.as_ref().is_some_and(|d| ["cover.png", "cover.jpg"].iter().any(|f| d.join(f).is_file()))
+    }
+
     pub fn payload(&self) -> Payload {
         Payload {
             format: 1,
