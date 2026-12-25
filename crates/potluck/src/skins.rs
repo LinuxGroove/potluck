@@ -180,7 +180,7 @@ pub static LOOKS: [Look; 4] = [
     preset("rambler", "Rambler", [0, 1, 0, 3, 0, 3, 0, 0, 8, 13, 11, 1, 12]),
     // cropped black hair and a full beard, denim overalls over a mustard
     // shirt with its sleeves rolled, and dark work boots
-    preset("tinker", "Tinker", [0, 6, 1, 0, 4, 0, 0, 1, 10, 17, 5, 1, 3]),
+    preset("tinker", "Tinkerer", [0, 6, 1, 0, 4, 0, 0, 1, 10, 17, 5, 1, 3]),
     // long dark hair with a flower in it, a rose blouse with a cream
     // collar, sage trousers and yellow wellies
     preset("gardener", "Gardener", [1, 4, 3, 1, 0, 1, 3, 2, 15, 1, 9, 2, 18]),
