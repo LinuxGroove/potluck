@@ -5696,6 +5696,12 @@ impl Scripts {
             .collect()
     }
 
+    /// The level a player's XP comes to.
+    pub fn level_of(&self, pid: u32) -> u32 {
+        let sh = self.shared.lock().unwrap();
+        xp_level(sh.names.get(&pid).and_then(|n| sh.store.xp.get(n)).copied().unwrap_or(0)).0
+    }
+
     /// Each player's XP, for those whose XP changed (or who just came).
     pub fn xp_changes(&mut self) -> Vec<(u32, u32)> {
         let mut sh = self.shared.lock().unwrap();

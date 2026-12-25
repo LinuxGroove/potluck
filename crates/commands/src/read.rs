@@ -1,7 +1,7 @@
 //! Reading a line by the tree, and saying where it went wrong.
 
-use crate::args::{Args, either, first};
-use crate::{Env, Kind, Node, Tree, What};
+use crate::args::{Args, Value, either, first};
+use crate::{Env, Gate, Kind, Node, Tree, What};
 
 /// What was wrong with a line.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,8 +18,10 @@ pub enum Why {
     /// Two or more here have that name.
     Several(usize, String),
     NoItem(String),
-    /// Not this player's to run.
-    NotAllowed,
+    /// What's wrong with a selector.
+    Selector(String),
+    /// Not this player's to run, but whoever this lets in.
+    NotAllowed(Gate),
     /// The world has cheats off.
     NoCheats,
 }
@@ -78,7 +80,9 @@ impl std::fmt::Display for Failure {
             Why::Nobody(name) => write!(f, "Nobody called {name} is here."),
             Why::Several(n, name) => write!(f, "{n} players here are called {name}."),
             Why::NoItem(name) => write!(f, "There's no {name} to give."),
-            Why::NotAllowed => write!(f, "Only ops can do that here."),
+            Why::Selector(why) => write!(f, "{why}"),
+            Why::NotAllowed(Gate::Owner) => write!(f, "Only whoever owns this world can do that."),
+            Why::NotAllowed(_) => write!(f, "Only ops can do that here."),
             Why::NoCheats => write!(f, "Cheats are off in this world."),
         }
     }
@@ -149,7 +153,7 @@ impl<R: Clone> Reading<'_, R> {
                 }
                 Err(why) => {
                     // whoever may not use it hears that, not who's here
-                    let why = if self.env.may(n.gate) { why } else { Why::NotAllowed };
+                    let why = if self.env.may(n.gate) { why } else { Why::NotAllowed(n.gate) };
                     self.fail(path, span.clone(), expects(n), why, gated || n.gated());
                     continue;
                 }
@@ -160,15 +164,16 @@ impl<R: Clone> Reading<'_, R> {
                 continue;
             }
             if !self.env.may(n.gate) {
-                self.fail(path, span.clone(), vec![], Why::NotAllowed, gated || n.gated());
+                self.fail(path, span.clone(), vec![], Why::NotAllowed(n.gate), gated || n.gated());
                 self.named(path, n);
                 continue;
             }
             for (value, len) in ways {
                 path.push(n.label());
                 let kept = value.is_some();
+                let asks = matches!(value, Some((_, Value::Select(_))));
                 args.0.extend(value);
-                let done = self.go(n, at + len, path, args, gated || n.gate != crate::Gate::Everyone);
+                let done = self.go(n, at + len, path, args, gated || asks || n.gate != Gate::Everyone);
                 if done.is_some() {
                     return done;
                 }

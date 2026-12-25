@@ -36,6 +36,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use potluck_commands::{arg, word, Args, Env, Gate, Kind, Node, Tree};
 pub use potluck_commands::{Coord, Failure, Help, Tab, Why};
+use potluck_commands::{Base, Selector, Sort};
 
 use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
@@ -116,12 +117,16 @@ type Does = fn(&Args) -> Command;
 /// Every command, in the order `/help` lists them. What's typed, what goes
 /// wrong, Tab, `/help` and who may all come from here (docs/commands-plan.md).
 static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
-    use Kind::{Column, Item, Player, Span, Spot, Text};
+    use Kind::{Column, Item, Player, Players, Span, Spot, Text};
     fn cmd(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about)
     }
     fn ops(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about).needs(Gate::World).cheat()
+    }
+    // one op can't make more, so a bad one stays one
+    fn owner(name: &'static str, about: &'static str) -> Node<Does> {
+        word(name).about(about).needs(Gate::Owner).cheat()
     }
     fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
         arg(label, kind).runs(does)
@@ -136,32 +141,34 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .cheat()
             .then(end("X Y Z", Spot, |a| spot(a, "X Y Z")))
             .then(end("X Z", Column, |a| spot(a, "X Z")))
-            .then(end("NAME", Player, |a| Command::TpTo(a.text("NAME"))).then(end("OTHER", Player, |a| Command::TpSend { name: a.text("NAME"), to: a.text("OTHER") }).needs(Gate::World).about("sends NAME to OTHER; ops go anywhere"))),
+            .then(end("NAME", Player, |a| Command::TpTo(a.text("NAME"))))
+            // several at once only with somewhere to go
+            .then(arg("NAME", Players).then(end("OTHER", Player, |a| Command::TpSend { name: a.text("NAME"), to: a.text("OTHER") }).needs(Gate::World).about("sends NAME to OTHER; ops go anywhere"))),
         cmd("gamemode", "switch, as in Settings; spectators float and watch")
             .cheat()
             .then(
                 end("survival|creative", MODES, |a| Command::Mode { survival: a.choice("survival|creative") == Some("survival") })
-                    .then(end("NAME", Player, |a| Command::ModeOf { survival: a.choice("survival|creative") == Some("survival"), name: a.text("NAME") }).needs(Gate::World).about("keeps NAME in that mode")),
+                    .then(end("NAME", Players, |a| Command::ModeOf { survival: a.choice("survival|creative") == Some("survival"), name: a.text("NAME") }).needs(Gate::World).about("keeps NAME in that mode")),
             )
             .then(word("spectator").or(&["sp", "3"]).runs(|_| Command::Spectate)),
         cmd("fly", "fly, or land; creative, or when an op says")
             .runs(fly)
             .then(end("on|off", ON_OFF, fly))
-            .then(end("NAME", Player, fly).shown_to(Gate::World).about("lets them fly, or not").then(end("on|off", ON_OFF, fly))),
+            .then(end("NAME", Players, fly).shown_to(Gate::World).about("lets them fly, or not").then(end("on|off", ON_OFF, fly))),
         cmd("find", "look in the chests near you for something, and put things away").runs(|_| Command::Find),
         cmd("home", "back to your Hearthstone, after a short wait").runs(|_| Command::Home),
         cmd("lobby", "on a server of many worlds: back to the Lobby").or(&["hub"]).runs(|_| Command::Lobby),
         cmd("worlds", "on a server of many worlds: the list").runs(|_| Command::Worlds),
         cmd("world", "on a server of many worlds: off to one").or(&["server"]).then(end("WORLD", Text, |a| Command::World(a.text("WORLD")))),
         word("help").about("every command you may use, or more about one").or(&["?"]).runs((|_| Command::Help) as Does).then(end("COMMAND", Text, |a| Command::HelpOf(a.text("COMMAND")))),
-        ops("op", "makes them an op until they leave").then(end("NAME", Player, |a| Command::Op(a.text("NAME")))),
-        ops("deop", "makes them not an op").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
-        ops("give", "puts N of an item in their pockets").then(arg("NAME", Player).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
-        ops("kit", "gives them (or you) the world's starting kit").runs(|a| Command::Kit(a.text("NAME"))).then(end("NAME", Player, |a| Command::Kit(a.text("NAME")))),
-        ops("heal", "fills their health, or yours").runs(|a| Command::Heal(a.text("NAME"))).then(end("NAME", Player, |a| Command::Heal(a.text("NAME")))),
-        ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Player, |a| Command::Feed(a.text("NAME")))),
+        owner("op", "makes them an op until they leave; only the world's owner can").then(end("NAME", Player, |a| Command::Op(a.text("NAME")))),
+        owner("deop", "makes them not an op; only the world's owner can").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
+        ops("give", "puts N of an item in their pockets").then(arg("NAME", Players).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
+        ops("kit", "gives them (or you) the world's starting kit").runs(|a| Command::Kit(a.text("NAME"))).then(end("NAME", Players, |a| Command::Kit(a.text("NAME")))),
+        ops("heal", "fills their health, or yours").runs(|a| Command::Heal(a.text("NAME"))).then(end("NAME", Players, |a| Command::Heal(a.text("NAME")))),
+        ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Players, |a| Command::Feed(a.text("NAME")))),
         // where someone is isn't the game's to change, so not a cheat
-        word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Player).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
+        word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Players).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
         // looking changes nothing, so it works with cheats off
         word("log").needs(Gate::World).about("what's been run here, the newest first").runs(log as Does).then(end("FILTERS", LOG, log)),
         ops("time", "the time of day, by a word or in ticks (30s and 0.5d work too); a day is 24000 ticks, or 20 minutes")
@@ -213,6 +220,8 @@ pub struct Words<'a> {
     pub players: &'a [String],
     /// This player is an op.
     pub op: bool,
+    /// It's this player's world.
+    pub owner: bool,
     /// The world has cheats.
     pub cheats: bool,
     /// `players` is everyone. A guest's game may not know them all.
@@ -221,7 +230,11 @@ pub struct Words<'a> {
 
 impl Env for Words<'_> {
     fn may(&self, gate: Gate) -> bool {
-        gate == Gate::Everyone || self.op
+        match gate {
+            Gate::Everyone => true,
+            Gate::World => self.op,
+            Gate::Owner => self.owner,
+        }
     }
     fn cheats(&self) -> bool {
         self.cheats
@@ -247,8 +260,8 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 }
 
 /// The commands a player may type, and what each does, for `/help`.
-pub fn help(op: bool) -> Vec<Help> {
-    TREE.help(&Words { players: &[], op, cheats: true, everyone: false })
+pub fn help(op: bool, owner: bool) -> Vec<Help> {
+    TREE.help(&Words { players: &[], op, owner, cheats: true, everyone: false })
 }
 
 /// Every command there is, for the website's field guide.
@@ -312,7 +325,7 @@ pub fn kept_line(survival: bool) -> &'static str {
 /// What a command's words are for the party alone: they go through the
 /// market, so this world's host never gets them.
 pub fn party(text: &str) -> Option<String> {
-    let w = Words { players: &[], op: false, cheats: true, everyone: false };
+    let w = Words { players: &[], op: false, owner: false, cheats: true, everyone: false };
     match read(text, &w) {
         Some(Ok(Command::Party(words))) => Some(words),
         _ => None,
@@ -321,7 +334,7 @@ pub fn party(text: &str) -> Option<String> {
 
 /// Whether the answer to this may be a trip this game takes.
 pub fn asks_to_go(text: &str) -> bool {
-    let w = Words { players: &[], op: false, cheats: true, everyone: false };
+    let w = Words { players: &[], op: true, owner: false, cheats: true, everyone: false };
     matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
 }
 
@@ -413,11 +426,16 @@ pub struct Player {
     pub kept: Option<bool>,
     /// They may fly.
     pub fly: bool,
+    /// Watching: they float and touch nothing.
+    pub watching: bool,
+    /// Their level, from XP.
+    pub level: u32,
     /// What a trip goes by for them (`Net::trip_rules`).
     pub trips: (bool, bool),
 }
 
 /// A command someone sent, and what the host knows to answer it.
+#[derive(Clone, Copy)]
 pub struct Asked<'a> {
     pub who: Speaker<'a>,
     pub text: &'a str,
@@ -533,11 +551,24 @@ pub fn weather_named(word: &str) -> Option<(crate::sky::Kind, f32)> {
     })
 }
 
+/// A player by their id where a name goes, for ones a selector found (two
+/// can share a name). Nobody can type it: a line's control letters go.
+fn by_id(id: u32) -> String {
+    format!("\u{1}{id}")
+}
+
+fn named<'a>(here: &'a [Player], name: &str) -> Option<&'a Player> {
+    match name.strip_prefix('\u{1}') {
+        Some(id) => here.iter().find(|p| Ok(p.id) == id.parse()),
+        None => here.iter().find(|p| p.name.trim() == name),
+    }
+}
+
 /// The player a command named, or whoever typed it when it named nobody.
 /// (The console isn't a player, though it's among `here` to have ops' rights.)
 fn whom<'a>(here: &'a [Player], who: &Speaker, name: &str) -> Result<&'a Player, String> {
-    let found = if name.is_empty() { here.iter().find(|p| p.id == who.id) } else { here.iter().find(|p| p.name.trim() == name) };
-    found.ok_or_else(|| "Say who: that needs a player's name.".into())
+    let found = if name.is_empty() { here.iter().find(|p| p.id == who.id) } else { named(here, name) };
+    found.filter(|p| p.id != crate::chat::CONSOLE).ok_or_else(|| "Say who: that needs a player's name.".into())
 }
 
 /// A line as the host reads it, before anything's decided.
@@ -546,31 +577,96 @@ pub struct Heard {
     pub name: Option<&'static str>,
     /// It isn't for everyone.
     pub gated: bool,
-    /// Everyone it names.
-    pub names: Vec<String>,
-    /// What it asks for, or what's wrong with it.
-    pub what: Result<Command, Failure>,
+    /// Everyone it's about, by id.
+    pub about: Vec<u32>,
+    /// What it asks for, once for each player its selector found, or what's
+    /// wrong with it.
+    pub what: Result<Vec<Command>, String>,
 }
 
 /// Reads a line someone sent.
 pub fn hear(ask: &Asked) -> Option<Heard> {
-    let players: Vec<String> = ask.here.iter().map(|p| p.name.clone()).collect();
+    let players: Vec<String> = ask.here.iter().filter(|p| p.id != crate::chat::CONSOLE).map(|p| p.name.clone()).collect();
     let op = ask.here.iter().any(|p| p.id == ask.who.id && p.op);
-    Some(match TREE.read(ask.text, &Words { players: &players, op, cheats: ask.cheats, everyone: true })? {
-        Ok(r) => Heard { name: Some(r.name), gated: r.gated, names: r.args.players().map(str::to_string).collect(), what: Ok((r.run)(&r.args)) },
-        Err(f) => Heard { name: f.name, gated: f.gated, names: vec![], what: Err(f) },
-    })
+    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: ask.owner == Some(ask.who.id), cheats: ask.cheats, everyone: true })? {
+        Ok(r) => r,
+        Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()) }),
+    };
+    // each selector in turn is asked who it finds
+    let mut lines = vec![r.args];
+    while let Some((label, s)) = lines.first().and_then(|a| a.selector()) {
+        match find(s, ask) {
+            Ok(found) => lines = lines.iter().flat_map(|a| found.iter().map(|p| a.with(label, &by_id(p.id)))).collect(),
+            Err(why) => return Some(Heard { name: Some(r.name), gated: r.gated, about: vec![], what: Err(why) }),
+        }
+    }
+    let mut about: Vec<u32> = vec![];
+    for p in lines.iter().flat_map(|a| a.players()).filter_map(|n| named(ask.here, n)) {
+        if !about.contains(&p.id) {
+            about.push(p.id);
+        }
+    }
+    Some(Heard { name: Some(r.name), gated: r.gated, about, what: Ok(lines.iter().map(|a| (r.run)(a)).collect()) })
+}
+
+/// Everyone a selector finds, in its order: at least one.
+fn find<'a>(s: &Selector, ask: &Asked<'a>) -> Result<Vec<&'a Player>, String> {
+    let own = ask.here.iter().find(|p| p.id == ask.who.id && p.id != crate::chat::CONSOLE);
+    if own.is_none() && s.base == Base::Me {
+        return Err("The console isn't a player: name one.".into());
+    }
+    if own.is_none() && s.needs_place() {
+        return Err("The console is nowhere: say where from with x, y and z.".into());
+    }
+    let from = own.map_or(Vec3::ZERO, |p| p.pos);
+    let from = Vec3::new(s.at[0].unwrap_or(from.x), s.at[1].unwrap_or(from.y), s.at[2].unwrap_or(from.z));
+    let is = |all: &[potluck_commands::Is], hit: &dyn Fn(&str) -> bool| {
+        // any of those it may be, and none of those it may not
+        let (not, may): (Vec<_>, Vec<_>) = all.iter().partition(|i| i.not);
+        (may.is_empty() || may.iter().any(|i| hit(&i.what))) && !not.iter().any(|i| hit(&i.what))
+    };
+    let boxed = s.size.iter().any(Option::is_some);
+    let inside = |p: Vec3| {
+        (0..3).all(|i| {
+            let d = s.size[i].unwrap_or(0.0);
+            // the block it starts in and the ones it goes on to
+            let (a, b) = (from[i].floor() + d.min(0.0), from[i].floor() + d.max(0.0) + 1.0);
+            (a..b).contains(&p[i])
+        })
+    };
+    let mode = |p: &Player| if p.watching { "spectator" } else if p.survival { "survival" } else { "creative" };
+    let mut found: Vec<&Player> = ask
+        .here
+        .iter()
+        .filter(|p| p.id != crate::chat::CONSOLE && (s.base != Base::Me || p.id == ask.who.id))
+        .filter(|p| is(&s.name, &|n| p.name.trim().eq_ignore_ascii_case(n)) && is(&s.mode, &|m| mode(p) == m))
+        .filter(|p| s.level.is_none_or(|r| r.holds(p.level as f32)) && s.distance.is_none_or(|r| r.holds(p.pos.distance(from))) && (!boxed || inside(p.pos)))
+        .collect();
+    let off = |p: &Player| p.pos.distance_squared(from);
+    match s.sort {
+        Sort::Nearest => found.sort_by(|a, b| off(a).total_cmp(&off(b))),
+        Sort::Furthest => found.sort_by(|a, b| off(b).total_cmp(&off(a))),
+        Sort::Random => {
+            use std::hash::BuildHasher;
+            let dice = std::collections::hash_map::RandomState::new();
+            found.sort_by_key(|p| dice.hash_one(p.id));
+        }
+        Sort::Arbitrary => found.sort_by_key(|p| p.id),
+    }
+    found.truncate(s.limit.map_or(usize::MAX, |n| n as usize));
+    if found.is_empty() { Err("That finds nobody here.".into()) } else { Ok(found) }
 }
 
 /// The host's word on a command a player sent: what to do, or why not
 /// (empty when there's nothing to say).
 #[cfg(test)]
 pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
-    match hear(&ask).map(|h| h.what) {
-        Some(Ok(cmd)) => decide(chat, ask, cmd),
-        Some(Err(why)) => Err(why.to_string()),
-        None => Err(String::new()),
+    let Some(heard) = hear(&ask) else { return Err(String::new()) };
+    let mut out = vec![];
+    for cmd in heard.what? {
+        out.extend(decide(chat, ask, cmd)?);
     }
+    Ok(out)
 }
 
 /// What the host does about a command it has read, or why not.
@@ -666,9 +762,9 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             };
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
-        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: host, cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
         Command::HelpOf(name) => {
-            let w = Words { players: &[], op, cheats: true, everyone: false };
+            let w = Words { players: &[], op, owner: host, cheats: true, everyone: false };
             let name = name.trim().trim_start_matches('/').to_lowercase();
             let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
             if lines.is_empty() {
@@ -716,7 +812,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
         Command::Kit(name) => Ok(vec![Answer::Kit { to: find(&name)?.id, by: who.id }]),
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),
-        Command::Fly { name, on } if name.is_empty() || own.is_some_and(|p| p.name.trim() == name) => {
+        Command::Fly { name, on } if name.is_empty() || own.is_some_and(|p| named(here, &name).is_some_and(|n| n.id == p.id)) => {
             let own = me()?;
             if !own.fly {
                 return Err(if own.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }.into());

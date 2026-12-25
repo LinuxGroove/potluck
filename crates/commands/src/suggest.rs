@@ -103,7 +103,8 @@ pub fn picked<R>(tree: &Tree<R>, line: &str, env: &dyn Env, choice: &str) -> Str
     format!("{}{}", &line[..start], ended(choice))
 }
 
-/// A word finished, with the space after it; `by=` still wants its value.
+/// A word finished, with the space after it; `by=` still wants its value,
+/// and a selector its `]`.
 fn ended(word: &str) -> String {
-    if word.ends_with('=') { word.to_string() } else { format!("{word} ") }
+    if word.ends_with('=') || word.starts_with('@') && word.contains('[') && !word.ends_with(']') { word.to_string() } else { format!("{word} ") }
 }

@@ -27,9 +27,9 @@ ban = []
 
 # Ops, by market handle (they join signed in, so the handle is theirs).
 # Ops go anywhere with /tp, even in survival or with teleport off, send
-# players to each other (/tp NAME OTHER), keep players in a mode
-# (/gamemode MODE NAME) and make others ops until they leave (/op NAME,
-# /deop NAME). Nobody but the world's host sends a younger player anywhere.
+# players to each other (/tp NAME OTHER) and keep players in a mode
+# (/gamemode MODE NAME). They can't make others ops: only this list and the
+# server's console can (/op NAME, until they leave, and /deop NAME). Nobody but the world's host sends a younger player anywhere.
 # On a home server with no market to sign players in, "name:Ken" makes whoever joins as Ken an op;
 # with a market those entries are ignored, since names prove nothing there.
 ops = []

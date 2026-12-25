@@ -38,7 +38,7 @@ const ON: Kind = Kind::Choice(&[("on", &["true"]), ("off", &["false"])]);
 fn tree() -> Tree<&'static str> {
     Tree::new([
         word("msg").or(&["w"]).about("only they see them").then(arg("NAME", Kind::Player).then(arg("words", Kind::Text).runs("msg"))),
-        word("give").needs(Gate::World).cheat().about("gives things").then(arg("NAME", Kind::Player).then(arg("ITEM", Kind::Item).runs("give").then(arg("N", COUNT).runs("give")))),
+        word("give").needs(Gate::World).cheat().about("gives things").then(arg("NAME", Kind::Players).then(arg("ITEM", Kind::Item).runs("give").then(arg("N", COUNT).runs("give")))),
         word("tp").then(arg("X Y Z", Kind::Spot).runs("spot")).then(arg("X Z", Kind::Column).runs("column")).then(arg("NAME", Kind::Player).runs("to").then(arg("OTHER", Kind::Player).needs(Gate::World).runs("send"))),
         word("fly").about("fly, or land").runs("fly").then(arg("on|off", ON).runs("fly")).then(arg("NAME", Kind::Player).shown_to(Gate::World).runs("let").then(arg("on|off", ON).runs("let"))),
     ])
@@ -86,10 +86,10 @@ fn a_failure_says_where_and_what_was_expected() {
 #[test]
 fn what_isnt_yours_is_neither_run_nor_offered() {
     let (t, e) = (tree(), town(false));
-    assert_eq!(fails("/give Ken stone", &e).why, Why::NotAllowed);
-    assert_eq!(fails("/tp Ken Ken", &e).why, Why::NotAllowed);
+    assert_eq!(fails("/give Ken stone", &e).why, Why::NotAllowed(Gate::World));
+    assert_eq!(fails("/tp Ken Ken", &e).why, Why::NotAllowed(Gate::World));
     // nor does it say who isn't here
-    assert_eq!(fails("/tp Ken Nobody", &e).why, Why::NotAllowed);
+    assert_eq!(fails("/tp Ken Nobody", &e).why, Why::NotAllowed(Gate::World));
     assert_eq!(candidates(&t, "/", &e).1, ["/fly", "/msg", "/tp"]);
     assert!(candidates(&t, "/give ", &e).1.is_empty());
     assert_eq!(candidates(&t, "/fly ", &e).1, ["on", "off"]);
@@ -190,4 +190,33 @@ fn the_list_has_every_command_whoever_its_for() {
     assert!(list[1].gated && list[1].cheat && list[1].lines[0].how == "/give NAME ITEM [N]");
     // with nothing said about it, it's still there with how to type it
     assert!(list[2].lines[0].how.contains("/tp X Z") && list[2].lines[0].what.is_empty(), "{:?}", list[2]);
+}
+
+#[test]
+fn a_selector_is_read_with_its_filters_and_only_for_ops() {
+    let (t, e) = (tree(), town(true));
+    let read = |l: &str| t.read(l, &e).unwrap();
+    let s = |l: &str| read(l).unwrap().args.selector().unwrap().1.clone();
+    assert_eq!(s("/give @a stone").base, Base::All);
+    let near = s("/give @a[distance=..10, name=!\"Ken, V]\",gamemode=Survival,level=3..,limit=2,sort=nearest,x=5,dy=4] stone bricks 5");
+    assert_eq!((near.distance, near.level, near.limit, near.sort), (Some(Range { from: f32::NEG_INFINITY, to: 10.0 }), Some(Range { from: 3.0, to: f32::INFINITY }), Some(2), Sort::Nearest));
+    assert_eq!((near.name[0].not, near.name[0].what.as_str(), near.mode[0].what.as_str(), near.at[0], near.size[1]), (true, "Ken, V]", "survival", Some(5.0), Some(4.0)));
+    assert!(near.needs_place() && !s("/give @a stone").needs_place() && s("/give @p stone").needs_place() && !s("/give @p[x=1,y=2,z=3] stone").needs_place());
+    // one player where one is wanted
+    assert!(read("/tp @p").is_ok() && read("/tp @a[limit=1]").is_ok() && read("/tp @s Ken").is_ok());
+    assert!(read("/tp @a").unwrap_err().to_string().contains("one player"));
+    for wrong in ["@", "@x", "@a[", "@a[distance]", "@a[distance=10..5]", "@a[distance=..-1]", "@a[limit=0]", "@a[what=1]", "@a[x=1,x=2]", "@a[,]", "@a[level=x]", "@a]", "@a[]x", "@a[name=]", "@a[sort=up]", "@a[gamemode=god]", "@a[x=nan]"] {
+        assert!(matches!(read(&format!("/give {wrong} stone")).unwrap_err().why, Why::Selector(_)), "{wrong}");
+    }
+    // anyone else hears that it's for ops, in commands of their own too
+    assert_eq!(t.read("/msg @p hi", &town(false)).unwrap().unwrap_err().why, Why::NotAllowed(Gate::World));
+    assert!(read("/msg @p hi").unwrap().gated && !read("/msg Ken hi").unwrap().gated);
+    // Tab
+    let offers = |l: &str, op: bool| candidates(&t, l, &town(op)).1;
+    assert_eq!(offers("/give @", true), ["@a", "@p", "@r", "@s"]);
+    assert!(offers("/give @", false).is_empty() && offers("/msg @", false).is_empty());
+    assert_eq!(tab(&t, "/give @a[di", &e), Tab::Text("/give @a[distance=".into()));
+    assert_eq!(tab(&t, "/give @a[gamemode=su", &e), Tab::Text("/give @a[gamemode=survival".into()));
+    assert_eq!(offers("/give @a[distance=..5,s", true), ["@a[distance=..5,sort="]);
+    assert_eq!(offers("/give @a[gamemode=c", true), ["@a[gamemode=creative"]);
 }

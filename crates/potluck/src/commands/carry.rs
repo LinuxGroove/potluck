@@ -37,6 +37,8 @@ pub struct Hands<'a> {
     pub here: &'a [Player],
     /// The host's own player (or the console, while it runs a command).
     pub owner: Option<u32>,
+    /// Whoever sent it hears how it went once, at the end: it's about many.
+    pub quiet: Option<u32>,
     pub now: f64,
 }
 
@@ -51,8 +53,26 @@ impl Hands<'_> {
         done
     }
 
+    /// Does a command that's about several players, `failed` of them refused
+    /// already, and tells whoever sent it how many it worked for.
+    pub fn each(&mut self, who: u32, lines: Vec<Vec<Answer>>, failed: usize) -> Done {
+        let all = lines.len() + failed;
+        if all == 1 {
+            return lines.into_iter().map(|a| self.carry(a)).next().unwrap_or(Done::not());
+        }
+        self.quiet = Some(who);
+        let done: Vec<Done> = lines.into_iter().map(|a| self.carry(a)).collect();
+        self.quiet = None;
+        let worked = done.iter().filter(|d| d.ok).count();
+        self.tell(who, if worked == all { format!("Done for all {all} players.") } else { format!("Done for {worked} of {all} players.") });
+        Done { ok: worked > 0, count: done.iter().map(|d| d.count).sum() }
+    }
+
     /// A line on someone's screen, this game's own player's too.
     pub fn tell(&mut self, who: u32, text: impl Into<String>) {
+        if self.quiet == Some(who) {
+            return;
+        }
         if self.owner == Some(who) {
             self.toasts.push(text.into());
         } else {
