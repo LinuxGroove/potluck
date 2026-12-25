@@ -1006,13 +1006,20 @@ impl Sounds {
 /// Plays sounds where there's a speaker: called from `sim` when the app
 /// has Bevy's audio (the game, not the server).
 pub fn add(app: &mut App) {
-    app.add_audio_source::<Synth>().init_resource::<Sounds>().add_systems(Startup, make).add_systems(Last, (listen, play).chain());
+    app.add_audio_source::<Synth>().init_resource::<Sounds>().add_systems(Update, make.run_if(not_made)).add_systems(Last, (listen, play).chain());
     crate::music::add(app);
 }
 
+fn not_made(sounds: Res<Sounds>) -> bool {
+    sounds.game.is_empty()
+}
+
+/// Adds the game's sounds once they're made, on a thread of their own while
+/// the game starts (`boot`); until then a sound that's asked for stays quiet.
 fn make(mut sounds: ResMut<Sounds>, mut assets: ResMut<Assets<Synth>>) {
-    for (name, _) in SOUNDS {
-        sounds.game.insert(name, assets.add(Synth(synth(name).into())));
+    let Some(made) = crate::boot::sounds() else { return };
+    for (name, samples) in made {
+        sounds.game.insert(name, assets.add(Synth(samples.into())));
     }
 }
 
