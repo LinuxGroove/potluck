@@ -12,8 +12,10 @@ pub const FADE: f32 = 0.5;
 /// How soon a button may skip it.
 pub const SKIP_AFTER: f32 = 0.4;
 /// The most one frame counts toward its age, so a hitch while it's up
-/// doesn't eat the hold.
-pub const LONGEST_FRAME: f32 = 1.0 / 15.0;
+/// doesn't eat the hold. It's half a second: slow frames still pass real
+/// time (a screen that draws once a second shows it for a few seconds, not
+/// twenty), and a long stall counts as no more than that.
+pub const LONGEST_FRAME: f32 = 0.5;
 /// The longest it waits to be seen before its clock starts anyway.
 pub const WAIT_AT_MOST: f32 = 3.0;
 /// The picture's own shape.
@@ -124,6 +126,7 @@ pub fn show(
     mut picture: Query<(&mut Node, &mut ImageNode), With<SplashPicture>>,
 ) {
     let Ok((e, mut s, mut back)) = splash.single_mut() else { return };
+    crate::boot::mark_once("first splash frame");
     (s.age, s.waited) = tick(s.age, s.waited, time.delta_secs(), s.seen);
     // pictures of the window until one shows the splash, which has been up
     // since the frame that one is of
@@ -207,7 +210,7 @@ mod tests {
         assert!(waited > 1.0);
         (age, _) = tick(age, waited, 1.0 / 60.0, true);
         assert_eq!(age, 1.0 / 60.0, "ordinary frames count as they are");
-        assert_eq!(tick(0.5, 0.0, 0.4, true).0, 0.5 + LONGEST_FRAME, "a hitch counts as a short frame");
+        assert_eq!(tick(0.5, 0.0, 2.0, true).0, 0.5 + LONGEST_FRAME, "a long stall counts as no more than half a second");
         assert!(tick(0.0, WAIT_AT_MOST, 0.02, false).0 > 0.0, "it doesn't wait for ever");
     }
 }

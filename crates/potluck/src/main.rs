@@ -44,6 +44,19 @@ fn pick_present(
     }
 }
 
+/// Puts the usual present mode back once the splash is on the screen (or has
+/// gone), and has `pick_present` look at the card then.
+fn back_to_vsync(splash: Query<&splash::Splash>, mut play: ResMut<PlayWindow>, mut windows: Query<&mut Window, With<PrimaryWindow>>, mut done: Local<bool>) {
+    if *done || !splash.single().map_or(true, |s| s.seen()) {
+        return;
+    }
+    *done = true;
+    play.pick = true;
+    if let Ok(mut window) = windows.single_mut() {
+        window.present_mode = smooth_present();
+    }
+}
+
 /// Whether the game draws on a graphics card with no screen plugged in while
 /// another card has one, from the connectors in /sys/class/drm.
 #[cfg(target_os = "linux")]
@@ -204,6 +217,11 @@ pub fn main() {
     let windowed = args.iter().any(|a| a == "--windowed") || opt("size").is_some();
     let mode = if play && settings.fullscreen && !windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed };
     let present_asked = opt("present").is_some() || args.iter().any(|a| a == "--no-vsync");
+    // the splash comes up on a window that doesn't wait for the screen: with
+    // vsync the first slow frames (pipelines compiling) took 0.5 to 1 s each on
+    // amd-halo, 1.6 s of the wait for the splash. `back_to_vsync` puts the
+    // usual mode back once it's seen
+    let splash_first = play && !present_asked && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look"));
     let mut app = App::new();
     // wgpu cuts graphics memory from blocks of 128 to 256 MB by default, and
     // half-used ones are memory the card gives the game that nothing uses
@@ -235,7 +253,7 @@ pub fn main() {
                 Some("mailbox") => PresentMode::Mailbox,
                 Some("fifo") => PresentMode::Fifo,
                 Some("relaxed") => PresentMode::FifoRelaxed,
-                _ if offscreen || args.iter().any(|a| a == "--no-vsync") => PresentMode::AutoNoVsync,
+                _ if offscreen || splash_first || args.iter().any(|a| a == "--no-vsync") => PresentMode::AutoNoVsync,
                 _ => smooth_present(),
             },
             ..default()
@@ -254,8 +272,9 @@ pub fn main() {
         app.insert_resource(OffscreenSize(size));
     }
     if play {
-        app.insert_resource(PlayWindow { pick: !present_asked })
-            .add_systems(Update, (pick_present.run_if(|p: Res<PlayWindow>| p.pick), full_screen));
+        // (until the splash is seen, the present mode is the splash's own)
+        app.insert_resource(PlayWindow { pick: !present_asked && !splash_first })
+            .add_systems(Update, (pick_present.run_if(|p: Res<PlayWindow>| p.pick), full_screen, back_to_vsync.run_if(move || splash_first)));
     }
     #[cfg(feature = "raytracing")]
     if render::Tier::of(&settings.lighting) == render::Tier::Ultra {

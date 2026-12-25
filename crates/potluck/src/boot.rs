@@ -76,6 +76,13 @@ pub fn mark(name: &'static str) {
     MARKS.lock().unwrap().push((name, secs));
 }
 
+/// As `mark`, but only the first time.
+pub fn mark_once(name: &'static str) {
+    if !MARKS.lock().unwrap().iter().any(|m| m.0 == name) {
+        mark(name);
+    }
+}
+
 /// Every step's time so far, as one line for the log.
 pub fn report() -> String {
     let marks = MARKS.lock().unwrap();
