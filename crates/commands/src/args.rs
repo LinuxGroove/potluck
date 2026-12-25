@@ -21,6 +21,9 @@ pub enum Kind {
     Column,
     /// A span of time in ticks, as Minecraft writes it: `100`, `5s`, `0.5d`.
     Span { min: f32, max: f32 },
+    /// What to look for, in any order: `by=Drew since=2h failed`. Each word
+    /// and whether it takes something after an `=`.
+    Filters(&'static [(&'static str, bool)]),
 }
 
 /// One coordinate: a block, or blocks on from where you are (`~`).
@@ -67,9 +70,12 @@ pub enum Value {
     /// The choice's own word, whichever way it was typed.
     Choice(&'static str),
     Text(String),
+    /// Someone's name.
+    Player(String),
     /// Coordinates, the height left out for a column.
     Spot(Coord, Option<Coord>, Coord),
     Ticks(f32),
+    Filters(Vec<(&'static str, String)>),
 }
 
 /// What a line's arguments were, by their labels.
@@ -84,9 +90,14 @@ impl Args {
     /// Words, a name or an item; "" when it was left out.
     pub fn text(&self, label: &str) -> String {
         match self.get(label) {
-            Some(Value::Text(t)) => t.clone(),
+            Some(Value::Text(t) | Value::Player(t)) => t.clone(),
             _ => String::new(),
         }
+    }
+
+    /// Everyone the line names.
+    pub fn players(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().filter_map(|(_, v)| if let Value::Player(p) = v { Some(p.as_str()) } else { None })
     }
 
     pub fn choice(&self, label: &str) -> Option<&'static str> {
@@ -106,6 +117,14 @@ impl Args {
     pub fn ticks(&self, label: &str) -> Option<f32> {
         match self.get(label) {
             Some(Value::Ticks(t)) => Some(*t),
+            _ => None,
+        }
+    }
+
+    /// One of the filters: "" for one that takes nothing.
+    pub fn filter(&self, label: &str, word: &str) -> Option<&str> {
+        match self.get(label) {
+            Some(Value::Filters(f)) => f.iter().find(|(w, _)| *w == word).map(|(_, v)| v.as_str()),
             _ => None,
         }
     }
@@ -143,6 +162,19 @@ fn quoted(rest: &str) -> Option<(&str, usize)> {
     (rest[after..].is_empty() || rest[after..].starts_with(char::is_whitespace)).then_some((&inside[..end], after))
 }
 
+/// One filter at the start of `rest`: its word, what's after the `=` (the
+/// quotes taken off) if there is one, and where it ends.
+fn filter(rest: &str) -> (&str, Option<&str>, usize) {
+    let end = first(rest).len();
+    match rest[..end].split_once('=') {
+        None => (&rest[..end], None, end),
+        Some((word, value)) => match quoted(&rest[word.len() + 1..]) {
+            Some((v, len)) => (word, Some(v), word.len() + 1 + len),
+            None => (word, Some(value), end),
+        },
+    }
+}
+
 /// Several words that are all coordinates: never a name nobody here has.
 fn all_numbers(words: &str) -> bool {
     words.split_whitespace().count() > 1 && words.split_whitespace().all(|w| Coord::read(w).is_some())
@@ -165,6 +197,23 @@ impl Kind {
             }
             Kind::Text => Ok(vec![(Value::Text(rest.trim_end().to_string()), rest.len())]),
             Kind::Span { min, max } => ticks(w).filter(|t| (*min..=*max).contains(t)).map_or(Err(Why::Wrong), |t| one(Value::Ticks(t))),
+            Kind::Filters(all) => {
+                let mut found: Vec<(&'static str, String)> = vec![];
+                let mut at = 0;
+                loop {
+                    at += rest[at..].len() - rest[at..].trim_start().len();
+                    if at == rest.len() {
+                        return Ok(vec![(Value::Filters(found), at)]);
+                    }
+                    let (word, value, len) = filter(&rest[at..]);
+                    let known = all.iter().find(|(w, takes)| w.eq_ignore_ascii_case(word) && *takes == value.is_some_and(|v| !v.is_empty()) && (*takes || value.is_none()));
+                    match known {
+                        Some((w, _)) if !found.iter().any(|(f, _)| f == w) => found.push((w, value.unwrap_or("").to_string())),
+                        _ => return Err(Why::Wrong),
+                    }
+                    at += len;
+                }
+            }
             Kind::Spot | Kind::Column => {
                 let n = if *self == Kind::Spot { 3 } else { 2 };
                 let mut at = 0;
@@ -189,7 +238,7 @@ impl Kind {
                     let same: Vec<&String> = all.iter().filter(|p| !typed.is_empty() && p.trim().to_lowercase() == typed).collect();
                     match same.len() {
                         0 => {}
-                        1 => found.push((Value::Text(same[0].trim().to_string()), only.unwrap_or(cut))),
+                        1 => found.push((Value::Player(same[0].trim().to_string()), only.unwrap_or(cut))),
                         n => return Err(Why::Several(n, same[0].clone())),
                     }
                 }
@@ -200,7 +249,7 @@ impl Kind {
                     let len = only.unwrap_or(if last { rest.trim_end().len() } else { w.len() });
                     let name = if only.is_some() { name } else { &rest[..len] };
                     if !all_numbers(name) {
-                        return Ok(vec![(Value::Text(name.to_string()), len)]);
+                        return Ok(vec![(Value::Player(name.to_string()), len)]);
                     }
                 }
                 Err(Why::Nobody(first(name).chars().take(20).collect()))
@@ -227,6 +276,7 @@ impl Kind {
             Kind::Whole { min, max, .. } => format!("a whole number from {min} to {max}"),
             Kind::Choice(all) => either(&all.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>()),
             Kind::Text => "some words".into(),
+            Kind::Filters(all) => either(&all.iter().map(|(w, takes)| if *takes { format!("{w}=...") } else { w.to_string() }).collect::<Vec<_>>()),
             Kind::Player => "someone here".into(),
             Kind::Item => "an item".into(),
             Kind::Spot => "a place (X Y Z)".into(),

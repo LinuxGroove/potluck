@@ -7555,6 +7555,48 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     assert!(!s.survival && s.own_survival.is_none(), "creative, as Kaden had it");
 }
 
+/// Every command there is leaves an entry in the log, whoever sent it and
+/// however it went, and `/log` shows them to whoever runs the world alone.
+#[test]
+fn every_command_leaves_an_entry_in_the_log() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::chat::Chat;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    // without a kept world the log lives in memory
+    let lines = ["/help", "/help log", "/home", "/fly", "/tp 1 2 3", "/gamemode survival", "/time set noon", "/give Ken Stone 5", "/give Nobody Stone", "/msg Ken hello", "/p (to the party)", "/jump high", "/weather rain", "/season query", "/ai list", "/op Ken"];
+    for chunk in lines.chunks(8) {
+        app.world_mut().resource_mut::<Chat>().commands.extend(chunk.iter().map(|l| l.to_string()));
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
+    }
+    let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
+    let look = |f: crate::cmdlog::Find| log.look(f.look(None).unwrap()).recv().unwrap();
+    for (i, l) in lines.iter().enumerate() {
+        let one = look(crate::cmdlog::Find { id: Some((i + 1).to_string()), ..Default::default() });
+        assert_eq!(one[0].0, format!("Command {}", i + 1), "{l}: {one:?}");
+        let name = l.split(' ').next().unwrap();
+        assert!(one[0].1.contains(name) || *l == "/jump high" && one[0].1.contains("not a command"), "{l}: {one:?}");
+        assert!(!one[0].1.contains("never finished") && !one[0].1.contains("hello"), "{l}: {one:?}");
+    }
+    let failed = look(crate::cmdlog::Find { failed: true, command: Some("give".into()), ..Default::default() });
+    assert!(failed.iter().any(|(_, w)| w.contains("Nobody called Nobody")), "{failed:?}");
+    // and typed, it comes back to whoever asked
+    app.world_mut().resource_mut::<Chat>().doing.clear();
+    app.world_mut().resource_mut::<Chat>().commands.push("/log command=time".into());
+    let t = Instant::now();
+    while app.world().resource::<Chat>().doing.is_empty() && t.elapsed() < Duration::from_secs(10) {
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    match app.world().resource::<Chat>().doing.as_slice() {
+        [crate::commands::Do::Lines(l)] => assert!(l.len() == 1 && l[0].0 == "#7 Ken" && l[0].1.starts_with("/time set noon"), "{l:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// A command is never a line of chat, and has a length and a count of its
 /// own: long ones and floods are refused, and chat still has its few lines.
 #[test]
@@ -14971,6 +15013,7 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "OTHER" => "Ken",
             "ITEM" => "Stone",
             "N" => "5",
+            "FILTERS" => "failed",
             "TICKS" | "TIME" => "100",
             w => w.split('|').next().unwrap(),
         }

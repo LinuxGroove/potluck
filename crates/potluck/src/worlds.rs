@@ -380,6 +380,11 @@ fn root() -> PathBuf {
     settings::data_dir().join("worlds")
 }
 
+/// A kept world's folder.
+pub fn folder(id: &str) -> Option<PathBuf> {
+    dir(id)
+}
+
 /// A world's folder, if `id` is one (a plain name, never a path).
 fn dir(id: &str) -> Option<PathBuf> {
     let plain = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -603,6 +608,7 @@ pub fn save(id: &str, voxels: &Voxels, lib: &Library, scripts: &Scripts, me: &Me
         let sh = scripts.shared.lock().unwrap();
         write(&d.join("boards.json"), serde_json::to_string(&sh.boards).unwrap_or_default().as_bytes())?;
         kept.played = now();
+        crate::cmdlog::saved(&d);
         return write_meta(&d, &kept);
     }
     write(&d.join("world.potluck"), &crate::made::world_bytes(voxels))?;
@@ -624,7 +630,9 @@ pub fn save(id: &str, voxels: &Voxels, lib: &Library, scripts: &Scripts, me: &Me
     write(&d.join("creations.json"), serde_json::to_string(&ran).unwrap_or_default().as_bytes())?;
     write(&d.join("player.json"), serde_json::to_string_pretty(&Stood::of(me)).unwrap_or_default().as_bytes())?;
     kept.played = now();
-    write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())
+    write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())?;
+    crate::cmdlog::saved(&d);
+    Ok(())
 }
 
 /// Writes a world's settings: meta.json, and `world.toml` beside it when

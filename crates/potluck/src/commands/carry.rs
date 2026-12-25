@@ -32,6 +32,7 @@ pub struct Hands<'a> {
     pub toasts: &'a mut crate::ui::Toasts,
     pub scripts: &'a mut Scripts,
     pub clock: &'a mut crate::render::Clock,
+    pub log: &'a crate::cmdlog::CommandLog,
     /// Everyone here as the command found them.
     pub here: &'a [Player],
     /// The host's own player (or the console, while it runs a command).
@@ -90,6 +91,11 @@ impl Hands<'_> {
             Answer::Fly { who, allowed } => {
                 self.net.set_fly(who, allowed);
                 Done::all(1)
+            }
+            // read on another thread: `chat::run` shows it when it's found
+            Answer::Log { who, find } => {
+                self.chat.looking.push(crate::chat::Looking { who, console: None, found: std::sync::Mutex::new(self.log.look(find)) });
+                Done::all(0)
             }
             // the console has no chat box, so it reads them with its answer
             Answer::Own { who: CONSOLE, what } => {
