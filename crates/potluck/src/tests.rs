@@ -14953,3 +14953,38 @@ fn every_command_has_words_for_the_field_guide() {
         assert!(c.lines.iter().all(|l| !l.what.is_empty()), "/{} says nothing about what it does", c.name);
     }
 }
+
+/// Every way to type every command that isn't for everyone, from the tree
+/// itself, so a new one is in here too: the host refuses each to a player
+/// who isn't an op, whatever their own game let them send.
+#[test]
+fn the_host_refuses_every_ops_command_to_everyone_else() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{host, Player};
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
+    let here = [at(1, "Ken", true), at(2, "Drew", false)];
+    let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), Speaker { id, name, young: false }, line, &here, Some(1), &|_| None, &|_| true, true, 0.0);
+    let example = |word: &str| {
+        match word.trim_matches(['[', ']']) {
+            "NAME" => "Drew",
+            "OTHER" => "Ken",
+            "ITEM" => "Stone",
+            "N" => "5",
+            "TICKS" | "TIME" => "100",
+            w => w.split('|').next().unwrap(),
+        }
+        .to_string()
+    };
+    let mut lines = vec![];
+    for c in crate::commands::list() {
+        for way in c.lines.iter().filter(|l| l.gated).flat_map(|l| l.how.split("  or  ")) {
+            lines.push(way.split(' ').map(example).collect::<Vec<_>>().join(" "));
+        }
+    }
+    assert!(lines.len() > 15, "{lines:?}");
+    for l in lines {
+        let refused = said(2, "Drew", &l).expect_err(&l);
+        assert!(refused.starts_with("Only "), "{l}: {refused}");
+        assert!(!said(1, "Ken", &l).is_err_and(|e| e.starts_with("Only ") || e.contains("expected")), "{l} is a real line, for an op");
+    }
+}
