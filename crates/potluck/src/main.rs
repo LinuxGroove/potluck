@@ -348,6 +348,7 @@ pub fn main() {
                     ui::menu_owns,
                     map::map_acts,
                     chat::acts,
+                    photos::cover,
                     game::do_acts,
                     map::fill,
                     chat::fill,

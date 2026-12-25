@@ -964,7 +964,7 @@ fn look_around(radius: f32, cx: &Cx) -> Value {
 }
 
 /// A screenshot as PNG, scaled down to `width` at most.
-fn png_of(img: &Image, width: u32) -> Result<Vec<u8>, String> {
+pub(crate) fn png_of(img: &Image, width: u32) -> Result<Vec<u8>, String> {
     let dynamic = img.clone().try_into_dynamic().map_err(|e| format!("couldn't read the screen: {e}"))?;
     let mut rgb = dynamic.to_rgb8();
     if rgb.width() > width {
@@ -1040,7 +1040,7 @@ fn serve(
                 // for a creation's cover: kept with the game's own pictures, and a share sends it
                 let cover = match args.get("cover").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                     None => Ok(None),
-                    Some(id) => lib.list.get(id).filter(|c| c.editable() && c.dir.is_some()).map(|_| Some((id.to_string(), crate::photos::taken(id)))).ok_or_else(|| format!("\"{id}\" isn't one of the player's own creations with a folder (creations lists them)")),
+                    Some(id) => lib.list.get(id).filter(|c| c.editable() && c.dir.is_some()).map(|_| Some(id.to_string())).ok_or_else(|| format!("\"{id}\" isn't one of the player's own creations with a folder (creations lists them)")),
                 };
                 let cover = match cover {
                     Ok(c) => c,
@@ -1050,13 +1050,18 @@ fn serve(
                     }
                 };
                 let mut reply = Some(reply);
-                commands.spawn(crate::render::screenshot(off.as_deref())).observe(move |shot: On<ScreenshotCaptured>| {
+                commands.spawn(crate::render::screenshot(off.as_deref())).observe(move |shot: On<ScreenshotCaptured>, mut photos: Option<ResMut<crate::photos::Photos>>| {
                     if let Some(r) = reply.take() {
-                        let mut out = png_of(&shot.image, if cover.is_some() { width.min(960) } else { width }).map(|png| vec![Part::Png(png)]);
-                        if let (Ok(parts), Some((id, path))) = (&mut out, &cover) {
+                        let mut out = png_of(&shot.image, if cover.is_some() { width.min(crate::photos::COVER_WIDTH) } else { width }).map(|png| vec![Part::Png(png)]);
+                        if let (Ok(parts), Some(id)) = (&mut out, &cover) {
                             if let Some(Part::Png(png)) = parts.first() {
-                                match path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, png)) {
-                                    Ok(()) => parts.push(Part::Text(format!("Kept: it's {id}'s cover picture when you publish it."))),
+                                match crate::photos::keep_cover(id, png) {
+                                    Ok(()) => {
+                                        if let Some(photos) = &mut photos {
+                                            photos.covers.push(id.clone());
+                                        }
+                                        parts.push(Part::Text(format!("Kept: it's {id}'s cover picture when you publish it.")));
+                                    }
                                     Err(e) => out = Err(format!("couldn't save the cover: {e}")),
                                 }
                             }

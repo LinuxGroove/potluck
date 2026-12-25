@@ -22,12 +22,14 @@ use crate::blocks;
 use crate::creatures::Herd;
 use crate::creations::Library;
 use crate::player::{MainCamera, Me};
-use crate::ui::{Focus, Screen};
+use crate::ui::{Act, Acts, Focus, Screen, Toasts, WorldInfo};
 use crate::world::Voxels;
 
 /// How big a picture is: about the size the detail beside the cards shows
 /// it on a 1080p screen, twice as wide as tall like the cards.
 pub const SIZE: UVec2 = UVec2::new(500, 250);
+/// How wide a cover its maker takes is kept.
+pub(crate) const COVER_WIDTH: u32 = 960;
 /// Frames a picture's camera draws before it's read back: TAA and the sky settle.
 const FRAMES: u32 = 6;
 /// Frames to wait for a picture to come back before trying again.
@@ -51,6 +53,11 @@ pub struct Photos {
     /// What the camera taking a picture draws into.
     target: Option<Handle<Image>>,
     loaded: bool,
+    /// Covers their makers just took, to show in place of what's shown.
+    pub covers: Vec<String>,
+    /// The creation whose cover is being taken, and frames seen of the game
+    /// with no menu over it.
+    framing: Option<(String, u32)>,
 }
 
 impl Photos {
@@ -133,6 +140,99 @@ fn at_rest(b: &crate::creatures::Body) -> bool {
     b.vel.xz().length() < 0.1 && b.vel.y.abs() < 0.5 && b.path.is_empty()
 }
 
+/// Frames for a menu, and its blur, to be gone before a cover's taken.
+const CLEAR: u32 = 20;
+/// Frames to wait at most for lines at the top of the screen to go by.
+const LINES: u32 = 480;
+
+/// The player's own creation a cover would be of now: the game being played,
+/// if it's theirs.
+pub fn cover_of(lib: &Library) -> Option<&String> {
+    lib.running.iter().find(|id| lib.is_minigame(id) && may_cover(lib, id))
+}
+
+/// Whether the player can take this creation's cover.
+pub fn may_cover(lib: &Library, id: &str) -> bool {
+    lib.list.get(id).is_some_and(|c| c.editable() && c.dir.is_some())
+}
+
+/// Whether a cover may be taken yet: the menu has gone, and so have the lines
+/// at the top of the screen, unless they never stop.
+fn clear(frames: u32, lines: bool) -> bool {
+    frames >= CLEAR && (!lines || frames >= LINES)
+}
+
+/// Keeps a cover its maker took.
+pub(crate) fn keep_cover(id: &str, png: &[u8]) -> std::io::Result<()> {
+    let path = taken(id);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, png)
+}
+
+/// Take cover picture and Automatic cover, for makers with no coding helper:
+/// closes the menu, and once it's gone keeps the screen as it is.
+#[allow(clippy::too_many_arguments)]
+pub fn cover(
+    mut commands: Commands,
+    mut photos: ResMut<Photos>,
+    mut acts: ResMut<Acts>,
+    mut focus: ResMut<Focus>,
+    mut toasts: ResMut<Toasts>,
+    lib: Res<Library>,
+    info: Res<WorldInfo>,
+    off: Option<Res<crate::render::Offscreen>>,
+) {
+    if acts.0.iter().any(|a| matches!(a, Act::TakeCover(_) | Act::DropCover(_))) {
+        for act in std::mem::take(&mut acts.0) {
+            match act {
+                Act::TakeCover(id) if info.in_world && may_cover(&lib, &id) => {
+                    photos.framing = Some((id, 0));
+                    acts.0.push(Act::Resume);
+                }
+                Act::TakeCover(_) => {}
+                Act::DropCover(id) => {
+                    if may_cover(&lib, &id) {
+                        let _ = std::fs::remove_file(taken(&id));
+                        photos.covers.push(id);
+                        focus.status = "The game takes its picture again.".into();
+                    }
+                }
+                other => acts.0.push(other),
+            }
+        }
+    }
+    let Some((id, frames)) = photos.framing.clone() else { return };
+    if !info.in_world {
+        photos.framing = None;
+        return;
+    }
+    // a menu opened since: start counting again once it's shut
+    if !matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Own) {
+        photos.framing = Some((id, 0));
+        return;
+    }
+    if !clear(frames, !toasts.0.is_empty()) {
+        photos.framing = Some((id, frames + 1));
+        return;
+    }
+    photos.framing = None;
+    commands.spawn(crate::render::screenshot(off.as_deref())).observe(move |shot: On<ScreenshotCaptured>, mut photos: ResMut<Photos>, mut toasts: ResMut<Toasts>, lib: Res<Library>| {
+        let name = lib.list.get(&id).map_or(id.clone(), |c| c.manifest.name.clone());
+        match crate::bridge::png_of(&shot.image, COVER_WIDTH).and_then(|png| keep_cover(&id, &png).map_err(|e| e.to_string())) {
+            Ok(()) => {
+                photos.covers.push(id.clone());
+                toasts.push(format!("That's {name}'s cover now"));
+            }
+            Err(e) => {
+                warn!("couldn't keep {id}'s cover: {e}");
+                toasts.push("Couldn't keep the cover picture");
+            }
+        }
+    });
+}
+
 /// Loads the kept pictures once, then takes new ones while the sheet is open.
 #[allow(clippy::too_many_arguments)]
 pub fn take(
@@ -155,11 +255,29 @@ pub fn take(
             if let Some(img) = cover.then(|| built_in(id)).flatten() {
                 photos.list.insert(id.clone(), images.add(img));
                 photos.fresh.insert(id.clone());
+            } else if let Some(img) = load(&taken(id)) {
+                // the cover its maker took is what the market shows, so it's
+                // what they see here too, and no photograph replaces it
+                photos.list.insert(id.clone(), images.add(img));
+                photos.fresh.insert(id.clone());
             } else if let Some(img) = load(&file(id)) {
                 let h = images.add(img);
                 photos.list.insert(id.clone(), h);
             }
         }
+        photos.version += 1;
+    }
+    for id in std::mem::take(&mut photos.covers) {
+        let own = load(&taken(&id));
+        if own.is_some() {
+            photos.fresh.insert(id.clone());
+        } else {
+            photos.fresh.remove(&id);
+        }
+        match own.or_else(|| load(&file(&id))) {
+            Some(img) => photos.list.insert(id, images.add(img)),
+            None => photos.list.remove(&id),
+        };
         photos.version += 1;
     }
     // pictures that came back: keep the good ones, try the rest again later
@@ -258,6 +376,12 @@ pub fn take(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cover_waits_for_the_menu_and_the_lines_to_go() {
+        assert!(!clear(0, false) && !clear(CLEAR - 1, false) && clear(CLEAR, false));
+        assert!(!clear(CLEAR, true) && clear(LINES, true), "lines that never stop don't hold it up for good");
+    }
 
     #[test]
     fn every_game_of_potlucks_own_has_a_cover() {
