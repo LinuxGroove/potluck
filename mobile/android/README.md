@@ -6,13 +6,15 @@ A first build to try on a phone or tablet. Its app id is its own (`com.linuxgroo
 
 You need a phone with a 64-bit ARM processor (nearly all since 2017), Android 8 or newer and Vulkan 1.1. It takes about 300 MB.
 
-1. On the phone, open [the Android workflow's runs](https://github.com/LinuxGroove/potluck/actions/workflows/android.yml) in a browser and sign in to GitHub (GitHub only gives builds to people signed in).
-2. Open the newest run with a green check, scroll down to **Artifacts** and tap the one ending in `-arm64.apk`.
+1. On the phone, open [the releases](https://github.com/LinuxGroove/potluck/releases) in a browser.
+2. Under the newest one, open **Assets** and tap the file ending in `-arm64.apk`. It's added about ten minutes after the release comes out.
 3. Open the download. The first time, Android says your browser isn't allowed to install apps: tap **Settings**, turn on **Allow from this source**, and go back.
 4. Tap **Install**. If Play Protect says it doesn't know the app, choose **More details**, then **Install anyway**. It's right not to know it: this build is signed with a test key, not a store's.
 5. Open **Potluck**. The first start takes longest, while the phone gets its shaders ready.
 
 A newer build installs over the last one the same way and keeps your worlds. Uninstalling deletes them.
+
+For a build newer than the last release, open [the Android workflow's runs](https://github.com/LinuxGroove/potluck/actions/workflows/android.yml) signed in to GitHub, pick the newest with a green check and tap the `-arm64.apk` under **Artifacts**.
 
 With a computer instead: turn on USB debugging on the phone, then `adb install -r potluck-VERSION-arm64.apk`.
 
@@ -66,4 +68,4 @@ A file called `args.txt` in that `files` folder stands in for the command line, 
 | `crates/potluck-android/` | The game's own `main.rs` as the library the app loads, and Android's way in (`android_main`) |
 | `crates/potluck/src/touch.rs` | The sticks, the buttons and menus by touch. `cargo run --bin potluck -- --touch` tries it at a desk, the mouse being one finger |
 | `mobile/android/` | The app round it: the loading screen and the report after a crash (`StartActivity`), the game's window in a process of its own (`MainActivity`), and the Gradle build |
-| `mobile/android/test.keystore` | A key for test builds that anyone can read, so a new build installs over the last. Never sign anything for a store or a release with it |
+| `mobile/android/test.keystore` | A key for test builds that anyone can read, so a new build installs over the last. The APK on releases uses it too while Android is an early build, so get it only from this repository. A store's build needs a key of its own, kept secret |
