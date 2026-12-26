@@ -25,7 +25,8 @@ pub struct Cover {
     pub shadows: bool,
     /// What's left out, for measuring what each costs:
     /// `POTLUCK_OFF=tufts,fins,lips,wind,lod,sky` (tufts: standing grass;
-    /// fins: the bunches of leaves in a leaf block; lod: every chunk in
+    /// fins: the bunches of leaves in a leaf block; far: those far off;
+    /// lod: every chunk in
     /// full; sky: no darker rooms under roofs).
     pub off: Off,
     /// How far into autumn and winter the land is (`sky::Weather`), in
@@ -77,6 +78,7 @@ pub const SEASON_STEP: f32 = 0.25;
 pub struct Off {
     pub tufts: bool,
     pub fins: bool,
+    pub far: bool,
     pub lips: bool,
     pub wind: bool,
     pub lod: bool,
@@ -96,7 +98,7 @@ impl Off {
     fn from_env() -> Self {
         let v = std::env::var("POTLUCK_OFF").unwrap_or_default();
         let has = |w: &str| v.split(',').any(|o| o.trim() == w);
-        Off { tufts: has("tufts"), fins: has("fins"), lips: has("lips"), wind: has("wind"), lod: has("lod"), sky: has("sky"), rtleaves: has("rtleaves"), rtsolid: has("rtsolid"), pack: has("pack"), cull: has("cull") }
+        Off { tufts: has("tufts"), fins: has("fins"), far: has("far"), lips: has("lips"), wind: has("wind"), lod: has("lod"), sky: has("sky"), rtleaves: has("rtleaves"), rtsolid: has("rtsolid"), pack: has("pack"), cull: has("cull") }
     }
 }
 
@@ -1072,6 +1074,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
         Detail::Near if cover.density >= 0.8 => 5,
         Detail::Near | Detail::Mid if cover.density >= 0.8 => 4,
         Detail::Near | Detail::Mid => 3,
+        Detail::Far | Detail::Distant if cover.off.far => 0,
         // (enough to keep a crown's outline from going square)
         Detail::Far if cover.density >= 0.8 => 3,
         Detail::Distant if cover.density >= 0.8 => 2,

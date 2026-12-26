@@ -104,12 +104,28 @@ pub(crate) fn share() -> f32 {
     (0..CELLS * CELLS).filter(|n| steps(n % CELLS, n / CELLS, 0.0).1 > 0).count() as f32 / (CELLS * CELLS) as f32
 }
 
+/// The deepest a cloud's shade goes, as its corners' colors have it.
+const DARKEST: f32 = 0.72;
+
+/// The clouds' inner light by their shade: a corner's color dims only the
+/// sun on it, so the light within goes by this picture, or an underside
+/// would be one flat tone.
+fn shading() -> Image {
+    let data = (0..8).flat_map(|i| {
+        let g = (255.0 * (0.42 + 0.58 * (i as f32 / 7.0).powf(1.3))) as u8;
+        [g, g, g.saturating_add(8), 255]
+    });
+    let mut i = Image::new(Extent3d { width: 8, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, data.collect(), TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    i.sampler = ImageSampler::linear();
+    i
+}
+
 /// One copy of the clouds: their undersides and sides (nobody is ever over
 /// one), each row of cells alike in one long quad.
 pub(crate) fn mesh(clear: f32) -> Mesh {
     let all: Vec<(i32, i32)> = (0..CELLS * CELLS).map(|n| steps(n % CELLS, n / CELLS, clear)).collect();
     let at = |i: i32, j: i32| all[(j.rem_euclid(CELLS) * CELLS + i.rem_euclid(CELLS)) as usize];
-    let (mut pos, mut nor, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
+    let (mut pos, mut nor, mut col, mut uv, mut idx) = (vec![], vec![], vec![], vec![], vec![]);
     // the underside takes a soft blue, deeper toward the middle of a big
     // cloud, and the sides fade down to it
     let shade = |h: i32| Vec3::new(0.82, 0.87, 0.96).lerp(Vec3::ONE, smooth(0.0, 3.0, h as f32));
@@ -123,6 +139,7 @@ pub(crate) fn mesh(clear: f32) -> Mesh {
             pos.push(p.to_array());
             nor.push(n.to_array());
             col.push([c.x, c.y, c.z, 1.0]);
+            uv.push([((c.y - DARKEST) / (1.0 - DARKEST)).clamp(0.0, 1.0) * 0.875 + 0.0625, 0.5]);
         }
         idx.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
     };
@@ -179,6 +196,7 @@ pub(crate) fn mesh(clear: f32) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
         .with_inserted_indices(Indices::U32(idx))
 }
 
@@ -270,7 +288,15 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Asse
     if std::env::var("POTLUCK_OFF").unwrap_or_default().split(',').any(|o| o.trim() == "clouds") {
         return;
     }
-    let mat = mats.add(StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.0, emissive_exposure_weight: 0.0, ..default() });
+    let mat = mats.add(StandardMaterial {
+        perceptual_roughness: 1.0,
+        reflectance: 0.0,
+        emissive_exposure_weight: 0.0,
+        emissive_texture: Some(images.add(shading())),
+        // never lit by the ray tracer, which doesn't know them
+        opaque_render_method: bevy::pbr::OpaqueRendererMethod::Forward,
+        ..default()
+    });
     let one = meshes.add(mesh(0.0));
     for i in -2..=2 {
         for j in -2..=2 {
@@ -320,7 +346,7 @@ pub(crate) fn deck(gloom: &Gloom) -> (f32, f32) {
 pub fn tint(day: f32, low: f32) -> (Vec3, Vec3) {
     // whiter than white by day, to stand out from the sky
     let lit = Vec3::new(1.0, 0.96, 0.93) * (0.9 + 1.3 * day);
-    let within = Vec3::new(0.72, 0.76, 1.0).lerp(Vec3::new(0.78, 0.47, 0.58), 0.8 * low * day) * (0.004 + day * (1.0 - 0.6 * low)) * 1.3;
+    let within = Vec3::new(0.72, 0.76, 1.0).lerp(Vec3::new(0.78, 0.47, 0.58), 0.8 * low * day) * (0.004 + day * (1.0 - 0.6 * low)) * 1.65;
     (lit, within)
 }
 

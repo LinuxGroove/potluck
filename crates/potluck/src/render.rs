@@ -437,8 +437,10 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     };
     // seen from both sides but lit the same from either (`double_sided` would
     // flip the normal): grass and plants are lit as the ground is, and flipped
-    // ones went nearly black beside pale neighbors
-    let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: false, cull_mode: None, ..solid.clone() };
+    // ones went nearly black beside pale neighbors. Ray traced, each blade's
+    // normal is its own face's (`MeshData::face_normals`), so there it has to
+    // flip, or half of them face into the ground and go black
+    let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: rt.0, cull_mode: None, ..solid.clone() };
     let lit = [0.0, 0.25].map(|through| leaves.add(LeafMaterial { base: StandardMaterial { diffuse_transmission: through, ..cutout.clone() }, extension: LeafLight {} }));
     // water reflects about 2% straight on (reflectance 0.35); its colour and
     // how see-through it is come from its depth (`mesh::water_tint`), and the
@@ -1206,7 +1208,7 @@ pub fn sky(
     // cloud the sky's light is grey and comes from everywhere, so more of
     // it is fill; lightning lights everything for a moment
     let grey_fill = gloom.cover * (1.0 - gloom.sun);
-    ambient.brightness = if medium { 40.0 + 1310.0 * day * (1.0 - below) * (1.0 + 1.2 * grey_fill) } else { 160.0 + 5940.0 * day * (1.0 - below) * (1.0 + 0.9 * grey_fill) };
+    ambient.brightness = if medium { 52.0 + 1298.0 * day * (1.0 - below) * (1.0 + 1.2 * grey_fill) } else { 160.0 + 5940.0 * day * (1.0 - below) * (1.0 + 0.9 * grey_fill) };
     ambient.brightness += gloom.glow * (1.0 - below) * if medium { 2600.0 } else { 9000.0 };
     // the shade takes the sky's blue, and a breath of its rose as the sun
     // goes down
