@@ -1215,9 +1215,23 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             // crops grow in rows: four sheets in a #, square to the field
                             let tall = if id == WHEAT { 0.95 + h * 0.15 } else { 0.55 + h * 0.1 };
                             let up = [0.0, 1.0, 0.0];
+                            // each block's # is turned a little and moved, so far rows
+                            // don't line up into stripes that crawl as the eye moves
+                            let (turn_sin, turn_cos) = ((h - 0.5) * 0.7).sin_cos();
+                            let (mx, mz) = ((hash2(x, z, 79) - 0.5) * 0.14, (hash2(z, x, 80) - 0.5) * 0.14);
+                            let spin = |p: [f32; 3]| {
+                                let (dx, dz) = (p[0] - (fx + 0.5), p[2] - (fz + 0.5));
+                                [fx + 0.5 + dx * turn_cos - dz * turn_sin + mx, p[1], fz + 0.5 + dx * turn_sin + dz * turn_cos + mz]
+                            };
                             for k in 0..4 {
                                 let at = if k % 2 == 0 { 0.25 } else { 0.75 };
                                 let (a, b) = if k < 2 { ([fx + at, fy, fz], [fx + at, fy, fz + 1.0]) } else { ([fx, fy, fz + at], [fx + 1.0, fy, fz + at]) };
+                                let (a, b) = (spin(a), spin(b));
+                                // some sheets turned round and some a little shorter, so
+                                // the same stalks don't repeat from block to block
+                                let tall = tall * (0.88 + 0.16 * hash2(x * 4 + k, z, 81));
+                                let [u0, v0, u1, v1] = rect;
+                                let rect = if hash2(x, z * 4 + k, 82) < 0.5 { rect } else { [u1, v0, u0, v1] };
                                 let q = [a, b, [b[0], fy + tall, b[2]], [a[0], fy + tall, a[2]]];
                                 layers[3].quad(q, up, rect, shade, false);
                                 layers[3].sway_top(WIND * tall * 0.05);

@@ -658,36 +658,47 @@ fn farmland() -> Tex {
     a.finish(3.0, 1.0)
 }
 
-/// Ripe wheat: stalks with heavy heads, see-through between them.
+/// Ripe wheat: stalks with heavy heads, see-through between them. Bold
+/// shapes (stalks two texels wide, ears four) so a field still reads as wheat
+/// close up and doesn't shimmer when its tiles shrink far off.
 fn wheat() -> Tex {
     let mut a = Art::new("wheat", &[STEM, STRAW_GOLD]);
     a.fill(|_, _, _| clear());
-    for i in 0..15 {
-        let x = 2.0 + i as f32 * 4.2 + a.r.next() * 2.0;
-        let top = 3.0 + a.r.next() * 10.0;
-        let lean = (a.r.next() - 0.5) * 6.0;
+    let n = 10;
+    for i in 0..n {
+        let x = 3.0 + i as f32 * (58.0 / n as f32) + a.r.next() * 2.0;
+        let top = 4.0 + a.r.next() * 9.0;
+        let lean = (a.r.next() - 0.5) * 5.0;
         let foot = Vec2::new(x, 64.0);
-        let neck = Vec2::new(x + lean, top + 14.0);
-        a.line(foot, neck, |f, q| *q = Px { pal: 0, t: 0.35 + 0.45 * f, h: 0.5, rough: 0.9, alpha: 1.0 });
-        a.line(foot + Vec2::new(1.0, 0.0), neck.lerp(foot, 0.5) + Vec2::new(1.0, 0.0), |f, q| *q = Px { pal: 0, t: 0.2 + 0.3 * f, h: 0.4, rough: 0.9, alpha: 1.0 });
-        // a leaf off the stalk
-        let mid = foot.lerp(neck, 0.4 + 0.2 * a.r.next());
-        let side = if a.r.next() < 0.5 { -1.0 } else { 1.0 };
-        a.line(mid, mid + Vec2::new(side * 5.0, -7.0), |f, q| *q = Px { pal: 0, t: 0.4 + 0.3 * f, h: 0.5, rough: 0.9, alpha: 1.0 });
-        // the head: grains either side of the tip, lighter toward the light
-        for k in 0..7 {
-            let at = neck + Vec2::new(lean * 0.25 * k as f32 / 7.0, -(k as f32) * 2.0);
-            for side in [-1.0f32, 1.0, 2.0] {
-                let p = at + Vec2::new(side, -0.5);
-                let q = a.at(p.x as i32, p.y as i32);
-                *q = Px { pal: 1, t: 0.5 + 0.2 * side.clamp(0.0, 1.0) - 0.25 * (side - 1.0).max(0.0) - 0.03 * k as f32, h: 0.8, rough: 0.8, alpha: 1.0 };
-            }
-            let q = a.at(at.x as i32, at.y as i32);
-            *q = Px { pal: 1, t: 0.85, h: 0.9, rough: 0.8, alpha: 1.0 };
+        let neck = Vec2::new(x + lean, top + 16.0);
+        // the stalk, two texels wide, darker at the foot
+        for dx in [0.0, 1.0] {
+            let off = Vec2::new(dx, 0.0);
+            a.line(foot + off, neck + off, |f, q| *q = Px { pal: 0, t: 0.3 + 0.45 * f - 0.12 * dx, h: 0.5, rough: 0.9, alpha: 1.0 });
         }
-        // a whisker or two off the tip
-        let tip = neck + Vec2::new(lean * 0.25, -14.0);
-        a.line(tip, tip + Vec2::new(lean * 0.3 + 1.0, -4.0), |_, q| *q = Px { pal: 1, t: 0.95, h: 0.8, rough: 0.8, alpha: 1.0 });
+        // a leaf off the stalk
+        let mid = foot.lerp(neck, 0.35 + 0.2 * a.r.next());
+        let side = if a.r.next() < 0.5 { -1.0 } else { 1.0 };
+        for dy in [0.0, 1.0] {
+            let off = Vec2::new(0.0, dy);
+            a.line(mid + off, mid + off + Vec2::new(side * 6.0, -8.0), |f, q| *q = Px { pal: 0, t: 0.4 + 0.3 * f, h: 0.5, rough: 0.9, alpha: 1.0 });
+        }
+        // the ear: four texels wide, grains in a slant, lighter to the light
+        for k in 0..14 {
+            let at = neck + Vec2::new(lean * 0.2 * k as f32 / 14.0, -(k as f32));
+            let slant = if k % 2 == 0 { 0.0 } else { 0.12 };
+            // narrower at the tip and the base
+            let (lo, hi) = if k < 2 || k > 11 { (0, 1) } else { (-1, 2) };
+            for dx in lo..=hi {
+                let p = at + Vec2::new(dx as f32 + 0.5, 0.0);
+                let q = a.at(p.x as i32, p.y as i32);
+                let lit = 0.5 + 0.12 * (dx as f32) - 0.02 * k as f32 + slant;
+                *q = Px { pal: 1, t: lit.clamp(0.25, 0.95), h: 0.8, rough: 0.8, alpha: 1.0 };
+            }
+        }
+        // a whisker off the tip
+        let tip = neck + Vec2::new(lean * 0.2 + 0.5, -14.0);
+        a.line(tip, tip + Vec2::new(lean * 0.3 + 1.0, -5.0), |_, q| *q = Px { pal: 1, t: 0.95, h: 0.8, rough: 0.8, alpha: 1.0 });
     }
     a.finish(1.0, 0.2)
 }
