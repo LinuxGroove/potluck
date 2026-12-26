@@ -539,7 +539,7 @@ fn light_layer(id: BlockId) -> usize {
 }
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 8, 2, 1, 3, 1, 4, 5, 6, 7];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7];
 
 struct Face {
     n: [i32; 3],
