@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 92;
+pub const PROTOCOL: u32 = 93;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -340,8 +340,9 @@ pub enum Msg {
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
     Chat(Vec<crate::chat::Line>),
-    /// A command a player typed, slash and all (to the host, PROTOCOL 91).
-    Command(String),
+    /// A command a player typed, slash and all, and how far up they were
+    /// looking (to the host, PROTOCOL 91; the look since 93).
+    Command(String, f32),
     /// What a command the host heard does on your own game (from the host).
     Do(crate::commands::Do),
     /// Where the player or place you asked for is (`/tp`), to go there; or
@@ -610,7 +611,7 @@ pub struct HostNet {
     /// What players asked to say, for chat.
     says: Vec<(u32, crate::chat::Say)>,
     /// Commands players typed, for `chat::run`.
-    commands: Vec<(u32, String)>,
+    commands: Vec<(u32, String, f32)>,
     /// Players sent off (`Net::send_off`), let go of on the next frame.
     sent_off: Vec<u32>,
     /// Players welcomed since chat last looked, for its history.
@@ -1756,17 +1757,17 @@ pub fn host_net(
                         if h.players.get(&id).is_some_and(|p| p.welcomed && !(p.ai && h.ai_held)) && h.says.len() < 256 && h.commands.len() < 256 {
                             // bots and AI players say theirs as a line
                             if say.text.trim_start().starts_with('/') {
-                                h.commands.push((id, say.text));
+                                h.commands.push((id, say.text, 0.0));
                             } else {
                                 h.says.push((id, say));
                             }
                         }
                     }
                 }
-                Msg::Command(line) => {
+                Msg::Command(line, pitch) => {
                     if let Role::Host(h) = &mut net.role {
                         if h.players.get(&id).is_some_and(|p| p.welcomed && !(p.ai && h.ai_held)) && h.commands.len() < 256 {
-                            h.commands.push((id, line));
+                            h.commands.push((id, line, pitch));
                         }
                     }
                 }
@@ -2177,9 +2178,9 @@ impl Net {
     }
 
     /// Asks the host to run a command (a guest).
-    pub fn command(&self, line: &str) {
+    pub fn command(&self, line: &str, pitch: f32) {
         if let Role::Client(c) = &self.role {
-            let _ = c.out.send(frame_msg(&Msg::Command(line.to_string())));
+            let _ = c.out.send(frame_msg(&Msg::Command(line.to_string(), pitch)));
         }
     }
 
@@ -2217,7 +2218,7 @@ impl Net {
     }
 
     /// Commands players typed since last asked (the host).
-    pub fn take_commands(&mut self) -> Vec<(u32, String)> {
+    pub fn take_commands(&mut self) -> Vec<(u32, String, f32)> {
         match &mut self.role {
             Role::Host(h) => std::mem::take(&mut h.commands),
             _ => vec![],

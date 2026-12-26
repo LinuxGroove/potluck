@@ -20,9 +20,13 @@ pub enum Kind {
     Players,
     /// An item or a block, by its name.
     Item,
+    /// A block, by its name.
+    Block,
     /// Three coordinates, or two with none for the height.
     Spot,
     Column,
+    /// Which way something looks, in degrees: round, then up or down.
+    Turn,
     /// A span of time in ticks, as Minecraft writes it: `100`, `5s`, `0.5d`.
     Span { min: f32, max: f32 },
     /// What to look for, in any order: `by=Drew since=2h failed`. Each word
@@ -30,30 +34,35 @@ pub enum Kind {
     Filters(&'static [(&'static str, bool)]),
 }
 
-/// One coordinate: a block, or blocks on from where you are (`~`).
+/// One coordinate: a block, blocks on from where you are (`~`), or blocks
+/// left, up or ahead of the way you look (`^`, for all three or none).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Coord {
     At(f32),
     On(f32),
+    Way(f32),
 }
 
 impl Coord {
     pub fn read(s: &str) -> Option<Coord> {
-        let (on, n) = match s.strip_prefix('~') {
-            Some("") => return Some(Coord::On(0.0)),
-            Some(rest) => (true, rest),
-            None => (false, s),
+        let (kind, n): (fn(f32) -> Coord, &str) = match s.chars().next() {
+            Some('~') => (Coord::On, &s[1..]),
+            Some('^') => (Coord::Way, &s[1..]),
+            _ => (Coord::At, s),
         };
+        if n.is_empty() && !s.is_empty() {
+            return Some(kind(0.0));
+        }
         // "inf" and "nan" are numbers to Rust, and go nowhere
         let v = n.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
-        Some(if on { Coord::On(v) } else { Coord::At(v) })
+        Some(kind(v))
     }
 
     /// Where it is, from where you are along the same way.
     pub fn of(self, here: f32) -> f32 {
         match self {
             Coord::At(v) => v,
-            Coord::On(d) => here + d,
+            Coord::On(d) | Coord::Way(d) => here + d,
         }
     }
 }
@@ -78,7 +87,7 @@ pub enum Value {
     Player(String),
     /// Whoever this finds, once somebody asks the world.
     Select(Selector),
-    /// Coordinates, the height left out for a column.
+    /// Coordinates, the height left out for a column or a turn.
     Spot(Coord, Option<Coord>, Coord),
     Ticks(f32),
     Filters(Vec<(&'static str, String)>),
@@ -143,6 +152,11 @@ impl Args {
             Some(Value::Filters(f)) => f.iter().find(|(w, _)| *w == word).map(|(_, v)| v.as_str()),
             _ => None,
         }
+    }
+
+    /// Who `label` is: a name, or a selector nobody's answered yet.
+    pub fn who(&self, label: &str) -> Option<&Value> {
+        self.get(label).filter(|v| matches!(v, Value::Player(_) | Value::Select(_)))
     }
 
     pub fn spot(&self, label: &str) -> Option<(Coord, Option<Coord>, Coord)> {
@@ -231,7 +245,7 @@ impl Kind {
                     at += len;
                 }
             }
-            Kind::Spot | Kind::Column => {
+            Kind::Spot | Kind::Column | Kind::Turn => {
                 let n = if *self == Kind::Spot { 3 } else { 2 };
                 let mut at = 0;
                 let mut c = vec![];
@@ -240,6 +254,11 @@ impl Kind {
                     let w = first(&rest[at..]);
                     c.push(Coord::read(w).ok_or(Why::Wrong)?);
                     at += gap + w.len();
+                }
+                // ^ is three together
+                let ways = c.iter().filter(|c| matches!(c, Coord::Way(_))).count();
+                if ways > 0 && (ways < n || n < 3) {
+                    return Err(Why::Wrong);
                 }
                 Ok(vec![(Value::Spot(c[0], (n == 3).then(|| c[1]), c[n - 1]), at)])
             }
@@ -285,7 +304,8 @@ impl Kind {
                 }
                 Err(Why::Nobody(first(name).chars().take(20).collect()))
             }
-            Kind::Item => {
+            Kind::Item | Kind::Block => {
+                let block = *self == Kind::Block;
                 // iron_pickaxe is Iron pickaxe, as Minecraft writes it
                 let spaced = |s: &str| s.trim().replace('_', " ");
                 let found: Vec<(Value, usize)> = match quoted(rest) {
@@ -293,10 +313,14 @@ impl Kind {
                     None => cuts(rest).into_iter().map(|c| (spaced(&rest[..c]), c)).collect(),
                 }
                 .into_iter()
-                .filter(|(n, _)| !n.is_empty() && env.is_item(n))
+                .filter(|(n, _)| !n.is_empty() && if block { env.is_block(n) } else { env.is_item(n) })
                 .map(|(n, end)| (Value::Text(n), end))
                 .collect();
-                if found.is_empty() { Err(Why::NoItem(rest.trim().chars().take(30).collect())) } else { Ok(found) }
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+                // in the middle of a line only its first word is surely the name
+                Err(if block { Why::NoBlock(w.chars().take(30).collect()) } else { Why::NoItem(rest.trim().chars().take(30).collect()) })
             }
         }
     }
@@ -311,6 +335,8 @@ impl Kind {
             Kind::Filters(all) => either(&all.iter().map(|(w, takes)| if *takes { format!("{w}=...") } else { w.to_string() }).collect::<Vec<_>>()),
             Kind::Player | Kind::Players => "someone here".into(),
             Kind::Item => "an item".into(),
+            Kind::Block => "a block".into(),
+            Kind::Turn => "a turn (YAW PITCH, in degrees)".into(),
             Kind::Spot => "a place (X Y Z)".into(),
             Kind::Column => "a place (X Z)".into(),
             Kind::Span { min, .. } if *min > 0.0 => format!("a time ({min} ticks or more: 100, 30s or 0.5d)"),
@@ -329,6 +355,7 @@ impl Kind {
             Kind::Player | Kind::Players if t.starts_with('@') => if env.may(Gate::World) { crate::select::offers(typed.trim_start()) } else { vec![] },
             Kind::Player | Kind::Players => env.players().into_iter().filter(|p| begins(p)).collect(),
             Kind::Item => env.items(typed),
+            Kind::Block => env.blocks(typed),
             _ => vec![],
         }
     }

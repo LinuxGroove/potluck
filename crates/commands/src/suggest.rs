@@ -15,14 +15,19 @@ pub fn candidates<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> (usize, Vec<S
         return (0, v);
     }
     let mut best = (0, vec![]);
-    walk(&tree.root, line, 1, env, &mut best);
+    walk(tree, &tree.root, None, line, 1, env, &mut best);
     if best.0 == 0 { (line.len(), vec![]) } else { best }
 }
 
-fn walk<R>(node: &Node<R>, line: &str, from: usize, env: &dyn Env, best: &mut (usize, Vec<String>)) {
-    let rest = line[from..].trim_start();
+fn walk<R>(tree: &Tree<R>, node: &Node<R>, command: Option<&Node<R>>, line: &str, from: usize, env: &dyn Env, best: &mut (usize, Vec<String>)) {
+    let mut rest = line[from..].trim_start();
+    let command = if node.whole { None } else { command };
+    if node.whole {
+        rest = rest.strip_prefix('/').unwrap_or(rest);
+    }
     let at = line.len() - rest.len();
-    for n in node.next.iter().filter(|n| n.offered(env)) {
+    for n in node.after(tree, command).iter().filter(|n| n.offered(env) && !(node.whole && n.alone)) {
+        let command = command.or(Some(n));
         let (offers, fits) = match &n.what {
             What::Word(w, _) => (if !rest.contains(char::is_whitespace) && w.starts_with(&rest.to_lowercase()) { vec![w.to_string()] } else { vec![] }, false),
             What::Arg(_, Kind::Filters(all)) => {
@@ -59,10 +64,10 @@ fn walk<R>(node: &Node<R>, line: &str, from: usize, env: &dyn Env, best: &mut (u
         for len in ways {
             // read, and a space after it: on to what follows
             if rest[len..].starts_with(char::is_whitespace) {
-                if n.next.iter().all(|m| !m.offered(env)) && rest[len..].trim().is_empty() && line.len() > best.0 {
+                if !n.whole && n.after(tree, command).iter().all(|m| !m.offered(env)) && rest[len..].trim().is_empty() && line.len() > best.0 {
                     *best = (line.len(), vec![]);
                 }
-                walk(n, line, at + len, env, best);
+                walk(tree, n, command, line, at + len, env, best);
             }
         }
     }

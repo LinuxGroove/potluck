@@ -47,6 +47,13 @@ pub trait Env {
     fn is_item(&self, name: &str) -> bool;
     /// Items to offer for what's typed so far.
     fn items(&self, typed: &str) -> Vec<String>;
+    fn is_block(&self, _name: &str) -> bool {
+        false
+    }
+    /// Blocks to offer for what's typed so far.
+    fn blocks(&self, _typed: &str) -> Vec<String> {
+        vec![]
+    }
 }
 
 /// One word or argument, and what may follow it.
@@ -61,6 +68,15 @@ pub struct Node<R> {
     pub(crate) about: Option<&'static str>,
     pub(crate) run: Option<R>,
     pub(crate) next: Vec<Node<R>>,
+    /// A step on the way: what it does, and the line goes on with any part
+    /// of its command again.
+    pub(crate) step: Option<R>,
+    /// Another whole command comes after it, without its slash.
+    pub(crate) whole: bool,
+    /// Never inside another command.
+    pub(crate) alone: bool,
+    /// How it's typed, where writing out every way would say less.
+    pub(crate) typed: Option<&'static str>,
 }
 
 #[derive(Clone, Debug)]
@@ -83,7 +99,7 @@ pub fn arg<R>(label: &'static str, kind: Kind) -> Node<R> {
 
 impl<R> Node<R> {
     fn new(what: What) -> Self {
-        Node { what, gate: Gate::Everyone, shown: Gate::Everyone, cheat: false, hidden: false, about: None, run: None, next: vec![] }
+        Node { what, gate: Gate::Everyone, shown: Gate::Everyone, cheat: false, hidden: false, about: None, run: None, next: vec![], step: None, whole: false, alone: false, typed: None }
     }
 
     /// Other words for the same thing: read, never offered.
@@ -131,6 +147,40 @@ impl<R> Node<R> {
         self
     }
 
+    /// A step: this is done on the way, and any part of the same command may
+    /// follow (`as NAME`, then `at NAME`).
+    pub fn steps(mut self, run: R) -> Self {
+        self.step = Some(run);
+        self
+    }
+
+    /// Any whole command follows, `alone` ones left out.
+    pub fn before_any(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
+    /// Only as a line of its own, never inside another command.
+    pub fn alone(mut self) -> Self {
+        self.alone = true;
+        self
+    }
+
+    /// How `/help` and errors write the whole command.
+    pub fn typed(mut self, how: &'static str) -> Self {
+        self.typed = Some(how);
+        self
+    }
+
+    /// What may follow it, in the command it's part of.
+    pub(crate) fn after<'a>(&'a self, tree: &'a Tree<R>, command: Option<&'a Node<R>>) -> &'a [Node<R>] {
+        match command {
+            _ if self.whole => &tree.root.next,
+            Some(c) if self.step.is_some() => &c.next,
+            _ => &self.next,
+        }
+    }
+
     /// What may come next.
     pub fn then(mut self, node: Node<R>) -> Self {
         self.next.push(node);
@@ -154,11 +204,13 @@ impl<R> Node<R> {
     }
 
     fn pattern(&self) -> String {
-        match &self.what {
+        let more = if self.step.is_some() { " ..." } else { "" };
+        let word = match &self.what {
             What::Word(w, _) => w.to_string(),
             What::Arg(_, Kind::Choice(c)) => c.iter().map(|(n, _)| *n).collect::<Vec<_>>().join("|"),
             What::Arg(l, _) => l.to_string(),
-        }
+        };
+        word + more
     }
 
     /// The ways a line can go on from here, as `/help` writes them.
@@ -166,9 +218,12 @@ impl<R> Node<R> {
     /// of its own.
     fn ways(&self, env: &dyn Env, all: bool) -> Vec<String> {
         let mut out: Vec<String> = vec![];
+        if self.whole {
+            return vec!["COMMAND".into()];
+        }
         let shown = |n: &Node<R>| n.offered(env) && (all || !n.gated());
         // one that ends nowhere this player may go isn't a way on
-        let listed = |n: &Node<R>| shown(n) && (n.run.is_some() || n.next.iter().any(shown));
+        let listed = |n: &Node<R>| shown(n) && (n.run.is_some() || n.step.is_some() || n.whole || n.next.iter().any(shown));
         let next: Vec<&Node<R>> = self.next.iter().filter(|n| listed(n)).collect();
         // short words side by side: on|off
         let (plain, longer): (Vec<_>, Vec<_>) = next.into_iter().partition(|n| n.next.iter().all(|m| !listed(m)) && !n.label().contains(' '));
@@ -279,7 +334,7 @@ impl<R> Tree<R> {
     /// How to type a command, by its name: `/give NAME ITEM [N]`.
     pub fn usage(&self, name: &str, env: &dyn Env) -> Option<String> {
         let n = self.root.next.iter().find(|n| n.label() == name)?;
-        Some(join(&format!("/{name}"), n.ways(env, true)))
+        Some(n.typed.map_or_else(|| join(&format!("/{name}"), n.ways(env, true)), str::to_string))
     }
 }
 
@@ -290,7 +345,7 @@ fn help_of<R>(commands: &[Node<R>], env: &dyn Env) -> Vec<Help> {
             let path = if path.is_empty() { format!("/{}", n.pattern()) } else { format!("{path} {}", n.pattern()) };
             let gated = gated || n.gated();
             if let Some(what) = n.about {
-                out.push(Help { how: join(&path, n.ways(env, gated)), what, gated });
+                out.push(Help { how: n.typed.map_or_else(|| join(&path, n.ways(env, gated)), str::to_string), what, gated });
             }
             walk(&n.next, &path, gated, env, out);
         }

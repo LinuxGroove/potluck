@@ -847,6 +847,14 @@ impl Voxels {
         self.has(key_of(p.x, p.z)).then(|| self.at(p))
     }
 
+    /// What someone who isn't told where ores are knows is at `p`: a buried
+    /// ore is the rock round it. None in a column this world hasn't got.
+    pub fn shown(&self, p: IVec3) -> Option<BlockId> {
+        let b = self.known(p)?;
+        let secret = self.secret_ores() && crate::underground::is_ore(b) && !Self::open_beside(p, |q| self.known(q));
+        Some(if secret { deep(self.seed, p.x, p.y, p.z) } else { b })
+    }
+
     /// The ores in a column a player could see, for a guest who isn't told
     /// where the rest are.
     pub fn seen_ores(&self, k: IVec2) -> Vec<(IVec3, BlockId)> {

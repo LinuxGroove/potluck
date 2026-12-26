@@ -18,6 +18,9 @@ pub enum Why {
     /// Two or more here have that name.
     Several(usize, String),
     NoItem(String),
+    NoBlock(String),
+    /// A command that only goes by itself, inside another.
+    Alone(&'static str),
     /// What's wrong with a selector.
     Selector(String),
     /// Not this player's to run, but whoever this lets in.
@@ -80,6 +83,8 @@ impl std::fmt::Display for Failure {
             Why::Nobody(name) => write!(f, "Nobody called {name} is here."),
             Why::Several(n, name) => write!(f, "{n} players here are called {name}."),
             Why::NoItem(name) => write!(f, "There's no {name} to give."),
+            Why::NoBlock(name) => write!(f, "There's no block called {name}."),
+            Why::Alone(name) => write!(f, "/{name} only goes by itself, not inside another command."),
             Why::Selector(why) => write!(f, "{why}"),
             Why::NotAllowed(Gate::Owner) => write!(f, "Only whoever owns this world can do that."),
             Why::NotAllowed(_) => write!(f, "Only ops can do that here."),
@@ -91,6 +96,8 @@ impl std::fmt::Display for Failure {
 /// A line that reads as a command.
 #[derive(Clone, Debug)]
 pub struct Read<R> {
+    /// The steps before it, in order, each with its own arguments.
+    pub steps: Vec<(R, Args)>,
     pub run: R,
     pub args: Args,
     /// The command's own name, whichever way it was typed.
@@ -105,8 +112,8 @@ impl<R: Clone> Tree<R> {
     pub fn read(&self, line: &str, env: &dyn Env) -> Option<Result<Read<R>, Failure>> {
         let start = line.len() - line.trim_start().len();
         line[start..].strip_prefix('/')?;
-        let mut reading = Reading { line, env, tree: self, best: None };
-        let out = reading.go(&self.root, start + 1, &mut vec![], &mut Args::default(), false);
+        let mut reading = Reading { line, env, tree: self, best: None, steps: vec![] };
+        let out = reading.go(&self.root, None, start + 1, &mut vec![], &mut Args::default(), false);
         Some(out.ok_or_else(|| reading.best.take().expect("a line that isn't read has a reason")))
     }
 }
@@ -117,24 +124,50 @@ struct Reading<'a, R> {
     tree: &'a Tree<R>,
     /// The failure furthest along the line so far.
     best: Option<Failure>,
+    /// The steps read so far.
+    steps: Vec<(R, Args)>,
 }
 
 impl<R: Clone> Reading<'_, R> {
-    fn go(&mut self, node: &Node<R>, from: usize, path: &mut Vec<&'static str>, args: &mut Args, gated: bool) -> Option<Read<R>> {
-        let rest = self.line[from..].trim_start();
+    /// Reads on from `node`, in `command` (none yet where one starts).
+    fn go(&mut self, node: &Node<R>, command: Option<&Node<R>>, from: usize, path: &mut Vec<&'static str>, args: &mut Args, gated: bool) -> Option<Read<R>> {
+        let mut rest = self.line[from..].trim_start();
+        if node.whole {
+            // `run /give` is `run give`
+            rest = rest.strip_prefix('/').unwrap_or(rest);
+        }
         let at = self.line.len() - rest.len();
         if rest.trim_end().is_empty() {
             if let Some(run) = &node.run {
-                return Some(Read { run: run.clone(), args: args.clone(), name: path.first().copied().unwrap_or(""), gated });
+                return Some(Read { steps: self.steps.clone(), run: run.clone(), args: args.clone(), name: path.first().copied().unwrap_or(""), gated });
             }
-            let expected = node.next.iter().filter(|n| n.offered(self.env)).flat_map(expects).collect();
-            self.fail(path, at..at, expected, if path.is_empty() { Why::Unknown } else { Why::Short }, gated);
+            let expected = if node.whole { vec![("COMMAND", "a command".to_string())] } else { node.after(self.tree, command).iter().filter(|n| n.offered(self.env)).flat_map(expects).collect() };
+            self.fail(path, command, at..at, expected, if path.is_empty() { Why::Unknown } else { Why::Short }, gated);
             return None;
         }
+        if let Some(step) = &node.step {
+            // what's after it is read with arguments of its own
+            self.steps.push((step.clone(), std::mem::take(args)));
+            let done = self.parts(node, command, rest, at, path, &mut Args::default(), gated);
+            if let Some((_, a)) = self.steps.pop().filter(|_| done.is_none()) {
+                *args = a;
+            }
+            return done;
+        }
+        let command = if node.whole { None } else { command };
+        self.parts(node, command, rest, at, path, args, gated)
+    }
+
+    /// Reads what follows `node`: `rest`, which starts at `at`.
+    #[allow(clippy::too_many_arguments)]
+    fn parts(&mut self, node: &Node<R>, command: Option<&Node<R>>, rest: &str, at: usize, path: &mut Vec<&'static str>, args: &mut Args, gated: bool) -> Option<Read<R>> {
+        let tree = self.tree;
+        let next = node.after(tree, command);
         let typed = first(rest);
         let span = at..at + typed.len();
         let mut wanted = vec![];
-        for n in &node.next {
+        for n in next {
+            let command = command.or(Some(n));
             // the ways this part of the line can be read as `n`
             let ways = match &n.what {
                 What::Word(w, others) => {
@@ -154,17 +187,21 @@ impl<R: Clone> Reading<'_, R> {
                 Err(why) => {
                     // whoever may not use it hears that, not who's here
                     let why = if self.env.may(n.gate) { why } else { Why::NotAllowed(n.gate) };
-                    self.fail(path, span.clone(), expects(n), why, gated || n.gated());
+                    self.fail(path, command, span.clone(), expects(n), why, gated || n.gated());
                     continue;
                 }
             };
+            if n.alone && !path.is_empty() {
+                self.fail(path, command, span.clone(), vec![], Why::Alone(n.label()), gated);
+                continue;
+            }
             if n.cheat && !self.env.cheats() {
-                self.fail(path, span.clone(), vec![], Why::NoCheats, gated || n.gated());
+                self.fail(path, command, span.clone(), vec![], Why::NoCheats, gated || n.gated());
                 self.named(path, n);
                 continue;
             }
             if !self.env.may(n.gate) {
-                self.fail(path, span.clone(), vec![], Why::NotAllowed(n.gate), gated || n.gated());
+                self.fail(path, command, span.clone(), vec![], Why::NotAllowed(n.gate), gated || n.gated());
                 self.named(path, n);
                 continue;
             }
@@ -173,7 +210,7 @@ impl<R: Clone> Reading<'_, R> {
                 let kept = value.is_some();
                 let asks = matches!(value, Some((_, Value::Select(_))));
                 args.0.extend(value);
-                let done = self.go(n, at + len, path, args, gated || asks || n.gate != Gate::Everyone);
+                let done = self.go(n, command, at + len, path, args, gated || asks || n.gate != Gate::Everyone);
                 if done.is_some() {
                     return done;
                 }
@@ -183,15 +220,15 @@ impl<R: Clone> Reading<'_, R> {
                 }
             }
         }
-        let why = if path.is_empty() {
+        let why = if command.is_none() {
             Why::Unknown
-        } else if node.next.iter().all(|n| !n.offered(self.env)) {
+        } else if next.iter().all(|n| !n.offered(self.env)) {
             Why::TooMuch
         } else {
             Why::Wrong
         };
         if !wanted.is_empty() || why == Why::TooMuch {
-            self.fail(path, span, wanted, why, gated);
+            self.fail(path, command, span, wanted, why, gated);
         }
         None
     }
@@ -206,7 +243,8 @@ impl<R: Clone> Reading<'_, R> {
     /// Keeps the failure that got furthest. Of two as far along, one that
     /// says what's wrong with a name beats "something else goes here", and
     /// two of those say both.
-    fn fail(&mut self, path: &[&'static str], at: std::ops::Range<usize>, expected: Vec<(&'static str, String)>, why: Why, gated: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn fail(&mut self, path: &[&'static str], command: Option<&Node<R>>, at: std::ops::Range<usize>, expected: Vec<(&'static str, String)>, why: Why, gated: bool) {
         let loose = |w: &Why| matches!(w, Why::Wrong | Why::TooMuch | Why::Short | Why::Unknown);
         if let Some(b) = &mut self.best {
             if b.at.start > at.start || b.at.start == at.start && loose(&why) && !loose(&b.why) {
@@ -222,7 +260,7 @@ impl<R: Clone> Reading<'_, R> {
             }
         }
         let got = self.line[at.clone()].chars().take(20).collect();
-        let usage = path.first().and_then(|n| self.tree.usage(n, self.env)).unwrap_or_default();
+        let usage = command.and_then(|n| self.tree.usage(n.label(), self.env)).unwrap_or_default();
         self.best = Some(Failure { node: path.to_vec(), at, expected, got, why, usage, name: path.first().copied(), gated });
     }
 }

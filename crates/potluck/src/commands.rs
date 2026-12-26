@@ -27,6 +27,7 @@
 //! a `Do`, for `own`.
 
 mod carry;
+pub mod execute;
 
 pub use carry::{Done, Hands};
 
@@ -36,7 +37,8 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use potluck_commands::{arg, word, Args, Env, Gate, Kind, Node, Tree};
 pub use potluck_commands::{Coord, Failure, Help, Tab, Why};
-use potluck_commands::{Base, Selector, Sort};
+use potluck_commands::Value;
+use execute::{Run, Step, Test};
 
 use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
@@ -50,6 +52,8 @@ pub enum Command {
     Party(String),
     /// To a place: x, then y if given, then z.
     Tp(Coord, Option<Coord>, Coord),
+    /// Someone to a place (ops).
+    TpAt { name: String, x: Coord, y: Option<Coord>, z: Coord },
     /// To a player, by name.
     TpTo(String),
     /// One player to another (ops).
@@ -110,6 +114,10 @@ pub enum Command {
     /// Big words across someone's screen.
     Title { name: String, words: String },
     Playsound { sound: &'static str, name: String },
+    /// A step of `/execute`, on the way to what it runs.
+    Step(Step),
+    /// A line that only tested something: how many times it was so.
+    Passed(usize),
     /// What's been run here (`cmdlog`).
     Log(crate::cmdlog::Find),
     /// How one command is typed.
@@ -132,7 +140,7 @@ const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", tru
 /// The game's sounds, for `/playsound`.
 static SOUNDS: LazyLock<Vec<&'static str>> = LazyLock::new(|| crate::sound::SOUNDS.iter().map(|s| s.0).collect());
 
-type Does = fn(&Args) -> Command;
+pub(crate) type Does = fn(&Args) -> Command;
 
 /// Every command, in the order `/help` lists them. What's typed, what goes
 /// wrong, Tab, `/help` and who may all come from here (docs/commands-plan.md).
@@ -158,9 +166,9 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
     }
     let ask_time: Does = |_| Command::Time(TimeHow::Query);
     Tree::new([
-        cmd("msg", "only they see them").or(&["tell", "w", "whisper"]).then(arg("NAME", Player).then(end("words", Text, |a| Command::Msg { to: a.text("NAME"), words: a.text("words") }))),
-        cmd("r", "answers the last private message").or(&["reply"]).then(end("words", Text, |a| Command::Reply(a.text("words")))),
-        cmd("p", "only your party sees them, wherever they are").or(&["party"]).then(end("words", Text, |a| Command::Party(a.text("words")))),
+        cmd("msg", "only they see them").or(&["tell", "w", "whisper"]).alone().then(arg("NAME", Player).then(end("words", Text, |a| Command::Msg { to: a.text("NAME"), words: a.text("words") }))),
+        cmd("r", "answers the last private message").or(&["reply"]).alone().then(end("words", Text, |a| Command::Reply(a.text("words")))),
+        cmd("p", "only your party sees them, wherever they are").or(&["party"]).alone().then(end("words", Text, |a| Command::Party(a.text("words")))),
         cmd("tp", "go there, while building")
             .or(&["teleport"])
             .cheat()
@@ -168,7 +176,12 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(end("X Z", Column, |a| spot(a, "X Z")))
             .then(end("NAME", Player, |a| Command::TpTo(a.text("NAME"))))
             // several at once only with somewhere to go
-            .then(arg("NAME", Players).then(end("OTHER", Player, |a| Command::TpSend { name: a.text("NAME"), to: a.text("OTHER") }).needs(Gate::World).about("sends NAME to OTHER; ops go anywhere"))),
+            .then(arg("NAME", Players)
+                .then(end("X Y Z", Spot, |a| {
+                    let (x, y, z) = coords(a, "X Y Z");
+                    Command::TpAt { name: a.text("NAME"), x, y, z }
+                }).needs(Gate::World).about("sends NAME there"))
+                .then(end("OTHER", Player, |a| Command::TpSend { name: a.text("NAME"), to: a.text("OTHER") }).needs(Gate::World).about("sends NAME to OTHER; ops go anywhere"))),
         cmd("gamemode", "switch, as in Settings")
             .cheat()
             .then(
@@ -209,6 +222,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         runs_it("playsound", "plays them a sound, or yourself")
             .then(end("SOUND", Kind::Named { all: SOUNDS.as_slice(), what: "one of the game's sounds" }, playsound).then(end("NAME", Players, playsound))),
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Players).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
+        execute(),
         // looking changes nothing, so it works with cheats off
         word("log").needs(Gate::World).about("what's been run here, the newest first").runs(log as Does).then(end("FILTERS", LOG, log)),
         ops("time", "the time of day, by a word or in ticks (30s and 0.5d work too); a day is 24000 ticks, or 20 minutes")
@@ -228,8 +242,78 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
 });
 
 fn spot(a: &Args, label: &str) -> Command {
-    let (x, y, z) = a.spot(label).unwrap_or((Coord::On(0.0), None, Coord::On(0.0)));
+    let (x, y, z) = coords(a, label);
     Command::Tp(x, y, z)
+}
+
+fn coords(a: &Args, label: &str) -> (Coord, Option<Coord>, Coord) {
+    a.spot(label).unwrap_or((Coord::On(0.0), None, Coord::On(0.0)))
+}
+
+fn who(a: &Args) -> Value {
+    a.who("NAME").cloned().unwrap_or(Value::Player(String::new()))
+}
+
+/// `/execute` and its steps.
+fn execute() -> Node<Does> {
+    use Kind::{Block, Choice, Players, Spot, Turn};
+    const EYES: Kind = Choice(&[("eyes", &[]), ("feet", &[])]);
+    const AXES: Kind = Choice(&[("x", &[]), ("y", &[]), ("z", &[]), ("xy", &["yx"]), ("xz", &["zx"]), ("yz", &["zy"]), ("xyz", &["xzy", "yxz", "yzx", "zxy", "zyx"])]);
+    fn part(name: &'static str, about: &'static str) -> Node<Does> {
+        word(name).about(about)
+    }
+    fn step(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
+        arg(label, kind).steps(does)
+    }
+    fn test<const NOT: bool>(name: &'static str, about: &'static str) -> Node<Does> {
+        let block: Does = |a| {
+            let (x, y, z) = coords(a, "X Y Z");
+            Command::Step(Step::If { not: NOT, test: Test::Block(x, y, z, a.text("BLOCK")) })
+        };
+        let entity: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Entity(who(a)) });
+        part(name, about)
+            .then(word("block").then(arg("X Y Z", Spot).then(step("BLOCK", Block, block).runs(block))))
+            .then(word("entity").then(step("NAME", Players, entity).runs(entity)))
+    }
+    word("execute")
+        .needs(Gate::World)
+        .about("runs a command as someone else, somewhere else, or only if something's so; any of these parts, in any order, then run")
+        .typed("/execute as NAME at NAME if block X Y Z BLOCK run COMMAND")
+        .then(part("as", "as each of them: @s in what follows is them").then(step("NAME", Players, |a| Command::Step(Step::As(who(a))))))
+        .then(part("at", "from where each of them is, the way they're turned").then(step("NAME", Players, |a| Command::Step(Step::At(who(a))))))
+        .then(
+            part("positioned", "from a place, or from where someone is")
+                .then(word("as").then(step("NAME", Players, |a| Command::Step(Step::PositionedAs(who(a))))))
+                .then(step("X Y Z", Spot, |a| {
+                    let (x, y, z) = coords(a, "X Y Z");
+                    Command::Step(Step::Positioned(x, y, z))
+                })),
+        )
+        .then(
+            part("rotated", "turned this way in degrees (0 is south, 90 west; 90 is straight down), or as someone is")
+                .then(word("as").then(step("NAME", Players, |a| Command::Step(Step::RotatedAs(who(a))))))
+                .then(step("YAW PITCH", Turn, |a| {
+                    let (yaw, _, pitch) = coords(a, "YAW PITCH");
+                    Command::Step(Step::Rotated(yaw, pitch))
+                })),
+        )
+        .then({
+            let to: Does = |a| Command::Step(Step::FacingOf(who(a), a.choice("eyes|feet") == Some("eyes")));
+            part("facing", "turned toward a place, or toward someone")
+                .then(word("entity").then(step("NAME", Players, to).then(step("eyes|feet", EYES, to))))
+                .then(step("X Y Z", Spot, |a| {
+                    let (x, y, z) = coords(a, "X Y Z");
+                    Command::Step(Step::Facing(x, y, z))
+                }))
+        })
+        .then(part("anchored", "whether ^ starts at the eyes or the feet").then(step("eyes|feet", EYES, |a| Command::Step(Step::Anchored { eyes: a.choice("eyes|feet") == Some("eyes") }))))
+        .then(part("align", "to the corner of the block, along these").then(step("AXES", AXES, |a| {
+            let on = a.choice("AXES").unwrap_or("");
+            Command::Step(Step::Align(["x", "y", "z"].map(|c| on.contains(c))))
+        })))
+        .then(test::<false>("if", "goes on only if that block is there, or someone is found"))
+        .then(test::<true>("unless", "goes on only if not"))
+        .then(part("run", "the command, by your own rights whoever it runs as").before_any())
 }
 
 fn playsound(a: &Args) -> Command {
@@ -294,6 +378,12 @@ impl Env for Words<'_> {
     }
     fn items(&self, typed: &str) -> Vec<String> {
         item_names(typed)
+    }
+    fn is_block(&self, name: &str) -> bool {
+        crate::blocks::by_name(name).is_some()
+    }
+    fn blocks(&self, typed: &str) -> Vec<String> {
+        item_names(typed).into_iter().filter(|n| self.is_block(n)).collect()
     }
 }
 
@@ -473,6 +563,9 @@ pub struct Player {
     /// Incognito: no private messages either way.
     pub quiet: bool,
     pub pos: Vec3,
+    /// Round and up. Only who typed the command has said how far up or down
+    /// they look; the others look level.
+    pub way: (f32, f32),
     pub op: bool,
     /// An AI player, and what it last said it's doing.
     pub ai: Option<String>,
@@ -501,6 +594,9 @@ pub struct Asked<'a> {
     pub owner: Option<u32>,
     /// The world has cheats, as far as this player goes.
     pub cheats: bool,
+    /// What's in a place as far as they may know: hidden ores are rock, and
+    /// land that isn't loaded is None.
+    pub block: &'a dyn Fn(IVec3) -> Option<crate::blocks::BlockId>,
     /// The world has chat.
     pub chat: bool,
     pub now: f64,
@@ -634,8 +730,8 @@ fn named<'a>(here: &'a [Player], name: &str) -> Option<&'a Player> {
 
 /// The player a command named, or whoever typed it when it named nobody.
 /// (The console isn't a player, though it's among `here` to have ops' rights.)
-fn whom<'a>(here: &'a [Player], who: &Speaker, name: &str) -> Result<&'a Player, String> {
-    let found = if name.is_empty() { here.iter().find(|p| p.id == who.id) } else { named(here, name) };
+fn whom<'a>(here: &'a [Player], who: u32, name: &str) -> Result<&'a Player, String> {
+    let found = if name.is_empty() { here.iter().find(|p| p.id == who) } else { named(here, name) };
     found.filter(|p| p.id != crate::chat::CONSOLE).ok_or_else(|| "Say who: that needs a player's name.".into())
 }
 
@@ -649,7 +745,9 @@ pub struct Heard {
     pub about: Vec<u32>,
     /// What it asks for, once for each player its selector found, or what's
     /// wrong with it.
-    pub what: Result<Vec<Command>, String>,
+    pub what: Result<Vec<(Run, Command)>, String>,
+    /// How much of the line the log may keep: what's after it was private.
+    pub keep: usize,
 }
 
 /// Reads a line someone sent.
@@ -658,71 +756,17 @@ pub fn hear(ask: &Asked) -> Option<Heard> {
     let op = ask.here.iter().any(|p| p.id == ask.who.id && p.op);
     let r = match TREE.read(ask.text, &Words { players: &players, op, owner: ask.owner == Some(ask.who.id), cheats: ask.cheats, everyone: true })? {
         Ok(r) => r,
-        Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()) }),
+        Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() } }),
     };
-    // each selector in turn is asked who it finds
-    let mut lines = vec![r.args];
-    while let Some((label, s)) = lines.first().and_then(|a| a.selector()) {
-        match find(s, ask) {
-            Ok(found) => lines = lines.iter().flat_map(|a| found.iter().map(|p| a.with(label, &by_id(p.id)))).collect(),
-            Err(why) => return Some(Heard { name: Some(r.name), gated: r.gated, about: vec![], what: Err(why) }),
-        }
-    }
-    let mut about: Vec<u32> = vec![];
-    for p in lines.iter().flat_map(|a| a.players()).filter_map(|n| named(ask.here, n)) {
-        if !about.contains(&p.id) {
-            about.push(p.id);
-        }
-    }
-    Some(Heard { name: Some(r.name), gated: r.gated, about, what: Ok(lines.iter().map(|a| (r.run)(a)).collect()) })
-}
-
-/// Everyone a selector finds, in its order: at least one.
-fn find<'a>(s: &Selector, ask: &Asked<'a>) -> Result<Vec<&'a Player>, String> {
-    let own = ask.here.iter().find(|p| p.id == ask.who.id && p.id != crate::chat::CONSOLE);
-    if own.is_none() && s.base == Base::Me {
-        return Err("The console isn't a player: name one.".into());
-    }
-    if own.is_none() && s.needs_place() {
-        return Err("The console is nowhere: say where from with x, y and z.".into());
-    }
-    let from = own.map_or(Vec3::ZERO, |p| p.pos);
-    let from = Vec3::new(s.at[0].unwrap_or(from.x), s.at[1].unwrap_or(from.y), s.at[2].unwrap_or(from.z));
-    let is = |all: &[potluck_commands::Is], hit: &dyn Fn(&str) -> bool| {
-        // any of those it may be, and none of those it may not
-        let (not, may): (Vec<_>, Vec<_>) = all.iter().partition(|i| i.not);
-        (may.is_empty() || may.iter().any(|i| hit(&i.what))) && !not.iter().any(|i| hit(&i.what))
+    let steps: Vec<Step> = r.steps.iter().filter_map(|(f, a)| if let Command::Step(s) = f(a) { Some(s) } else { None }).collect();
+    // a test at the end of a line is asked as well, and says it passed
+    let last = if let Command::Step(s) = (r.run)(&r.args) { Some(s) } else { None };
+    let what = execute::runs(steps.iter().chain(&last), ask).and_then(|runs| if last.is_some() { Ok((vec![(Run::new(ask), Command::Passed(runs.len()))], vec![])) } else { execute::spread(runs, &r.args, r.run, ask) });
+    let (what, about) = match what {
+        Ok((lines, about)) => (Ok(lines), about),
+        Err(why) => (Err(why), vec![]),
     };
-    let boxed = s.size.iter().any(Option::is_some);
-    let inside = |p: Vec3| {
-        (0..3).all(|i| {
-            let d = s.size[i].unwrap_or(0.0);
-            // the block it starts in and the ones it goes on to
-            let (a, b) = (from[i].floor() + d.min(0.0), from[i].floor() + d.max(0.0) + 1.0);
-            (a..b).contains(&p[i])
-        })
-    };
-    let mode = |p: &Player| if p.watching { "spectator" } else if p.survival { "survival" } else { "creative" };
-    let mut found: Vec<&Player> = ask
-        .here
-        .iter()
-        .filter(|p| p.id != crate::chat::CONSOLE && (s.base != Base::Me || p.id == ask.who.id))
-        .filter(|p| is(&s.name, &|n| p.name.trim().eq_ignore_ascii_case(n)) && is(&s.mode, &|m| mode(p) == m))
-        .filter(|p| s.level.is_none_or(|r| r.holds(p.level as f32)) && s.distance.is_none_or(|r| r.holds(p.pos.distance(from))) && (!boxed || inside(p.pos)))
-        .collect();
-    let off = |p: &Player| p.pos.distance_squared(from);
-    match s.sort {
-        Sort::Nearest => found.sort_by(|a, b| off(a).total_cmp(&off(b))),
-        Sort::Furthest => found.sort_by(|a, b| off(b).total_cmp(&off(a))),
-        Sort::Random => {
-            use std::hash::BuildHasher;
-            let dice = std::collections::hash_map::RandomState::new();
-            found.sort_by_key(|p| dice.hash_one(p.id));
-        }
-        Sort::Arbitrary => found.sort_by_key(|p| p.id),
-    }
-    found.truncate(s.limit.map_or(usize::MAX, |n| n as usize));
-    if found.is_empty() { Err("That finds nobody here.".into()) } else { Ok(found) }
+    Some(Heard { name: Some(r.name), gated: r.gated, about, what, keep: ask.text.len() })
 }
 
 /// The host's word on a command a player sent: what to do, or why not
@@ -731,19 +775,19 @@ fn find<'a>(s: &Selector, ask: &Asked<'a>) -> Result<Vec<&'a Player>, String> {
 pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
     let Some(heard) = hear(&ask) else { return Err(String::new()) };
     let mut out = vec![];
-    for cmd in heard.what? {
-        out.extend(decide(chat, ask, cmd)?);
+    for (run, cmd) in heard.what? {
+        out.extend(decide(chat, ask, &run, cmd)?);
     }
     Ok(out)
 }
 
 /// What the host does about a command it has read, or why not.
-pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, String> {
+pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<Answer>, String> {
     let Asked { who, here, owner, chat: allowed, now, .. } = ask;
     let own = here.iter().find(|p| p.id == who.id);
     let op = own.is_some_and(|p| p.op);
     let ops_only = |what: &str| if op { Ok(()) } else { Err(what.to_string()) };
-    let find = |name: &str| whom(here, &who, name);
+    let find = |name: &str| whom(here, who.id, name);
     // the console has no body to move or switch
     let me = || own.filter(|p| p.id != crate::chat::CONSOLE).ok_or_else(|| "The console isn't a player: name one.".to_string());
     // younger players go to and are sent to nobody but by the world's host
@@ -833,19 +877,22 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             Some(k) if !op => Err(kept_line(k).into()),
             _ => Ok(vec![Answer::Own { who: who.id, what: Do::Spectate }]),
         },
+        Command::TpAt { name, x, y, z } => {
+            let them = find(&name)?;
+            if them.young && !host && them.id != who.id {
+                return Err(format!("You can't teleport {}.", them.name));
+            }
+            let (at, name) = spot_of(run, x, y, z)?;
+            let mut out = vec![Answer::Go { who: them.id, going: Going { name: name.clone(), at, exact: true, by: (them.id != who.id).then(|| who.name.chars().take(20).collect()) } }];
+            if them.id != who.id {
+                out.push(Answer::Tell { who: who.id, text: format!("Sent {} to {name}.", them.name) });
+            }
+            Ok(out)
+        }
         Command::Tp(x, y, z) => {
             let own = me()?;
-            let p = own.pos;
-            let at = Vec3::new(x.of(p.x), y.map_or(p.y, |y| y.of(p.y)), z.of(p.z));
-            let edge = (crate::world::BORDER - 2) as f32;
-            if !at.is_finite() || at.x.abs() > edge || at.z.abs() > edge {
-                return Err("That's past the edge of the world.".into());
-            }
+            let (at, name) = spot_of(run, x, y, z)?;
             may_go(&Goal::Spot, own.trips.0, own.trips.1, false, 0.0)?;
-            let name = match y {
-                Some(_) => format!("{}, {}, {}", at.x.floor(), at.y.floor(), at.z.floor()),
-                None => format!("{}, {}", at.x.floor(), at.z.floor()),
-            };
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
         Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: host, cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
@@ -862,9 +909,11 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             Ok(vec![Answer::Own { who: who.id, what: Do::Lines(lines) }])
         }
         Command::Log(find) => {
-            let at = own.filter(|p| p.id != crate::chat::CONSOLE).map(|p| p.pos);
-            Ok(vec![Answer::Log { who: who.id, find: find.look(at)? }])
+            Ok(vec![Answer::Log { who: who.id, find: find.look(run.at)? }])
         }
+        Command::Passed(n) => Ok(vec![Answer::Tell { who: who.id, text: if n == 1 { "That's so.".into() } else { format!("That's so {n} times.") } }]),
+        // never decided: a line's steps are taken as it's read
+        Command::Step(_) => Err("Say what to run.".into()),
         // the market carries it; only that it was used comes here
         Command::Party(_) => Ok(vec![]),
         Command::Op(name) => {
@@ -1017,6 +1066,24 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
         }
         Command::AiControl(how) => Ok(vec![Answer::AiControl { who: who.id, how }]),
     }
+}
+
+/// Where someone goes for these coordinates, and what it's called.
+fn spot_of(run: &Run, x: Coord, y: Option<Coord>, z: Coord) -> Result<(Vec3, String), String> {
+    let from_here = [Some(x), y, Some(z)].into_iter().flatten().any(|c| !matches!(c, Coord::At(_)));
+    if let Some(name) = run.hidden.as_ref().filter(|_| from_here) {
+        return Err(format!("You can't teleport to {name}."));
+    }
+    let at = run.place(x, y, z)?;
+    let edge = (crate::world::BORDER - 2) as f32;
+    if !at.is_finite() || at.x.abs() > edge || at.z.abs() > edge {
+        return Err("That's past the edge of the world.".into());
+    }
+    let name = match y {
+        Some(_) => format!("{}, {}, {}", at.x.floor(), at.y.floor(), at.z.floor()),
+        None => format!("{}, {}", at.x.floor(), at.z.floor()),
+    };
+    Ok((at, name))
 }
 
 /// The names of items and blocks that start with what's typed (or, with
