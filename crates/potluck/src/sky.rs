@@ -125,6 +125,11 @@ pub struct Sky {
     /// the ground (a heading, radians) and how much of it shows, 0 to 1
     /// (0 is none).
     pub bow: [f32; 5],
+    /// The die thrown as the night fell, 0 to 1: how much of the northern
+    /// lights it shows where depends on how cold it is there
+    /// (`render::aurora::showing`). 0 until a first night, which shows none.
+    #[serde(default)]
+    pub lights: f32,
 }
 
 /// How far through spring a new world starts: past the first tenth, when
@@ -134,7 +139,7 @@ pub const NEW_WORLD: f32 = 0.3;
 impl Default for Sky {
     fn default() -> Self {
         // spring, past the thaw: a new world never starts under melting snow
-        Sky { kind: Kind::Clear, strength: 0.0, wind: [0.0, 0.0], over: OVER, season: Season::Spring, progress: NEW_WORLD, bow: [0.0; 5] }
+        Sky { kind: Kind::Clear, strength: 0.0, wind: [0.0, 0.0], over: OVER, season: Season::Spring, progress: NEW_WORLD, bow: [0.0; 5], lights: 0.0 }
     }
 }
 
@@ -146,6 +151,7 @@ impl Sky {
         self.over = num(self.over, 0.0, MAX_OVER);
         self.progress = num(self.progress, 0.0, 1.0);
         self.bow = if self.bow.iter().all(|v| v.is_finite()) { [self.bow[0], self.bow[1], self.bow[2], self.bow[3], self.bow[4].clamp(0.0, 1.0)] } else { [0.0; 5] };
+        self.lights = num(self.lights, 0.0, 1.0);
         let w = Vec2::from(self.wind.map(|v| num(v, -MAX_WIND, MAX_WIND)));
         self.wind = w.clamp_length_max(MAX_WIND).to_array();
         self
@@ -350,6 +356,32 @@ fn ease(time: Res<Time>, mut weather: ResMut<Weather>, mut thunder: ResMut<Thund
     }
 }
 
+/// Nights in a row with no northern lights over the island before one is
+/// sure to have them.
+const DARK_NIGHTS: u32 = 9;
+
+/// The die for the northern lights as a night falls, after `dark` nights
+/// without them.
+pub fn throw(roll: f32, dark: u32) -> f32 {
+    if dark >= DARK_NIGHTS { 1.0 } else { roll }
+}
+
+/// On the host (or alone): throws the die for the northern lights as each
+/// night falls.
+fn nights(clock: Res<crate::render::Clock>, mut scripts: ResMut<Scripts>, net: Res<Net>, time: Res<Time>, mut was: Local<Option<bool>>, mut dark: Local<u32>) {
+    if matches!(net.role, Role::Client(_)) {
+        return;
+    }
+    // from sunset on, so they're there as the stars come out
+    let night = !(0.25..0.75).contains(&clock.time);
+    if was.replace(night) == Some(false) && night {
+        let roll = crate::noise::hash2(time.elapsed().subsec_nanos() as i32, time.elapsed().as_secs() as i32, 4711);
+        let lights = throw(roll, *dark);
+        *dark = if crate::render::aurora::showing(lights, 0.0, 0.0) > 0.0 { 0 } else { *dark + 1 };
+        scripts.set_lights(lights);
+    }
+}
+
 /// On the host (or alone): what creations said of the sky and the strikes
 /// they made, for this game's own weather and every other game's.
 fn host_sky(mut scripts: ResMut<Scripts>, mut net: ResMut<Net>, lib: Res<Library>, mut weather: ResMut<Weather>, mut thunder: ResMut<Thunder>, me: Option<Res<Me>>, mut world: Local<Option<u32>>) {
@@ -378,6 +410,7 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Weather>()
             .init_resource::<Thunder>()
+            .add_systems(Update, nights.before(host_sky))
             .add_systems(Update, host_sky.after(crate::game::host_step).before(crate::net::host_net))
             .add_systems(Update, ease.after(crate::Sim));
     }

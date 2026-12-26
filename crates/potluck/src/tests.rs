@@ -1348,7 +1348,16 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
     let (x, z) = (world::START.x as i32, world::START.z as i32);
     let c = IVec3::new(x, w.top(x, z), z) / world::CHUNK;
     let thick = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover::default(), Detail::Near);
-    let bare = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover { density: 0.0, shadows: false, ..default() }, Detail::Near);
+    // (tall grass is a block of its own, and sways on every tier)
+    let mut mown = w;
+    let o = c * world::CHUNK;
+    for i in 0..world::CHUNK.pow(3) {
+        let p = o + IVec3::new(i % world::CHUNK, i / world::CHUNK % world::CHUNK, i / world::CHUNK / world::CHUNK);
+        if mown.get(p.x, p.y, p.z) == crate::blocks::TALLGRASS {
+            mown.set(p, crate::blocks::AIR);
+        }
+    }
+    let bare = crate::mesh::mesh_chunk(&mown, &atlas, c, crate::mesh::Cover { density: 0.0, shadows: false, ..default() }, Detail::Near);
     assert!(thick.varies);
     let cover = thick.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     let lips = bare.layers.into_iter().nth(crate::mesh::COVER).unwrap();
@@ -2718,19 +2727,11 @@ fn every_base_creation_runs_and_answers_players() {
 
 #[test]
 fn clouds_cover_part_of_the_sky() {
-    let n = 512;
-    let cover: Vec<f32> = (0..n * n).map(|i| crate::render::clouds::cover((i % n) as f32 / n as f32, (i / n) as f32 / n as f32)).collect();
-    let cloudy = cover.iter().filter(|&&c| c > 0.5).count() as f32 / cover.len() as f32;
-    if let Ok(dir) = std::env::var("POTLUCK_DUMP_TEX") {
-        let px: Vec<u8> = cover.iter().map(|c| (c * 255.0) as u8).collect();
-        let mut f = format!("P5 {n} {n} 255\n").into_bytes();
-        f.extend(px);
-        std::fs::write(std::path::Path::new(&dir).join("clouds.pgm"), f).unwrap();
-    }
-    assert!((0.2..0.55).contains(&cloudy), "a third or so of the sky is cloud ({cloudy})");
-    // the pattern tiles
-    let edge = (crate::render::clouds::cover(0.0, 0.3) - crate::render::clouds::cover(1.0, 0.3)).abs();
-    assert!(edge < 1e-3, "the texture tiles ({edge})");
+    let cloudy = crate::render::clouds::share();
+    assert!((0.12..0.35).contains(&cloudy), "broken cloud with mostly sky between ({cloudy})");
+    // small enough to draw many copies of
+    let quads = crate::render::clouds::mesh(0.0).count_vertices() / 4;
+    assert!((500..12_000).contains(&quads), "{quads} quads");
 }
 
 #[test]
@@ -4216,15 +4217,6 @@ fn write_the_sounds() {
         }
     }
     std::fs::write(dir.join("all.wav"), wav(&all)).unwrap();
-}
-
-#[test]
-fn clouds_keep_their_mesh_to_recolour() {
-    // `clouds::drift` recolours the disc as the sun moves, long after it has
-    // gone to the GPU, so its data has to stay in the main world too
-    let disc = crate::render::clouds::disc();
-    assert!(disc.asset_usage.contains(bevy::asset::RenderAssetUsages::MAIN_WORLD));
-    assert!(disc.attribute(Mesh::ATTRIBUTE_COLOR).is_some());
 }
 
 #[test]
@@ -10278,7 +10270,7 @@ fn blocks_in_hand_are_cubes_tools_are_pictures_and_flames_glow() {
     let atlas = crate::textures::build(&mut images);
     // the chunks' own materials, as the game makes them
     let mut mats = Assets::<StandardMaterial>::default();
-    let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
+    let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
     app.insert_resource(atlas).insert_resource(images).insert_resource(blocks).insert_resource(mats).init_resource::<held::HeldLooks>().init_resource::<creatures::PartMaterials>().init_resource::<Assets<Mesh>>();
     let looks = app
         .world_mut()

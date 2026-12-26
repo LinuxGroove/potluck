@@ -268,6 +268,7 @@ pub fn main() {
     render::fall::add(&mut app);
     render::holo::add(&mut app);
     render::add_rim(&mut app);
+    render::add_leaves(&mut app);
     if offscreen {
         app.insert_resource(OffscreenSize(size));
     }
@@ -371,7 +372,7 @@ pub fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                ((render::sky, skins::mirror_lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, (render::rainbow::follow, render::aurora::glow), (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw, tagpass::draw_walls, story::draw),
             )
                 .chain()
@@ -465,7 +466,7 @@ pub fn main() {
             app.add_systems(Startup, |mut gizmos: ResMut<GizmoConfigStore>| gizmos.config_mut::<DefaultGizmoConfigGroup>().0.enabled = false);
         }
         // --weather=rain:0.8 and --season=winter:0.5 hold the sky that way in a film too
-        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() || opt("lights").is_some() {
             // high summer unless said, so only the weather shows
             let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
             if let Some(w) = opt("weather") {
@@ -481,6 +482,10 @@ pub fn main() {
                 let mut it = s.split(':');
                 held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
                 held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --lights brings out the northern lights
+            if opt("lights").is_some() {
+                held.lights = 1.0;
             }
             // --rainbow=x,y,z,heading puts a rainbow's foot there
             if let Some(b) = opt("rainbow") {
@@ -575,7 +580,7 @@ pub fn main() {
         }
         // --weather=rain[:0.8[:wind_x,wind_z]] holds the sky that way, settled,
         // and --season=autumn[:0.5] the season and how far through it
-        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() || opt("lights").is_some() {
             // high summer unless said, so only the weather shows
             let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
             if let Some(w) = opt("weather") {
@@ -591,6 +596,10 @@ pub fn main() {
                 let mut it = s.split(':');
                 held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
                 held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --lights brings out the northern lights
+            if opt("lights").is_some() {
+                held.lights = 1.0;
             }
             // --rainbow=x,y,z,heading puts a rainbow's foot there
             if let Some(b) = opt("rainbow") {
@@ -1159,7 +1168,7 @@ fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
-    mut waters: ResMut<Assets<render::WaterMaterial>>,
+    (mut waters, mut leaves): (ResMut<Assets<render::WaterMaterial>>, ResMut<Assets<render::LeafMaterial>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
     settings: Res<settings::Settings>,
@@ -1170,7 +1179,7 @@ fn setup(
 ) {
     let atlas = boot::atlas().add(&mut images);
     let rt = render::Raytraced::new(&settings, device.as_deref());
-    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::drawn(&settings.lighting)));
+    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, &mut leaves, rt, render::Tier::drawn(&settings.lighting)));
     commands.insert_resource(atlas);
     commands.insert_resource(rt);
     commands.insert_resource(mesh::Cover::of(render::Tier::of(&settings.lighting)));
@@ -1180,6 +1189,7 @@ fn setup(
     render::far::spawn(&mut commands, &mut mats, &mut waters);
     render::clouds::spawn(&mut commands, &mut meshes, &mut mats, &mut images);
     render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
+    render::aurora::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
     render::rainbow::spawn(&mut commands, &mut meshes, &mut mats);
     if render::Tier::drawn(&settings.lighting) == render::Tier::Low {
         render::dome::spawn(&mut commands, &mut meshes, &mut mats);

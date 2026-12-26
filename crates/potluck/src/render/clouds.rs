@@ -1,8 +1,8 @@
-//! Clouds: a soft layer high over the island, drifting with the wind, lit by
-//! the time of day (white at noon, gold and rose at sunset, a dim blue at
-//! night) and thinning out toward the horizon. One painted texture on a wide
-//! disc that follows the player, so they cost one see-through draw on every
-//! tier. They stay out of the ray traced scene, which would count them solid.
+//! Clouds: small blocky ones high over the island, drifting with the wind.
+//! They're real blocks a cloud's own size, lit by the sun, with a soft blue
+//! underside, broken up into islets with open sky between, so none hangs
+//! over the player like a ceiling. One mesh, repeated round the player on
+//! every tier, and left out of the ray traced scene.
 //!
 //! As the weather (`sky::Weather`) clouds over, a lower deck comes in under
 //! them: heavy billows, then a grey sheet behind them reaching out to the
@@ -11,26 +11,30 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
-use bevy::light::NotShadowCaster;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::Affine2;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::{Clock, Gloom, NotRaytraced, SUNSET};
+use super::{Clock, Gloom, NotRaytraced};
 use crate::noise::{smooth, tnoise};
 use crate::player::Me;
 use crate::sky::Weather;
 
-/// How high the clouds float (the world is 128 tall).
-pub const HEIGHT: f32 = 205.0;
-/// The disc's radius: inside the camera's reach (900) from the ground.
-const RADIUS: f32 = 840.0;
-/// Blocks one copy of the texture covers.
-const TILE: f32 = 1000.0;
+/// How high the clouds' undersides float (the world is 128 tall, and a
+/// player flies no higher than 168, so nobody sees one from above).
+const HEIGHT: f32 = 206.0;
+/// The pattern's cells along one side, how many blocks wide each is and how
+/// many tall a step of cloud is.
+const CELLS: i32 = 144;
+const CELL: f32 = 7.0;
+const STEP: f32 = 4.0;
+/// Blocks one copy of the pattern covers.
+const TILE: f32 = CELLS as f32 * CELL;
 /// The wind, in blocks a second.
 const WIND: Vec2 = Vec2::new(2.2, 0.9);
-/// The texture's size.
+/// The deck's texture's size.
 const SIZE: u32 = 512;
 
 /// The deck under the clouds: the grey sheet, and the billows under it.
@@ -42,8 +46,10 @@ const DECK_RADIUS: f32 = 6000.0;
 /// Blocks one copy of the billows' texture covers.
 const BILLOWS_TILE: f32 = 1600.0;
 
+/// One copy of the clouds, by where it is in the grid of them round the
+/// player.
 #[derive(Component)]
-pub struct Clouds;
+pub struct Clouds(IVec2);
 
 /// The grey sheet (false) or the billows (true) of the deck.
 #[derive(Component)]
@@ -52,26 +58,123 @@ pub struct Deck(bool);
 #[derive(Resource)]
 pub struct CloudLook {
     mat: Handle<StandardMaterial>,
-    mesh: Handle<Mesh>,
     /// The deck's sheet and billows.
     sheet: Handle<StandardMaterial>,
     billows: Handle<StandardMaterial>,
     /// How far the high clouds and the billows have drifted.
     drift: (Vec2, Vec2),
-    /// The time of day the glow toward the sun was last worked out for.
-    glow_at: f32,
+    /// The high clouds' mesh, how far they've cleared for the northern lights
+    /// (0 to 1) and which of the `CLEARINGS` the mesh shows.
+    mesh: Handle<Mesh>,
+    pub clear: f32,
+    cleared: u32,
 }
 
-/// How cloudy a point of the texture is, 0 to 1; `u` and `v` run 0 to 1 and
-/// the pattern tiles.
-pub fn cover(u: f32, v: f32) -> f32 {
-    let (x, y) = (u * 32.0, v * 32.0);
-    // a slow warp rounds the big masses off into billows (it tiles too, so
-    // the pattern still does); the small billows and wisps go on unwarped,
-    // or they'd streak
-    let (wx, wy) = (x + (tnoise(x, y, 5, 81) - 0.5) * 3.0, y + (tnoise(x, y, 5, 82) - 0.5) * 3.0);
-    let n = 0.45 * tnoise(wx, wy, 4, 71) + 0.25 * tnoise(wx, wy, 8, 72) + 0.15 * tnoise(x, y, 16, 73) + 0.1 * tnoise(x, y, 32, 74) + 0.05 * tnoise(x, y, 64, 75);
-    smooth(0.48, 0.66, n)
+/// Steps the clouds clear in, each only a few blocks off their edges.
+const CLEARINGS: u32 = 24;
+
+/// How cloudy a cell of the pattern is, 0 to 1. It repeats every `CELLS`:
+/// islets and scraps, gathered in some parts of the sky and few in others.
+pub fn cover(i: i32, j: i32) -> f32 {
+    let (x, y) = (i.rem_euclid(CELLS) as f32 / CELLS as f32 * 32.0, j.rem_euclid(CELLS) as f32 / CELLS as f32 * 32.0);
+    let n = 0.48 * tnoise(x, y, 13, 71) + 0.3 * tnoise(x, y, 26, 72) + 0.22 * tnoise(x, y, 48, 73);
+    let gathered = tnoise(x, y, 3, 74);
+    smooth(0.5, 0.74, n + 0.24 * (gathered - 0.5))
+}
+
+/// Where the cloud over a cell starts and ends, in steps; the same for sky.
+/// The edges are thin and lifted, so a cloud is round underneath too. `clear`
+/// (0 to 1) eats them away from the edges in.
+fn steps(i: i32, j: i32, clear: f32) -> (i32, i32) {
+    static COVER: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    let all = COVER.get_or_init(|| (0..CELLS * CELLS).map(|n| cover(n % CELLS, n / CELLS)).collect());
+    let cover = |i: i32, j: i32| all[(j.rem_euclid(CELLS) * CELLS + i.rem_euclid(CELLS)) as usize] - 0.68 * clear;
+    let c = cover(i, j);
+    // crumbs with too little cloud round them go
+    let round = || (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).filter(|&(a, b)| cover(i + a, j + b) > 0.3).count();
+    if c <= 0.3 || round() < 5 {
+        return (0, 0);
+    }
+    ((c < 0.62) as i32, 2 + (c > 0.5) as i32 + (c > 0.75) as i32 + (c > 0.95) as i32)
+}
+
+/// The share of the sky that's cloud.
+#[cfg(test)]
+pub(crate) fn share() -> f32 {
+    (0..CELLS * CELLS).filter(|n| steps(n % CELLS, n / CELLS, 0.0).1 > 0).count() as f32 / (CELLS * CELLS) as f32
+}
+
+/// One copy of the clouds: their undersides and sides (nobody is ever over
+/// one), each row of cells alike in one long quad.
+pub(crate) fn mesh(clear: f32) -> Mesh {
+    let all: Vec<(i32, i32)> = (0..CELLS * CELLS).map(|n| steps(n % CELLS, n / CELLS, clear)).collect();
+    let at = |i: i32, j: i32| all[(j.rem_euclid(CELLS) * CELLS + i.rem_euclid(CELLS)) as usize];
+    let (mut pos, mut nor, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
+    // the underside takes a soft blue, and the sides fade down to it
+    let shade = |h: i32| Vec3::new(0.82, 0.87, 0.96).lerp(Vec3::ONE, smooth(0.0, 3.0, h as f32));
+    let mut quad = |p: [Vec3; 4], n: Vec3, c: [Vec3; 4]| {
+        let k = pos.len() as u32;
+        for (p, c) in p.into_iter().zip(c) {
+            pos.push(p.to_array());
+            nor.push(n.to_array());
+            col.push([c.x, c.y, c.z, 1.0]);
+        }
+        idx.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
+    };
+    // runs of cells along a row that `what` says the same of
+    let runs = |what: &dyn Fn(i32) -> Option<(i32, i32)>| {
+        let mut out: Vec<(i32, i32, (i32, i32))> = vec![];
+        for i in 0..CELLS {
+            let Some(w) = what(i) else { continue };
+            match out.last_mut() {
+                Some(l) if l.1 == i && l.2 == w => l.1 += 1,
+                _ => out.push((i, i + 1, w)),
+            }
+        }
+        out
+    };
+    // the wall between a cell and the one beside it: what sticks out below
+    // the other, and above
+    let walls = |a: (i32, i32), b: (i32, i32)| -> [Option<(i32, i32)>; 2] {
+        if a.1 == 0 {
+            [None, None]
+        } else if b.1 == 0 {
+            [Some(a), None]
+        } else {
+            [(a.0 < b.0).then_some((a.0, b.0)), (a.1 > b.1).then_some((b.1, a.1))]
+        }
+    };
+    for j in 0..CELLS {
+        let at_row = |row: f32| row * CELL;
+        for (a, b, (lo, _)) in runs(&|i| Some(at(i, j)).filter(|s| s.1 > 0).map(|s| (s.0, 0))) {
+            let (x0, x1, z0, z1, y) = (at_row(a as f32), at_row(b as f32), at_row(j as f32), at_row(j as f32 + 1.0), lo as f32 * STEP);
+            quad([Vec3::new(x0, y, z0), Vec3::new(x1, y, z0), Vec3::new(x1, y, z1), Vec3::new(x0, y, z1)], Vec3::NEG_Y, [shade(lo); 4]);
+        }
+        for part in 0..2 {
+            for d in [-1, 1] {
+                // facing north and south, along the row; then west and east,
+                // down the column of the same number
+                let edge = at_row(j as f32 + (d > 0) as i32 as f32);
+                for (a, b, (lo, hi)) in runs(&|i| walls(at(i, j), at(i, j + d))[part]) {
+                    let (a, b) = if d > 0 { (a, b) } else { (b, a) };
+                    let (y0, y1) = (lo as f32 * STEP, hi as f32 * STEP);
+                    let p = |i: i32, y: f32| Vec3::new(at_row(i as f32), y, edge);
+                    quad([p(a, y0), p(b, y0), p(b, y1), p(a, y1)], Vec3::Z * d as f32, [shade(lo), shade(lo), shade(hi), shade(hi)]);
+                }
+                for (a, b, (lo, hi)) in runs(&|i| walls(at(j, i), at(j + d, i))[part]) {
+                    let (a, b) = if d > 0 { (b, a) } else { (a, b) };
+                    let (y0, y1) = (lo as f32 * STEP, hi as f32 * STEP);
+                    let p = |i: i32, y: f32| Vec3::new(edge, y, at_row(i as f32));
+                    quad([p(a, y0), p(b, y0), p(b, y1), p(a, y1)], Vec3::X * d as f32, [shade(lo), shade(lo), shade(hi), shade(hi)]);
+                }
+            }
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 /// How thick the heavy billows of a cloudy day are at a point, 0 to 1:
@@ -81,14 +184,6 @@ pub fn heavy(u: f32, v: f32) -> f32 {
     let (wx, wy) = (x + (tnoise(x, y, 4, 91) - 0.5) * 4.0, y + (tnoise(x, y, 4, 92) - 0.5) * 4.0);
     let n = 0.5 * tnoise(wx, wy, 4, 93) + 0.28 * tnoise(wx, wy, 8, 94) + 0.14 * tnoise(x, y, 16, 95) + 0.08 * tnoise(x, y, 32, 96);
     smooth(0.36, 0.6, n)
-}
-
-fn texture() -> Image {
-    painted(|u, v| {
-        let c = cover(u, v);
-        // thick middles are grey underneath, edges bright
-        (1.0 - 0.36 * smooth(0.4, 1.0, c), c.powf(0.8) * 0.92)
-    })
 }
 
 /// The billows' texture: darker where they're thickest, as rain clouds are
@@ -126,12 +221,6 @@ fn painted(at: impl Fn(f32, f32) -> (f32, f32)) -> Image {
     image
 }
 
-/// The disc: rings out from the middle, see-through toward the rim, with
-/// texture coordinates in tiles so the texture stays put in the world.
-pub(crate) fn disc() -> Mesh {
-    disc_of(RADIUS, 14, TILE, 0.35)
-}
-
 /// A disc `radius` across in `rings`, its texture `tile` blocks a copy,
 /// fading out from `fade` of the way to its rim.
 fn disc_of(outer: f32, rings: u32, tile: f32, fade: f32) -> Mesh {
@@ -164,8 +253,7 @@ fn disc_of(outer: f32, rings: u32, tile: f32, fade: f32) -> Mesh {
         }
     }
     let n = pos.len();
-    // kept in the main world too: `drift` recolours it as the sun moves
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, -1.0, 0.0]; n])
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
@@ -177,24 +265,13 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Asse
     if std::env::var("POTLUCK_OFF").unwrap_or_default().split(',').any(|o| o.trim() == "clouds") {
         return;
     }
-    let mat = mats.add(StandardMaterial {
-        base_color_texture: Some(images.add(texture())),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        fog_enabled: false,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    let mesh = meshes.add(disc());
-    commands.spawn((
-        Mesh3d(mesh.clone()),
-        MeshMaterial3d(mat.clone()),
-        Transform::from_xyz(0.0, HEIGHT, 0.0),
-        Clouds,
-        NotShadowCaster,
-        NotRaytraced,
-    ));
+    let mat = mats.add(StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.0, emissive_exposure_weight: 0.0, ..default() });
+    let one = meshes.add(mesh(0.0));
+    for i in -2..=2 {
+        for j in -2..=2 {
+            commands.spawn((Mesh3d(one.clone()), MeshMaterial3d(mat.clone()), Transform::default(), Clouds(IVec2::new(i, j)), NotShadowCaster, NotShadowReceiver, NotRaytraced));
+        }
+    }
     // the deck: fogged like the land, so out toward the horizon it turns
     // into the fog the far hills fade into
     let deck = |texture: Option<Handle<Image>>| StandardMaterial {
@@ -220,7 +297,7 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Asse
             NotRaytraced,
         ));
     }
-    commands.insert_resource(CloudLook { mat, mesh, sheet, billows, drift: (Vec2::ZERO, Vec2::ZERO), glow_at: -1.0 });
+    commands.insert_resource(CloudLook { mat, sheet, billows, drift: (Vec2::ZERO, Vec2::ZERO), mesh: one, clear: 0.0, cleared: 0 });
 }
 
 /// How much of the deck shows under this weather: the grey sheet, then the
@@ -232,26 +309,14 @@ pub(crate) fn deck(gloom: &Gloom) -> (f32, f32) {
     (sheet, billows)
 }
 
-/// The colour of the clouds for the time of day.
-pub fn tint(day: f32, low: f32) -> Vec3 {
-    // unlit, so brighter than white to stand out bright against the sky
-    let noon = Vec3::splat(2.6);
-    let night = Vec3::new(0.05, 0.065, 0.11);
-    // gold underneath, rose at the edges, as the sun goes down
-    let glow = SUNSET.lerp(Vec3::new(1.0, 0.55, 0.5), 0.35) * 2.0;
-    night.lerp(noon, day).lerp(glow, 0.75 * low * day)
-}
-
-/// How much brighter a cloud at `at` (from the middle of the disc) shines
-/// when the sun is low in the direction `sun` (flat, unit length): the ones
-/// out toward the sun light up, the ones overhead don't.
-pub fn glow(at: Vec2, sun: Vec2, low: f32) -> f32 {
-    let r = at.length() / RADIUS;
-    if r < 1e-3 {
-        return 1.0;
-    }
-    let facing = (at.normalize().dot(sun)).max(0.0);
-    1.0 + 1.6 * low * facing * facing * r.min(1.0).sqrt()
+/// The clouds' own color under the sun, and the light thrown about inside
+/// them, which keeps their shade bright (no less than the sky behind them):
+/// blue by day, rose as the sun goes down, and next to nothing at night.
+pub fn tint(day: f32, low: f32) -> (Vec3, Vec3) {
+    // whiter than white by day, to stand out from the sky
+    let lit = Vec3::new(1.0, 0.96, 0.93) * (0.9 + 1.3 * day);
+    let within = Vec3::new(0.72, 0.76, 1.0).lerp(Vec3::new(0.78, 0.47, 0.58), 0.8 * low * day) * (0.004 + day * (1.0 - 0.6 * low)) * 1.3;
+    (lit, within)
 }
 
 /// Keeps the clouds over the player and drifting.
@@ -262,14 +327,12 @@ pub fn drift(
     look: Option<ResMut<CloudLook>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut disc: Query<&mut Transform, (With<Clouds>, Without<Deck>)>,
+    mut clouds: Query<(&Clouds, &mut Transform, &mut Visibility), Without<Deck>>,
     mut decks: Query<(&Deck, &mut Transform, &mut Visibility), Without<Clouds>>,
     weather: Res<Weather>,
     settings: Res<crate::settings::Settings>,
 ) {
     let Some(mut look) = look else { return };
-    let Ok(mut t) = disc.single_mut() else { return };
-    t.translation = Vec3::new(me.pos.x, HEIGHT, me.pos.z);
     let gloom = Gloom::of(&weather, settings.reduce_flashing);
     let (sheet, billows) = deck(&gloom);
     let shown = [sheet, billows];
@@ -277,39 +340,32 @@ pub fn drift(
         t.translation = Vec3::new(me.pos.x, if d.0 { BILLOWS_HEIGHT } else { SHEET_HEIGHT }, me.pos.z);
         v.set_if_neq(if shown[d.0 as usize] > 0.003 { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let a = std::f32::consts::TAU * (clock.shown() - 0.25);
-    let up = a.sin();
-    let low = (1.0 - smooth(0.02, 0.4, up)) * clock.daylight();
-    // the glow toward a low sun, worked out again as the sun moves
-    if (clock.shown() - look.glow_at).abs() > 0.002 {
-        look.glow_at = clock.shown();
-        let sun = Vec2::new(a.cos(), -0.35).normalize();
-        if let Some(mut mesh) = meshes.get_mut(&look.mesh) {
-            // (never `attribute`, which panics on a mesh whose data has gone to the GPU)
-            let pos: Vec<[f32; 3]> = mesh.try_attribute_option(Mesh::ATTRIBUTE_POSITION).ok().flatten().and_then(|p| p.as_float3()).map(|p| p.to_vec()).unwrap_or_default();
-            if let Ok(Some(bevy::mesh::VertexAttributeValues::Float32x4(col))) = mesh.try_attribute_mut_option(Mesh::ATTRIBUTE_COLOR) {
-                for (c, p) in col.iter_mut().zip(&pos) {
-                    let g = glow(Vec2::new(p[0], p[2]), sun, low);
-                    // warmer as well as brighter
-                    *c = [g, 1.0 + (g - 1.0) * 0.75, 1.0 + (g - 1.0) * 0.55, c[3]];
-                }
-            }
-        }
+    let (_, day, low) = super::sun_now(&clock);
+    // the northern lights get a clear sky
+    let cleared = (look.clear * CLEARINGS as f32).round() as u32;
+    if cleared != look.cleared {
+        look.cleared = cleared;
+        let _ = meshes.insert(&look.mesh, mesh(cleared as f32 / CLEARINGS as f32));
     }
-    let low = 1.0 - smooth(0.02, 0.4, up);
-    let day = clock.daylight();
     // the weather's wind blows the clouds along faster, with the high
     // ones going their own way a little
     let wind = WIND + weather.wind * 1.5;
     let drift = look_drift(&mut look, time.delta_secs(), wind);
+    // the high clouds go once the deck has closed under them, or fog has
+    // taken the sky
+    let seen = sheet < 0.97 && gloom.fog < 0.6;
+    let home = ((Vec2::new(me.pos.x, me.pos.z) - drift.0) / TILE).floor();
+    for (c, mut t, mut v) in &mut clouds {
+        let at = (home + c.0.as_vec2()) * TILE + drift.0;
+        t.translation = Vec3::new(at.x, HEIGHT, at.y);
+        v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    }
     if let Some(mut m) = mats.get_mut(&look.mat) {
-        let off = (Vec2::new(me.pos.x, me.pos.z) - drift.0) / TILE;
-        m.uv_transform = Affine2::from_translation(off);
-        let grey = linear(gloom.grey(day, low)) * 2.0;
-        let c = tint(day, low).lerp(grey, 0.6 * gloom.cover);
-        // hidden by the deck as it clouds over, and lost in the fog
-        let a = (0.55 + 0.4 * day) * (1.0 - smooth(0.6, 0.95, gloom.cover)) * (1.0 - smooth(0.1, 0.6, gloom.fog));
-        m.base_color = Color::linear_rgba(c.x, c.y, c.z, a);
+        let (lit, within) = tint(day, low);
+        let grey = linear(gloom.grey(day, low));
+        m.base_color = Color::linear_rgb(lit.x, lit.y, lit.z);
+        let c = within.lerp(grey, gloom.cover);
+        m.emissive = LinearRgba::rgb(c.x, c.y, c.z);
     }
     // overhead the deck is brighter than its grey out toward the horizon,
     // as an overcast sky is
