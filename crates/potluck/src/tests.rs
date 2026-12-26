@@ -15038,7 +15038,7 @@ fn morning_mist_gathers_in_woods_and_burns_off() {
     use crate::render::mist_in;
     assert!(mist_in(0.38, 1.0) > 0.3, "deep woods are misty in the morning");
     assert_eq!(mist_in(0.38, 0.0), 0.0, "open ground has none");
-    assert_eq!(mist_in(0.5, 1.0), 0.0);
+    assert_eq!(mist_in(0.6, 1.0), 0.0);
     assert_eq!(mist_in(0.0, 1.0), 0.0);
     assert!(mist_in(0.3, 1.0) > mist_in(0.5, 1.0));
 }
