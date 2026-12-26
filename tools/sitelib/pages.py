@@ -802,6 +802,7 @@ class Pages:
             ("<code>N</code>", "How many, as a whole number."),
             ("<code>X Y Z</code>", "A place: <code>X</code> is east, <code>Y</code> up and <code>Z</code> south. <code>~</code> is where you are, and <code>~5</code> five blocks on from there. With <code>X Z</code> alone you land on the ground."),
             ("<code>TIME</code>, <code>TICKS</code>", "A length of time: ticks (20 a second) as a plain number, <code>30s</code> for seconds or <code>0.5d</code> for days."),
+            ("<code>FILTERS</code>", "For <code>/log</code>, any of these: <code>by=Drew</code>, <code>command=give</code>, <code>since=2h</code> (or <code>30m</code>, <code>3d</code>), <code>near=20</code> (blocks from you), <code>failed</code>, and <code>id=12</code> for all of one."),
             ("<code>[N]</code>", "Anything in square brackets can be left out."),
             ("<code>on|off</code>", "One of these words."),
             ("<code>\"Ken V\"</code>", "Quotes keep a name of several words together, when it isn't clear where it ends."),
@@ -811,8 +812,9 @@ class Pages:
             f'<h2 id="ops">For whoever runs the world</h2><p>These need you to be an op: the player whose world it is, anyone named in a server\'s <code>ops</code>, or someone an op made one with <code>/op</code>.</p>{self.table(head, rows[True])}',
             f'<h2 id="writing">How to write them</h2>{self.table(["You see", "You type"], [list(w) for w in words])}',
             '<h2 id="cheats">Cheats</h2><p>Commands that change the game itself need the world\'s <b>Cheats</b> on (its Change page, or <code>cheats</code> in a server\'s <code>server.toml</code>). No command gets round a world\'s other rules: <code>/tp</code> and <code>/home</code> go only where the map would let you.</p>',
+            '<h2 id="log">The command log</h2><p>Every world keeps a log of the commands used in it, for 90 days, and whoever runs the world can look through it with <code>/log</code>. For the commands only they may use, it keeps the whole line, where it was typed, who it was about and what came of it. For the ones everyone has, it keeps who, when and which, and who was named: never where you were, nor the words of a private message.</p><p>In a world kept on somebody\'s own computer the log isn\'t proof, since whoever has the files can change them. On a server, <code>potluck-server --log</code> prints it and says if a line was changed or taken out.</p>',
         ]
-        rail = [("#everyone", "For everyone"), ("#ops", "For whoever runs the world"), ("#writing", "How to write them"), ("#cheats", "Cheats")]
+        rail = [("#everyone", "For everyone"), ("#ops", "For whoever runs the world"), ("#writing", "How to write them"), ("#cheats", "Cheats"), ("#log", "The command log")]
         lead = f"Every command in the game, {self.slot_count(P, 'commands')} of them, from the list the game itself reads them by. Open chat (<kbd>T</kbd>), type a slash, and Tab offers what fits. <code>/help</code> lists the ones you may use."
         top = self.guide_head(P, "Field guide", "Commands", lead)
         body = f'<section class="band top"><div class="wrap">{top}</div></section><div class="page wrap">{self.site.rail(P, [("Commands", rail)])}<div class="prose">{"".join(sections)}</div></div>'

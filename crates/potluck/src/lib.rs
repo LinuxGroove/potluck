@@ -17,6 +17,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cube_icon;
 pub mod editor;
+pub mod cmdlog;
 pub mod commands;
 pub mod breath;
 pub mod hitfx;
@@ -144,6 +145,7 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<hud::Screens>()
         .init_resource::<hud::draw::Pictures>()
         .init_resource::<chat::Chat>()
+        .init_resource::<cmdlog::CommandLog>()
         .init_resource::<photos::Photos>()
         .init_resource::<check::Hints>()
         .init_resource::<world::stream::Stream>()
@@ -157,7 +159,7 @@ pub fn sim(app: &mut App, seed: u32) {
             Update,
             (game::share_hold, game::host_step, game::chest_lids, net::host_net, game::reloads, game::fetch_uses, game::share_results, game::share_heartbeat).chain().in_set(Sim),
         )
-        .add_systems(Update, chat::run.after(Sim))
+        .add_systems(Update, (cmdlog::follow, chat::run).chain().after(Sim))
         .add_plugins((sky::SkyPlugin, saves::add, shop::add));
     // sounds, where there's a speaker: the game, not the server
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {

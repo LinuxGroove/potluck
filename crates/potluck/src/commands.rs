@@ -92,6 +92,10 @@ pub enum Command {
     Worlds,
     World(String),
     Send { name: String, world: String },
+    /// What's been run here (`cmdlog`).
+    Log(crate::cmdlog::Find),
+    /// How one command is typed.
+    HelpOf(String),
 }
 
 /// The most `/give` puts in at once.
@@ -103,6 +107,9 @@ const SEASONS: Kind = Kind::Choice(&[("spring", &[]), ("summer", &[]), ("autumn"
 const MODES: Kind = Kind::Choice(&[("survival", &["s", "0"]), ("creative", &["c", "1"])]);
 const ON_OFF: Kind = Kind::Choice(&[("on", &["true"]), ("off", &["false"])]);
 const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5", "10", "32", "64"] };
+
+/// What `/log` looks for.
+const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true)]);
 
 type Does = fn(&Args) -> Command;
 
@@ -146,7 +153,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         cmd("lobby", "on a server of many worlds: back to the Lobby").or(&["hub"]).runs(|_| Command::Lobby),
         cmd("worlds", "on a server of many worlds: the list").runs(|_| Command::Worlds),
         cmd("world", "on a server of many worlds: off to one").or(&["server"]).then(end("WORLD", Text, |a| Command::World(a.text("WORLD")))),
-        word("help").about("every command you may use").or(&["?"]).runs(|_| Command::Help),
+        word("help").about("every command you may use, or more about one").or(&["?"]).runs((|_| Command::Help) as Does).then(end("COMMAND", Text, |a| Command::HelpOf(a.text("COMMAND")))),
         ops("op", "makes them an op until they leave").then(end("NAME", Player, |a| Command::Op(a.text("NAME")))),
         ops("deop", "makes them not an op").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
         ops("give", "puts N of an item in their pockets").then(arg("NAME", Player).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
@@ -155,6 +162,8 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Player, |a| Command::Feed(a.text("NAME")))),
         // where someone is isn't the game's to change, so not a cheat
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Player).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
+        // looking changes nothing, so it works with cheats off
+        word("log").needs(Gate::World).about("what's been run here, the newest first").runs(log as Does).then(end("FILTERS", LOG, log)),
         ops("time", "the time of day, by a word or in ticks (30s and 0.5d work too); a day is 24000 ticks, or 20 minutes")
             .then(word("set").then(end("WHEN", TIMES, |a| Command::Time(TimeHow::Set(time_named(a.choice("WHEN").unwrap_or("")).unwrap_or(0.0))))).then(end("TICKS", Span { min: 0.0, max: 1e7 }, |a| Command::Time(TimeHow::Set(clock_of(a.ticks("TICKS").unwrap_or(0.0)))))))
             .then(word("add").then(end("TICKS", Span { min: -1e12, max: 1e12 }, |a| Command::Time(TimeHow::Add((a.ticks("TICKS").unwrap_or(0.0) / DAY_TICKS).rem_euclid(1.0))))))
@@ -182,6 +191,11 @@ fn give(a: &Args) -> Command {
 
 fn fly(a: &Args) -> Command {
     Command::Fly { name: a.text("NAME"), on: a.choice("on|off").map(|w| w == "on") }
+}
+
+fn log(a: &Args) -> Command {
+    let f = |word| a.filter("FILTERS", word).map(str::to_string);
+    Command::Log(crate::cmdlog::Find { by: f("by"), command: f("command"), since: f("since"), near: f("near"), failed: f("failed").is_some(), id: f("id") })
 }
 
 fn weather(a: &Args) -> Command {
@@ -428,6 +442,8 @@ pub enum Answer {
     Go { who: u32, going: Going },
     /// Someone is an op now, or isn't, and the mode they're kept in.
     Powers { who: u32, op: bool, kept: Option<bool> },
+    /// What's in the command log, for them.
+    Log { who: u32, find: crate::cmdlog::Look },
     /// Something their own game does.
     Own { who: u32, what: Do },
     /// A line on someone's screen.
@@ -524,18 +540,44 @@ fn whom<'a>(here: &'a [Player], who: &Speaker, name: &str) -> Result<&'a Player,
     found.ok_or_else(|| "Say who: that needs a player's name.".into())
 }
 
+/// A line as the host reads it, before anything's decided.
+pub struct Heard {
+    /// The command's own name, if there's one like it.
+    pub name: Option<&'static str>,
+    /// It isn't for everyone.
+    pub gated: bool,
+    /// Everyone it names.
+    pub names: Vec<String>,
+    /// What it asks for, or what's wrong with it.
+    pub what: Result<Command, Failure>,
+}
+
+/// Reads a line someone sent.
+pub fn hear(ask: &Asked) -> Option<Heard> {
+    let players: Vec<String> = ask.here.iter().map(|p| p.name.clone()).collect();
+    let op = ask.here.iter().any(|p| p.id == ask.who.id && p.op);
+    Some(match TREE.read(ask.text, &Words { players: &players, op, cheats: ask.cheats, everyone: true })? {
+        Ok(r) => Heard { name: Some(r.name), gated: r.gated, names: r.args.players().map(str::to_string).collect(), what: Ok((r.run)(&r.args)) },
+        Err(f) => Heard { name: f.name, gated: f.gated, names: vec![], what: Err(f) },
+    })
+}
+
 /// The host's word on a command a player sent: what to do, or why not
 /// (empty when there's nothing to say).
+#[cfg(test)]
 pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
-    let Asked { who, text, here, owner, cheats, chat: allowed, now } = ask;
-    let names: Vec<String> = here.iter().map(|p| p.name.clone()).collect();
+    match hear(&ask).map(|h| h.what) {
+        Some(Ok(cmd)) => decide(chat, ask, cmd),
+        Some(Err(why)) => Err(why.to_string()),
+        None => Err(String::new()),
+    }
+}
+
+/// What the host does about a command it has read, or why not.
+pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, String> {
+    let Asked { who, here, owner, chat: allowed, now, .. } = ask;
     let own = here.iter().find(|p| p.id == who.id);
     let op = own.is_some_and(|p| p.op);
-    let cmd = match read(text, &Words { players: &names, op, cheats, everyone: true }) {
-        Some(Ok(c)) => c,
-        Some(Err(why)) => return Err(why.to_string()),
-        None => return Err(String::new()),
-    };
     let ops_only = |what: &str| if op { Ok(()) } else { Err(what.to_string()) };
     let find = |name: &str| whom(here, &who, name);
     // the console has no body to move or switch
@@ -625,6 +667,22 @@ pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
         Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        Command::HelpOf(name) => {
+            let w = Words { players: &[], op, cheats: true, everyone: false };
+            let name = name.trim().trim_start_matches('/').to_lowercase();
+            let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
+            if lines.is_empty() {
+                return Err(format!("There's no /{}. /help lists the commands.", name.chars().take(20).collect::<String>()));
+            }
+            if name == "log" {
+                lines.extend(crate::cmdlog::HELP.iter().map(|(a, b)| (a.to_string(), b.to_string())));
+            }
+            Ok(vec![Answer::Own { who: who.id, what: Do::Lines(lines) }])
+        }
+        Command::Log(find) => {
+            let at = own.filter(|p| p.id != crate::chat::CONSOLE).map(|p| p.pos);
+            Ok(vec![Answer::Log { who: who.id, find: find.look(at)? }])
+        }
         // the market carries it; only that it was used comes here
         Command::Party(_) => Ok(vec![]),
         Command::Op(name) => {

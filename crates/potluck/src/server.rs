@@ -13,6 +13,7 @@
 //!     potluck-server [--config=server.toml] [--name="Riverbend"] [--port=47126] [--seed=26]
 //!                    [--tls-port=443 --cert=fullchain.pem --key=privkey.pem]
 //!                    [--data=/var/lib/potluck] [--no-beacon] [--max-players=50]
+//!     potluck-server --log [--by=NAME] [--since=2h] [--command=give] [--failed]
 //!     potluck-server --test=balloon|path/to/folder|all
 //!     potluck-server --typecheck=balloon|path/to/folder|all
 
@@ -124,6 +125,10 @@ const HELP: &str = "Options (or the POTLUCK_* environment variables; these win o
                        key they prove themselves with is made in the data folder
                        (ai.key) and shown by the snap's `info --ai-key`
   --ai-key-rotate      make a new AI key and stop (every AI player must be given it)
+  --log                print every command run in this server's worlds and stop,
+                       with --by=NAME, --command=give, --since=2h, --failed or
+                       --id=N for some of them. It checks that the log is whole
+                       and ends with 1 if a line was changed or taken out
   --check              read the settings, say what's wrong, and stop
   --test=CREATION      run a creation's own tests (its test.luau) in a fresh world
                        and stop: an id, a folder, or all for every one that has
@@ -253,6 +258,9 @@ fn main() {
     }
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--typecheck=")) {
         std::process::exit(potluck::cli::typecheck("potluck-server", what));
+    }
+    if args.iter().any(|a| a == "--log") {
+        std::process::exit(potluck::cmdlog::cli(&settings::data_dir(), &args));
     }
     if args.iter().any(|a| a == "--ai-key-rotate") {
         match crate::ai::rotate_key(&settings::data_dir()) {
@@ -494,6 +502,8 @@ fn main() {
         app.world_mut().resource_mut::<sky::Weather>().fresh = true;
         app.world_mut().resource_mut::<script::Scripts>().hold_weather(kind, strength, f32::MAX / 4.0);
     }
+    // and every command
+    app.insert_resource(potluck::cmdlog::CommandLog::server(settings::data_dir()));
     {
         // every line of chat, for the operator; their own word list, if they keep one
         let mut chat = app.world_mut().resource_mut::<chat::Chat>();
@@ -748,6 +758,8 @@ fn save(voxels: &world::Voxels, lib: &Library) {
     let tmp = world_file().with_extension("tmp");
     if std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, world_file())).is_err() {
         warn!("Couldn't save the world to {}", world_file().display());
+    } else {
+        potluck::cmdlog::saved(&settings::data_dir());
     }
     // pinned creations come from the market again at the next start
     let brought: Vec<Payload> = lib.running.iter().filter_map(|id| lib.list.get(id)).filter(|c| !matches!(c.origin, Origin::Base | Origin::Code(_))).map(|c| c.payload()).collect();

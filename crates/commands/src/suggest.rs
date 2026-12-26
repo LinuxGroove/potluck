@@ -25,6 +25,17 @@ fn walk<R>(node: &Node<R>, line: &str, from: usize, env: &dyn Env, best: &mut (u
     for n in node.next.iter().filter(|n| n.offered(env)) {
         let (offers, fits) = match &n.what {
             What::Word(w, _) => (if !rest.contains(char::is_whitespace) && w.starts_with(&rest.to_lowercase()) { vec![w.to_string()] } else { vec![] }, false),
+            What::Arg(_, Kind::Filters(all)) => {
+                // the last word of them is the one being typed
+                let word = rest.rfind(char::is_whitespace).map_or(rest, |i| rest[i..].trim_start());
+                let at = line.len() - word.len();
+                let used = |w: &str| rest[..rest.len() - word.len()].split_whitespace().any(|t| t.split('=').next() == Some(w));
+                let offers: Vec<String> = all.iter().filter(|(w, _)| w.starts_with(&word.to_lowercase()) && !used(w)).map(|(w, takes)| if *takes { format!("{w}=") } else { w.to_string() }).collect();
+                if at >= best.0 && (!offers.is_empty() || rest.is_empty()) {
+                    *best = (at, offers);
+                }
+                continue;
+            }
             What::Arg(_, k) => (k.offers(rest, env), *k == Kind::Text),
         };
         // only as far along as this is the part being typed
@@ -74,7 +85,7 @@ pub fn tab<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> Tab {
     let (start, options) = candidates(tree, line, env);
     match options.len() {
         0 => Tab::Nothing,
-        1 => Tab::Text(format!("{}{} ", &line[..start], options[0])),
+        1 => Tab::Text(format!("{}{}", &line[..start], ended(&options[0]))),
         _ => {
             let lead: Vec<char> = options[0].chars().collect();
             let mut len = lead.len();
@@ -89,5 +100,10 @@ pub fn tab<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> Tab {
 /// `line` with the option picked from the selector put in.
 pub fn picked<R>(tree: &Tree<R>, line: &str, env: &dyn Env, choice: &str) -> String {
     let (start, _) = candidates(tree, line, env);
-    format!("{}{} ", &line[..start], choice)
+    format!("{}{}", &line[..start], ended(choice))
+}
+
+/// A word finished, with the space after it; `by=` still wants its value.
+fn ended(word: &str) -> String {
+    if word.ends_with('=') { word.to_string() } else { format!("{word} ") }
 }

@@ -306,6 +306,16 @@ pub struct Chat {
     pub console_replies: Vec<(u64, String)>,
     /// Lines from a server's staff for everyone here.
     pub broadcasts: Vec<String>,
+    /// What's being looked for in the command log, and for whom.
+    pub looking: Vec<Looking>,
+}
+
+/// Someone waiting for what `/log` finds.
+pub struct Looking {
+    pub who: u32,
+    /// The console's line it answers.
+    pub console: Option<u64>,
+    pub found: std::sync::Mutex<std::sync::mpsc::Receiver<Vec<(String, String)>>>,
 }
 
 /// The console's number as a speaker: never a player's.
@@ -340,6 +350,7 @@ impl Default for Chat {
             console: vec![],
             console_replies: vec![],
             broadcasts: vec![],
+            looking: vec![],
         }
     }
 }
@@ -509,6 +520,7 @@ pub fn run(
     me: Option<Res<crate::player::Me>>,
     mut scripts: ResMut<crate::script::Scripts>,
     mut clock: ResMut<crate::render::Clock>,
+    log: Res<crate::cmdlog::CommandLog>,
 ) {
     let now = time.elapsed_secs_f64();
     // a new world starts its chat afresh
@@ -578,23 +590,51 @@ pub fn run(
                 let here = everyone(&net, &scripts, me.as_deref().map(|m| (m, name.as_str(), settings.as_deref())), console);
                 let line = tidy_command(&line);
                 let flood = if console { Ok(()) } else { chat.slow_command(pid, now) };
-                let said = flood.and_then(|_| {
-                    if line.chars().count() > MAX_COMMAND {
-                        return Err(format!("That's too long: a command has at most {MAX_COMMAND} letters."));
+                let sender = here.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
+                let who = Speaker { id: pid, name: &sender, young: if owner == Some(pid) { !console && young } else { net.young_of(pid) } };
+                // a guest hears "cheats are off" as "only ops can"
+                let cheats = pid != net.my_id || net.cheats;
+                let person = |id: u32| match here.iter().find(|p| p.id == id) {
+                    Some(_) if id == CONSOLE => crate::cmdlog::Person::console(),
+                    Some(p) if owner == Some(id) => crate::cmdlog::Person::owner(&p.name),
+                    p => crate::cmdlog::Person::new(p.map_or("", |p| p.name.as_str()), net.handle_of(id).as_deref()),
+                };
+                let ask = crate::commands::Asked { who, text: &line, here: &here, owner, cheats, chat: allowed, now };
+                let said = match flood {
+                    Err(why) => {
+                        log.flood(&person(pid));
+                        Err(why)
                     }
-                    let sender = here.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
-                    let who = Speaker { id: pid, name: &sender, young: if owner == Some(pid) { !console && young } else { net.young_of(pid) } };
-                    // a guest hears "cheats are off" as "only ops can"
-                    let cheats = pid != net.my_id || net.cheats;
-                    crate::commands::host(&mut chat, crate::commands::Asked { who, text: &line, here: &here, owner, cheats, chat: allowed, now })
-                });
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, here: &here, owner, now };
+                    Ok(()) => logged(&mut chat, &log, ask, &person),
+                };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, log: &log, here: &here, owner, now };
                 match said {
-                    Ok(answers) => {
-                        hands.carry(answers);
+                    Ok((answers, entry)) => {
+                        let done = hands.carry(answers);
+                        entry.end(&log, done);
                     }
                     Err(why) if why.is_empty() => {}
                     Err(why) => hands.tell(pid, why),
+                }
+            }
+            // what's been found in the command log goes to whoever asked
+            for l in std::mem::take(&mut chat.looking) {
+                let mut l = Looking { console: l.console.or(console.as_ref().filter(|_| l.who == CONSOLE).map(|c| c.0)), ..l };
+                let got = l.found.get_mut().unwrap().try_recv();
+                let found = match got {
+                    Ok(found) => found,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        chat.looking.push(l);
+                        continue;
+                    }
+                    Err(_) => vec![("Command log".into(), "It couldn't be read.".into())],
+                };
+                if let Some(n) = l.console {
+                    chat.console_replies.push((n, found.into_iter().map(|(who, words)| format!("{who}: {words}")).collect::<Vec<_>>().join("\n")));
+                } else if me.is_some() && l.who == net.my_id {
+                    chat.doing.push(crate::commands::Do::Lines(found));
+                } else {
+                    net.send_to(l.who, crate::net::Msg::Do(crate::commands::Do::Lines(found)));
                 }
             }
             for line in std::mem::take(&mut chat.inbox) {
@@ -614,7 +654,11 @@ pub fn run(
             if let Some((n, _)) = console {
                 let from = toasts_before.min(toasts.0.len());
                 let said: Vec<String> = toasts.0.drain(from..).map(|(t, _)| t).collect();
-                chat.console_replies.push((n, if said.is_empty() { "Done.".into() } else { said.join("\n") }));
+                // one that's looking in the log answers when it's found
+                let later = chat.looking.iter().any(|l| l.console == Some(n)) || chat.console_replies.iter().any(|r| r.0 == n);
+                if !later {
+                    chat.console_replies.push((n, if said.is_empty() { "Done.".into() } else { said.join("\n") }));
+                }
             }
             for line in lines {
                 net.send_chat(&line);
@@ -635,6 +679,89 @@ pub fn run(
         // a little higher for a private line
         let pitch = if l.to.is_some() { 1.7 } else { 1.4 };
         heard.0.push(crate::sound::Play { name: "pop".into(), at: None, volume: 0.12, pitch, caption: Some(String::new()) });
+    }
+}
+
+/// A command that has been decided, and what the log still wants to know.
+enum Entry {
+    /// It says it started.
+    Started(u64),
+    /// A public one, written once it's over: who, which, and whom it named.
+    Public { by: crate::cmdlog::Person, via: &'static str, name: Option<&'static str>, to: Vec<crate::cmdlog::Person> },
+}
+
+impl Entry {
+    fn end(self, log: &crate::cmdlog::CommandLog, done: crate::commands::Done) {
+        let went = crate::cmdlog::Went { ok: done.ok, count: done.count, why: None };
+        match self {
+            Entry::Started(id) => log.finish(id, went),
+            Entry::Public { by, via, name, to } => {
+                // a public command runs whether or not it can be written
+                if let Err(e) = log.whole(&crate::cmdlog::Sent { by, via, command: name, gated: false, line: "", pos: None, to }, went) {
+                    warn!("The command log can't be written: {e}");
+                }
+            }
+        }
+    }
+}
+
+/// Reads and decides a command, with the log written before anything is
+/// done: what to do and what to tell the log after, or why not.
+fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<crate::commands::Answer>, Entry), String> {
+    use crate::cmdlog::{Sent, Went};
+    use crate::commands::{Answer, Done};
+    let line = ask.text;
+    if line.chars().count() > MAX_COMMAND {
+        let via = "chat";
+        Entry::Public { by: person(ask.who.id), via, name: None, to: vec![] }.end(log, Done::not());
+        return Err(format!("That's too long: a command has at most {MAX_COMMAND} letters."));
+    }
+    let Some(heard) = crate::commands::hear(&ask) else { return Err(String::new()) };
+    let me = ask.here.iter().find(|p| p.id == ask.who.id);
+    let via = if ask.who.id == CONSOLE { "console" } else if me.is_some_and(|p| p.ai.is_some()) { "ai" } else { "chat" };
+    let pos = me.filter(|p| p.id != CONSOLE).map(|p| p.pos);
+    let mut to: Vec<_> = heard.names.iter().filter_map(|n| ask.here.iter().find(|p| p.name.trim() == n)).map(|p| person(p.id)).collect();
+    let sent = |to| Sent { by: person(ask.who.id), via, command: heard.name, gated: heard.gated, line, pos, to };
+    // it can't change anything the log doesn't know of
+    let unwritten = |e: std::io::Error| format!("The command log can't be written ({e}), so this waits until it can.");
+    let cmd = match heard.what {
+        Ok(cmd) => cmd,
+        Err(why) => {
+            let why = why.to_string();
+            if let Err(e) = log.whole(&sent(to), Went { ok: false, count: 0, why: Some(why.clone()) }) {
+                warn!("The command log can't be written: {e}");
+            }
+            return Err(why);
+        }
+    };
+    if heard.gated {
+        let id = log.start(&sent(to)).map_err(unwritten)?;
+        return match crate::commands::decide(chat, ask, cmd) {
+            Ok(answers) => Ok((answers, Entry::Started(id))),
+            Err(why) => {
+                log.finish(id, Went { ok: false, count: 0, why: Some(why.clone()) });
+                Err(why)
+            }
+        };
+    }
+    let by = person(ask.who.id);
+    match crate::commands::decide(chat, ask, cmd) {
+        Ok(answers) => {
+            // who /r went to
+            for a in &answers {
+                if let Answer::Private(Line { to: Some(t), .. }) = a {
+                    let t = person(t.id);
+                    if !to.contains(&t) {
+                        to.push(t);
+                    }
+                }
+            }
+            Ok((answers, Entry::Public { by, via, name: heard.name, to }))
+        }
+        Err(why) => {
+            Entry::Public { by, via, name: heard.name, to }.end(log, Done::not());
+            Err(why)
+        }
     }
 }
 
