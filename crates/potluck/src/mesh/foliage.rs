@@ -15,15 +15,31 @@ pub enum Style {
     Wild,
 }
 
-pub fn style() -> Style {
-    static S: OnceLock<Style> = OnceLock::new();
-    *S.get_or_init(|| match std::env::var("POTLUCK_FOLIAGE").as_deref() {
-        Ok("fix") => Style::Fix,
-        Ok("a") => Style::Soft,
-        Ok("b") => Style::Bold,
-        Ok("c") => Style::Wild,
-        _ => Style::Now,
+/// The grass's look and the leaves': `b` is both, `bc` is b's grass with
+/// c's leaves.
+fn picked() -> (Style, Style) {
+    static S: OnceLock<(Style, Style)> = OnceLock::new();
+    *S.get_or_init(|| {
+        let v = std::env::var("POTLUCK_FOLIAGE").unwrap_or_default();
+        let one = |c: Option<char>| match c {
+            Some('a') => Style::Soft,
+            Some('b') => Style::Bold,
+            Some('c') => Style::Wild,
+            _ => Style::Now,
+        };
+        if v == "fix" {
+            return (Style::Fix, Style::Fix);
+        }
+        (one(v.chars().next()), one(v.chars().last()))
     })
+}
+
+pub fn style() -> Style {
+    picked().0
+}
+
+pub fn leaf_style() -> Style {
+    picked().1
 }
 
 pub fn drawn() -> bool {
@@ -102,7 +118,7 @@ fn clump(m: &mut MeshData, atlas: &BlockAtlas, c: Vec3, size: f32, tall: bool, s
     let lean = Vec3::new(way.cos(), 0.0, way.sin()) * size * 0.22;
     let (root, tip) = match s {
         Style::Soft => (0.7, 0.98 + 0.14 * r(5)),
-        Style::Bold => (0.8, 1.0),
+        Style::Bold => (0.8, 0.92),
         _ => (0.72, 1.0 + 0.2 * r(5)),
     };
     let a0 = r(6) * PI;
@@ -156,7 +172,7 @@ pub fn leaves(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x
     if open.is_empty() {
         return true;
     }
-    let s = style();
+    let s = leaf_style();
     let (out, deep) = crown(w, x, y, z);
     let r = |k: i32| hash2(x * 31 + k * 7, z * 17 - y * 5 + k, 811 + y);
     let o = Vec3::new(x as f32, y as f32, z as f32);

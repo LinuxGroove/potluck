@@ -15,6 +15,7 @@ use bevy::pbr::{AtmosphereSettings, DistanceFog, FogFalloff,ScreenSpaceAmbientOc
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
+pub mod shine;
 pub mod clouds;
 pub mod dome;
 pub mod fall;
@@ -385,7 +386,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // keep its colour rather than burning out to white
     let glow = StandardMaterial {
         emissive_texture: Some(atlas.glow.clone()),
-        emissive: LinearRgba::rgb(12.0, 9.0, 5.0) * if rt.0 { 2400.0 } else if tier == Tier::Low { 0.22 } else { 600.0 },
+        emissive: LinearRgba::rgb(12.0, 9.0, 5.0) * if rt.0 { 2400.0 } else if tier == Tier::Low { 0.22 } else { 320.0 },
         // a flame's box shows only the flame
         alpha_mode: AlphaMode::Mask(0.5),
         ..solid.clone()
@@ -405,7 +406,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // exposure; ray traced, the eye's exposure takes it down by day
     let faint = StandardMaterial {
         emissive_texture: Some(atlas.glow.clone()),
-        emissive: LinearRgba::rgb(1.0, 1.0, 1.0) * if rt.0 { 800.0 } else { 0.8 },
+        emissive: LinearRgba::rgb(1.0, 1.0, 1.0) * if rt.0 { 800.0 } else if shine::on("glow") { 3.2 } else { 0.8 },
         alpha_mode: AlphaMode::Mask(0.5),
         ..solid.clone()
     };
@@ -446,7 +447,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // stained glass: its tile's color laid over what's behind, with a
     // glassy shine
     let tinted = StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, perceptual_roughness: 0.15, reflectance: 0.5, ..solid.clone() };
-    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made), mats.add(leafy)], canopy, water: own, lamps }
+    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made), mats.add(leafy)], leaf_light: None, canopy, water: own, lamps }
 }
 
 /// How strongly a creation's light glows in its picture's colors on Medium
@@ -642,7 +643,15 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         }
         let table = std::env::var("POTLUCK_MEDIUM").ok().and_then(|n| n.parse::<u32>().ok()).unwrap_or(256).clamp(16, 256);
         // past the island is sea, not the beige ground under Earth's sky
-        let mut air = Atmosphere::earth(media.add(ScatteringMedium::earth(table, table)));
+        let mut earth = ScatteringMedium::earth(table, table);
+        if shine::on("light") {
+            // a cleaner blue overhead, going to pale at the horizon
+            let t = shine::tune;
+            earth.terms[0].scattering *= Vec3::new(t(0, 0.85), t(1, 0.82), t(2, 1.15));
+            earth.terms[1].scattering *= t(3, 3.0);
+            earth.terms[2].absorption *= shine::tune(4, 0.9);
+        }
+        let mut air = Atmosphere::earth(media.add(earth));
         air.ground_albedo = Vec3::new(0.02, 0.07, 0.11);
         commands.spawn(air);
     }
@@ -1071,6 +1080,10 @@ pub fn sky(
             l.illuminance = 400.0 * (1.0 - crate::noise::smooth(-0.1, -0.05, up));
             l.color = Color::srgb(0.66, 0.76, 1.0);
         }
+        if shine::on("light") && up > -0.05 && medium && !rt.0 {
+            let c = l.color.to_linear();
+            l.color = Color::linear_rgb(c.red * 1.1, c.green * (1.0 - 0.05 * low), c.blue * (0.88 + 0.06 * low));
+        }
         // cloud takes the sun (and the moon) away, and its shadows with it
         l.illuminance *= gloom.sun;
     }
@@ -1078,7 +1091,7 @@ pub fn sky(
         // the haze sits on the ground round the player, thickest at dawn and dusk
         t.translation = Vec3::new(me.pos.x, (me.pos.y - 20.0).max(0.0) + HAZE.y * 0.5, me.pos.z);
         let low_sun = 1.0 - (up.abs() * 2.5).min(1.0);
-        v.density_factor = if me.under_water { 0.0 } else { (0.0025 + 0.0055 * low_sun) * haze_lit };
+        v.density_factor = if me.under_water { 0.0 } else { (0.0025 + 0.0055 * low_sun) * haze_lit * if shine::on("light") { 1.7 - 0.6 * low_sun } else { 1.0 } };
     }
     if let Ok((mut ex, mut fog, mut proj, mut grade, env)) = cam.single_mut() {
         // the day's grade: golden and a little richer as the sun goes down,
@@ -1093,6 +1106,15 @@ pub fn sky(
         grade.shadows.lift = 0.005 * (day - golden) - 0.008 * golden;
         grade.shadows.saturation = 1.0 + 0.1 * day;
         grade.highlights.gain = 1.0 + 0.04 * golden;
+        if shine::on("light") {
+            // richer color, brighter sun against cooler, clearer shade, and
+            // rose in the evening
+            grade.global.post_saturation += -0.05 * day + 0.12 * golden + 0.02 * night;
+            grade.global.temperature -= shine::tune(5, 0.022) * (day - golden);
+            grade.global.tint += 0.03 * golden + shine::tune(6, 0.014) * (day - golden);
+            grade.midtones.contrast = 1.0 + 0.06 * day;
+            grade.highlights.gain = 1.0 + 0.07 * day;
+        }
         // an overcast day is a little greyer and cooler
         grade.global.post_saturation *= 1.0 - 0.22 * gloom.cover;
         grade.global.temperature -= 0.025 * gloom.cover * day;
@@ -1169,6 +1191,12 @@ pub fn sky(
     let grey_fill = gloom.cover * (1.0 - gloom.sun);
     ambient.brightness = if medium { 40.0 + 1310.0 * day * (1.0 - below) * (1.0 + 1.2 * grey_fill) } else { 160.0 + 5940.0 * day * (1.0 - below) * (1.0 + 0.9 * grey_fill) };
     ambient.brightness += gloom.glow * (1.0 - below) * if medium { 2600.0 } else { 9000.0 };
+    if shine::on("light") {
+        // the shade takes the sky's blue, and its rose as the sun goes down
+        let c = Vec3::new(0.75 - 0.05 * day, 0.82 - 0.02 * day, 1.0).lerp(Vec3::new(1.0, 0.68, 0.86), 0.9 * low * day);
+        ambient.color = Color::srgb(c.x, c.y, c.z);
+        ambient.brightness *= 1.0 + day * (0.7 + 0.7 * low) + 0.6 * (1.0 - day);
+    }
     let _ = PI;
 }
 
@@ -1214,7 +1242,7 @@ pub fn wet(
     *shown = now;
     let Some(blocks) = blocks else { return };
     let (dark, rough, reflect) = wet_look(now);
-    for h in [&blocks.layers[0], &blocks.layers[1], &blocks.layers[8]] {
+    for h in [&blocks.layers[0], &blocks.layers[1]] {
         if let Some(mut m) = mats.get_mut(h) {
             m.base_color = Color::linear_rgb(dark, dark, dark);
             m.perceptual_roughness = rough;

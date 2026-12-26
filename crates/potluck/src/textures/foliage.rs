@@ -2,11 +2,11 @@
 //! `c`, or `fix` for today's look with its lighting put right).
 
 use super::{hex, ramp, seed_of, shade, Canvas, Rng, Tex, Vec2, ART};
-use crate::mesh::foliage::{style, Style};
+use crate::mesh::foliage::{leaf_style, style, Style};
 use crate::noise::tnoise;
 
 const SOFT: &[u32] = &[0x33703a, 0x3f7e3e, 0x4d8d43, 0x5f9d49, 0x78b055, 0x98c46a];
-const BOLD: &[u32] = &[0x255c38, 0x2f6e3a, 0x40843d, 0x5f9f45, 0x92bf57];
+const BOLD: &[u32] = &[0x2c5c34, 0x3c7037, 0x548839, 0x73a243, 0x9cc058];
 const WILD: &[u32] = &[0x2b4d22, 0x3b632b, 0x4f7b34, 0x699341, 0x8bac55, 0xb4c574];
 
 fn cell(px: usize, v: usize) -> f32 {
@@ -155,7 +155,8 @@ fn mixed(pal: &[u32], warm: f32) -> Vec<u32> {
 pub fn restyle(t: &mut Vec<(&'static str, Tex)>) {
     let s = style();
     let leaf = |cols: [u32; 5]| cols;
-    let (oak, birch, pine) = match s {
+    let ls = leaf_style();
+    let (oak, birch, pine) = match ls {
         Style::Now | Style::Fix => return,
         Style::Soft => (leaf([0x2f6a34, 0x3f8238, 0x57993f, 0x76b24b, 0x9ccb63]), leaf([0x5d8a34, 0x7aa53f, 0x99bf4e, 0xb8d563, 0xd4e584]), leaf([0x1f4d3a, 0x2b6246, 0x3a7852, 0x528f5f, 0x72a873])),
         Style::Bold => (leaf([0x24602f, 0x327535, 0x46893a, 0x5f9f40, 0x86b84c]), leaf([0x5c8a30, 0x739f36, 0x8cb23f, 0xa6c44c, 0xc4d763]), leaf([0x143f3a, 0x1f5847, 0x2f7353, 0x4a8f5a, 0x74ad62])),
@@ -192,7 +193,7 @@ pub fn restyle(t: &mut Vec<(&'static str, Tex)>) {
         None => t.push((name, tex)),
     };
     // (texels a pixel, leaves in a bunch, leaves on a face, length, width to length)
-    let (px, n, face, len, fat) = match s {
+    let (lpx, n, face, len, fat) = match ls {
         Style::Soft => (1, 80, 150, (12.0, 18.0), 0.62),
         Style::Bold => (2, 46, 80, (17.0, 23.0), 0.66),
         _ => (1, 120, 300, (8.0, 13.0), 0.42),
@@ -205,11 +206,15 @@ pub fn restyle(t: &mut Vec<(&'static str, Tex)>) {
         let needles = faced == "pine";
         let (n, len, fat) = if needles { (n * 2, (len.0 * 1.1, len.1 * 1.2), 0.2) } else { (n, len, fat) };
         for (k, name) in bunched.into_iter().enumerate() {
-            put(name, bunch(name, px, n, len, fat, pal, false, k as f32 * 2.0));
+            put(name, bunch(name, lpx, n, len, fat, pal, false, k as f32 * 2.0));
         }
-        put(faced, bunch(faced, px, face, len, fat, pal, true, 0.0));
+        put(faced, bunch(faced, lpx, face, len, fat, pal, true, 0.0));
     }
-    put("bush", bunch("bush", px, n, len, fat, &oak, false, 1.0));
+    put("bush", bunch("bush", lpx, n, len, fat, &oak, false, 1.0));
+    let px = match s {
+        Style::Bold => 2,
+        _ => 1,
+    };
     let mut flowers = match s {
         Style::Soft => turf("turf_flowers", 1, 11, (22.0, 46.0), (4.0, 6.0), 14.0, SOFT, 0.25, 0),
         Style::Bold => turf("turf_flowers", 4, 5, (22.0, 42.0), (9.0, 12.0), 12.0, BOLD, 0.35, 0),
@@ -242,7 +247,7 @@ pub fn restyle(t: &mut Vec<(&'static str, Tex)>) {
             put("turf_2", turf("turf_2", 1, 11, (34.0, 60.0), (3.5, 5.0), 20.0, SOFT, 0.25, 0));
         }
         Style::Bold => {
-            put("grass_top", ground(4, BOLD, 0.44, 0.0, 26));
+            put("grass_top", ground(4, BOLD, 0.44, 0.16, 20));
             put("turf_0", turf("turf_0", 4, 6, (22.0, 40.0), (10.0, 13.0), 12.0, BOLD, 0.35, 0));
             put("turf_1", turf("turf_1", 4, 7, (26.0, 50.0), (9.0, 12.0), 14.0, BOLD, 0.35, 0));
             put("turf_2", turf("turf_2", 4, 7, (34.0, 60.0), (9.0, 12.0), 14.0, BOLD, 0.35, 0));

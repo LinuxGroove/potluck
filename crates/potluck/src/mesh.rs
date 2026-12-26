@@ -802,6 +802,12 @@ pub(crate) const UNDERWATER: [f32; 3] = [0.25, 0.06, 0.045];
 /// is: the shallows over sand are pale and clear, the deep is dark blue. The
 /// far sea (`render::far`) takes these too, as deep as it is.
 pub fn water_tint(depth: f32) -> [f32; 4] {
+    if crate::render::shine::on("water") {
+        // clear turquoise over the shallows, a deep clean blue further out
+        let t = crate::noise::smooth(0.6, 6.5, depth);
+        let c = Vec3::new(0.08, 0.5, 0.55).lerp(Vec3::new(0.008, 0.09, 0.2), t);
+        return [c.x, c.y, c.z, 0.36 + 0.58 * crate::noise::smooth(0.5, 5.0, depth)];
+    }
     let t = crate::noise::smooth(0.5, 4.0, depth);
     let c = Vec3::new(0.16, 0.62, 0.6).lerp(Vec3::new(0.008, 0.05, 0.09), t);
     // the sea floor's own steps hide a block or two sooner than the colour
@@ -1356,6 +1362,20 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                                 layers[layer].quad_tinted(corners, n, rect, light.map(|l| [l * t[0], l * t[1], l * t[2], 1.0]), flip);
                             } else if let Some(t) = leaf {
                                 layers[layer].quad_tinted(corners, n, rect, light.map(|l| rgba(t * l)), flip);
+                            } else if broad(id) {
+                                // wide floors, roofs and boardwalks: broad patches of
+                                // light and dark and a little change from block to
+                                // block, and the tops of stone turned at random, so
+                                // the tile's blotches never line up in rows
+                                let h = hash2(x * 5 + f.n[0], y * 3 + f.n[1] * 7, z * 11 + f.n[2]);
+                                let lit: [f32; 4] = std::array::from_fn(|k| {
+                                    let p = corners[k];
+                                    let m = vnoise((p[0] + p[1] * 0.7) / 7.0, (p[2] - p[1] * 0.5) / 7.0, 7117);
+                                    light[k] * (0.91 + 0.18 * m) * (0.97 + 0.06 * h)
+                                });
+                                let turn = if f.s == 0 && id != blocks::PLANKS { (h * 4.0) as usize & 3 } else { 0 };
+                                let at = |k: usize| (k + turn) & 3;
+                                layers[layer].quad(std::array::from_fn(|k| corners[at(k)]), n, rect, std::array::from_fn(|k| lit[at(k)]), flip ^ (turn & 1 == 1));
                             } else {
                                 layers[layer].quad(corners, n, rect, light, flip);
                             }
@@ -1385,6 +1405,12 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     // a tag sees the sky its wall's faces see, so one in a cave is as dark as its rock
     let tags = crate::tags::place(w, c).into_iter().map(|p| crate::tags::Found { sky: tag_sky(sky.as_mut(), &p), placed: p }).collect();
     ChunkMesh { layers, varies, rock, lamps, tags }
+}
+
+/// Blocks laid in wide flat runs, where a tile's repeat shows (`broad` in the
+/// mesher varies their light and turns their tops).
+fn broad(id: BlockId) -> bool {
+    matches!(id, blocks::SANDSTONE | blocks::RED_SANDSTONE | blocks::SMOOTH_SANDSTONE | blocks::PLANKS)
 }
 
 /// The sky seen at each corner of a tag's blocks (`tags::corners`), as a
@@ -1448,6 +1474,8 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 #[derive(Resource)]
 pub struct BlockMaterials {
     pub layers: [Handle<StandardMaterial>; 9],
+    /// Leaves and plants that light up toward the sun (`render::shine`).
+    pub leaf_light: Option<[Handle<crate::render::shine::LeafMaterial>; 2]>,
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).
@@ -1780,6 +1808,9 @@ pub fn remesh(
             e.insert(Mesh3d(handle));
             if i == 2 {
                 e.insert(MeshMaterial3d(mats.water.clone()));
+            } else if let (Some(l), 1 | 8) = (&mats.leaf_light, LAYER_MATERIAL[i]) {
+                let leaf = matches!(i, 1 | LEAF);
+                e.insert((MeshMaterial3d(l[leaf as usize].clone()), bevy::light::TransmittedShadowReceiver));
             } else {
                 e.insert(MeshMaterial3d(mats.layers[LAYER_MATERIAL[i]].clone()));
             }

@@ -268,6 +268,7 @@ pub fn main() {
     render::fall::add(&mut app);
     render::holo::add(&mut app);
     render::add_rim(&mut app);
+    render::shine::add(&mut app);
     if offscreen {
         app.insert_resource(OffscreenSize(size));
     }
@@ -1178,6 +1179,7 @@ fn setup(
     let off = offscreen.map(|o| render::Offscreen::new(&mut images, o.0));
     render::spawn_sky(&mut commands, &settings, &mut media, &mut meshes, &mut mats, rt, off.as_ref());
     render::far::spawn(&mut commands, &mut mats, &mut waters);
+    commands.queue(render::shine::spawn);
     render::clouds::spawn(&mut commands, &mut meshes, &mut mats, &mut images);
     render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
     render::rainbow::spawn(&mut commands, &mut meshes, &mut mats);
