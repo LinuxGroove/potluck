@@ -43,11 +43,15 @@ fn clumps(x: i32, y: i32, z: i32, most: i32, keep: f32) -> impl Iterator<Item = 
         };
         let (px, pz) = (x as f32 + qx + (r(0) - 0.5) * 0.48, z as f32 + qz + (r(1) - 0.5) * 0.48);
         let d = drift(px, pz);
-        if r(2) > (0.45 + 0.55 * smooth(0.1, 0.6, d)) * keep {
+        // on a lawn they stand in loose groups with mown ground between, not
+        // one to a block
+        let group = smooth(0.42, 0.6, vnoise(px / 2.7, pz / 2.7, 643));
+        let lush = smooth(0.1, 0.6, d);
+        if r(2) > (0.12 + 0.6 * group).max(lush) * keep {
             return None;
         }
         // fewer further out, so each is bigger and the ground looks as covered
-        let size = (0.36 + 0.58 * d) * (0.82 + 0.36 * r(3)) * if most == 4 { 1.0 } else { 1.3 };
+        let size = (0.34 + 0.58 * d + 0.1 * group) * (0.78 + 0.44 * r(3)) * if most == 4 { 1.0 } else { 1.3 };
         Some(Clump { foot: Vec3::new(px, y as f32 + 0.985, pz), size, long: d > 0.62, dice })
     })
 }
@@ -71,8 +75,8 @@ pub fn turf(m: &mut MeshData, atlas: &BlockAtlas, x: i32, y: i32, z: i32, densit
     // far tips are kept nearer the ground's own shade: bright ones a pixel or
     // two across speckle a hillside
     let calm = match detail {
-        Detail::Near => 0.0,
-        Detail::Mid => 0.35,
+        Detail::Near if rich => 0.0,
+        Detail::Near | Detail::Mid => 0.35,
         _ => 0.8,
     };
     for c in clumps(x, y, z, most, keep * (0.5 + 0.5 * density)) {

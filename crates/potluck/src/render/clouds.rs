@@ -361,11 +361,16 @@ pub fn drift(
         v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
     }
     if let Some(mut m) = mats.get_mut(&look.mat) {
+        let flat = super::Tier::drawn(&settings.lighting) == super::Tier::Low;
         let (lit, within) = tint(day, low);
+        // (Low draws straight to the screen, with no exposure to lift them)
+        let (lit, within) = if flat { (lit * (0.4 + 0.6 * day), within * 0.62) } else { (lit, within) };
         let grey = linear(gloom.grey(day, low));
         m.base_color = Color::linear_rgb(lit.x, lit.y, lit.z);
         let c = within.lerp(grey, gloom.cover);
         m.emissive = LinearRgba::rgb(c.x, c.y, c.z);
+        // Low's fog ends a few hundred blocks off, long before the clouds do
+        m.fog_enabled = !flat || gloom.fog > 0.3;
     }
     // overhead the deck is brighter than its grey out toward the horizon,
     // as an overcast sky is

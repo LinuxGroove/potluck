@@ -1209,7 +1209,8 @@ pub fn sky(
     ambient.brightness += gloom.glow * (1.0 - below) * if medium { 2600.0 } else { 9000.0 };
     // the shade takes the sky's blue, and a breath of its rose as the sun
     // goes down
-    let c = Vec3::new(0.8, 0.86, 1.0).lerp(Vec3::new(0.98, 0.84, 0.92), 0.75 * low * day);
+    let blue = if medium { Vec3::new(0.8, 0.86, 1.0) } else { Vec3::new(0.94, 0.95, 1.0) };
+    let c = blue.lerp(Vec3::new(0.98, 0.84, 0.92), 0.75 * low * day);
     let c = c.lerp(Vec3::splat(0.9), gloom.cover);
     ambient.color = Color::srgb(c.x, c.y, c.z);
     ambient.brightness *= 1.0 + (1.0 - below) * if medium { 0.6 + day * (0.1 + 0.4 * low) } else { 0.15 * day };
