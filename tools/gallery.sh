@@ -31,7 +31,7 @@ views="1-rooftop-sunset:58,33.6,212,80,-6:0.735
 for tier in $tiers; do
     echo "$views" | while IFS=: read -r name at tod; do
         log="$out/$name-$tier.log"
-        "$bin" --shot="$out/$name-$tier.png" --after=14 --at="$at" --time="$tod" --size="$size" --lighting="$tier" --screen=play --no-vsync > "$log" 2>&1 || true
+        "$bin" --shot="$out/$name-$tier.png" --after=14 --at="$at" --time="$tod" --size="$size" --lighting="$tier" --screen=play --clean --no-vsync > "$log" 2>&1 || true
         fps=$(grep -o '[0-9]* frames a second' "$log" | head -1)
         rt=$(grep -o 'lighting ray traced\|without ray tracing' "$log" | head -1)
         # what it held, from the memory report it logs on quitting
