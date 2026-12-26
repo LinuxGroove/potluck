@@ -206,7 +206,7 @@ A selector is a question, not a list of names. A base picks the candidates, filt
 | `creation` (ours) | `creation=bedwars` |
 | `sort`, `limit` | `sort=nearest,limit=3` |
 
-Order: scope, base, cheap filters, scores and tags, `data` last (the slowest), then sort and limit. A selector sees only what's loaded. Finding nobody is a failure with a count of 0, not an error. Hidden watchers (`Remote.watch`) and incognito players are left out for everyone but operators and staff.
+Order: scope, base, cheap filters, scores and tags, `data` last (the slowest), then sort and limit. A selector sees only what's loaded. Finding nobody is a failure with a count of 0, and whoever typed it hears "That finds nobody here."; a function carries on past it as past any other failure. Hidden watchers (`Remote.watch`) and incognito players are left out for everyone but operators and staff.
 
 ### Context
 

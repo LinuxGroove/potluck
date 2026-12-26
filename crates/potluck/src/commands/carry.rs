@@ -40,6 +40,8 @@ pub struct Hands<'a> {
     pub owner: Option<u32>,
     /// Whoever sent it hears how it went once, at the end: it's about many.
     pub quiet: Option<u32>,
+    /// The last thing they'd have heard while quiet.
+    pub unsaid: String,
     pub now: f64,
 }
 
@@ -54,24 +56,39 @@ impl Hands<'_> {
         done
     }
 
-    /// Does a command that's about several players, `failed` of them refused
-    /// already, and tells whoever sent it how many it worked for.
-    pub fn each(&mut self, who: u32, lines: Vec<Vec<Answer>>, failed: usize) -> Done {
-        let all = lines.len() + failed;
+    /// Does a command that's about several players, some of them
+    /// `refused` already (why, for each), and tells whoever sent it how many
+    /// it worked for, and the first reason it didn't.
+    pub fn each(&mut self, who: u32, lines: Vec<Vec<Answer>>, refused: Vec<String>) -> Done {
+        let all = lines.len() + refused.len();
         if all == 1 {
             return lines.into_iter().map(|a| self.carry(a)).next().unwrap_or(Done::not());
         }
         self.quiet = Some(who);
-        let done: Vec<Done> = lines.into_iter().map(|a| self.carry(a)).collect();
+        let mut why = refused.into_iter().next().unwrap_or_default();
+        let mut done = vec![];
+        for a in lines {
+            self.unsaid.clear();
+            let d = self.carry(a);
+            if !d.ok && why.is_empty() {
+                why = std::mem::take(&mut self.unsaid);
+            }
+            done.push(d);
+        }
         self.quiet = None;
         let worked = done.iter().filter(|d| d.ok).count();
-        self.tell(who, if worked == all { format!("Done for all {all} players.") } else { format!("Done for {worked} of {all} players.") });
+        let mut text = if worked == all { format!("Done for all {all} players.") } else { format!("Done for {worked} of {all} players.") };
+        if worked < all && !why.is_empty() {
+            text += &format!(" The first refused: {why}");
+        }
+        self.tell(who, text);
         Done { ok: worked > 0, count: done.iter().map(|d| d.count).sum() }
     }
 
     /// A line on someone's screen, this game's own player's too.
     pub fn tell(&mut self, who: u32, text: impl Into<String>) {
         if self.quiet == Some(who) {
+            self.unsaid = text.into();
             return;
         }
         if self.owner == Some(who) {

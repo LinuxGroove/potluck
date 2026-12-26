@@ -7517,7 +7517,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     // several at once: each hears it, Drew once how it went, and the log says who
     say(&drew, "/gamemode survival @a[name=!Ken]");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| survival(k) && !g[0].toasts.is_empty());
-    assert_eq!(drew.toasts, ["Done for 1 of 3 players."], "Drew and Cy are kept in it already");
+    assert_eq!(drew.toasts, ["Done for 1 of 3 players. The first refused: Drew is kept in survival already."], "Drew and Cy are kept in it already");
     drew.toasts.clear();
     assert!(survival(&kaden));
     say(&drew, "/gamemode creative Kaden");
@@ -7609,6 +7609,33 @@ fn every_command_leaves_an_entry_in_the_log() {
         [crate::commands::Do::Lines(l)] => assert!(l.len() == 1 && l[0].0 == "#7 Ken" && l[0].1.starts_with("/time set noon"), "{l:?}"),
         other => panic!("{other:?}"),
     }
+}
+
+/// A command about several players answers once: how many it worked for and
+/// the first reason it didn't. About one, it answers as it always does.
+#[test]
+fn a_command_about_many_answers_once() {
+    use crate::commands::{Answer, Done, Hands};
+    home();
+    let (mut chat, mut net, mut toasts, mut scripts) = (crate::chat::Chat::default(), crate::net::Net::default(), crate::ui::Toasts::default(), crate::script::Scripts::default());
+    let (mut clock, mut heard, log) = (crate::render::Clock::default(), crate::sound::Heard::default(), crate::cmdlog::CommandLog::default());
+    let mut each = |lines: Vec<Vec<Answer>>, refused: &[&str]| {
+        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0 };
+        let done = hands.each(1, lines, refused.iter().map(|w| w.to_string()).collect());
+        (done, std::mem::take(&mut toasts.0).into_iter().map(|(t, _)| t).collect::<Vec<_>>())
+    };
+    let works = || vec![Answer::Fly { who: 2, allowed: Some(true) }];
+    // a pardon for nobody says who's banned, and one nobody needs fails
+    let says = || vec![Answer::Pardon { who: String::new(), by: 1 }];
+    let fails = || vec![Answer::Pardon { who: "Zed".into(), by: 1 }];
+    let (done, alone) = each(vec![fails()], &[]);
+    assert!(!done.ok && alone.len() == 1 && alone[0].contains("Zed"), "{alone:?}");
+    assert_eq!(each(vec![works(), says()], &[]), (Done::all(1), vec!["Done for all 2 players.".to_string()]));
+    assert_eq!(each(vec![works(), works()], &["You can't teleport to Cy.", "Nor to Di."]), (Done::all(2), vec!["Done for 2 of 4 players. The first refused: You can't teleport to Cy.".to_string()]));
+    // what went wrong as it was done is a reason too
+    assert_eq!(each(vec![says(), works(), fails()], &[]), (Done::all(1), vec![format!("Done for 2 of 3 players. The first refused: {}", alone[0])]));
+    // and it's only quiet while it's about many
+    assert_eq!(each(vec![says()], &[]).1.len(), 1);
 }
 
 /// A command is never a line of chat, and has a length and a count of its
