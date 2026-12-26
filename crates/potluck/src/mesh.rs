@@ -511,8 +511,12 @@ pub fn stand_in_round(m: &mut MeshData, c: Vec3, id: BlockId) {
 }
 
 pub mod cull;
+pub mod foliage;
 
-pub const LAYERS: usize = 10;
+pub const LAYERS: usize = 11;
+/// Leaf sheets: they take shadows but cast none, or each would throw hard
+/// triangles on the next.
+pub const LEAF: usize = 10;
 /// The lanterns' layer: glowing blocks that light what's round them.
 pub const GLOW: usize = 4;
 /// The ground cover layer.
@@ -539,7 +543,7 @@ fn light_layer(id: BlockId) -> usize {
 }
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 8, 2, 1, 3, 1, 4, 5, 6, 7];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 8, 2, 1, 3, 1, 4, 5, 6, 7, 8];
 
 struct Face {
     n: [i32; 3],
@@ -846,6 +850,10 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
     let keep = if cover.off.lod { 1.0 } else { detail.tufts() };
     // (no tufts in the film camera's way)
     if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts || is_bare(w, IVec3::new(x, y, z)) || cover.thin.is_some_and(|t| t.holds(x, y + 1, z)) {
+        return;
+    }
+    if foliage::drawn() {
+        foliage::turf(m, atlas, x, y, z, keep, detail == Detail::Near, tints);
         return;
     }
     for pass in 0..2 {
@@ -1206,6 +1214,8 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         let (hw, tall, sheets, a0) = match id {
                             FERN => (0.72, 0.7 + h * 0.35, 3, h * PI),
                             BUSH => (0.82, 0.95 + h * 0.3, 3, h * PI),
+                            // a flower's picture is square, so its petals are too
+                            _ if foliage::drawn() => (0.3 + h * 0.06, 0.6 + h * 0.12, 2, h * PI),
                             _ => (0.636, 0.75 + h * 0.3, 2, FRAC_PI_4),
                         };
                         let (cx, cz) = (fx + 0.5 + ox, fz + 0.5 + oz);
@@ -1240,6 +1250,10 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             }
                             continue;
                         }
+                        if id == blocks::TALLGRASS && foliage::drawn() {
+                            foliage::tall_grass(&mut layers[COVER], atlas, x, y, z, &tints);
+                            continue;
+                        }
                         let sway = WIND * tall * if id == BUSH { 0.035 } else if id == FERN { 0.06 } else { 0.1 };
                         for k in 0..sheets {
                             let ang = a0 + k as f32 * PI / sheets as f32;
@@ -1270,6 +1284,10 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         } else {
                             1
                         };
+                        if blocks::is_leaves(id) && foliage::drawn() && foliage::leaves(&mut layers, w, atlas, x, y, z, id, leaf_tint(tints.at(fx + 0.5, fz + 0.5)), fins) {
+                            varies = true;
+                            continue;
+                        }
                         for f in &FACES {
                             let (nx, ny, nz) = (x + f.n[0], y + f.n[1], z + f.n[2]);
                             let nb = w.get(nx, ny, nz);
@@ -1504,7 +1522,7 @@ pub struct ChunkEntities {
 }
 
 /// What each layer of a chunk holds, for the memory report.
-pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass", "creations' lights"];
+pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass", "creations' lights", "leaf sheets"];
 
 impl ChunkEntities {
     /// Every chunk's sizes added up, by layer (see `sizes`).
@@ -1713,7 +1731,7 @@ pub fn remesh(
                 }
                 continue;
             }
-            let apart = matches!(i, 2 | 3 | COVER | TINTED);
+            let apart = matches!(i, 2 | 3 | COVER | TINTED | LEAF);
             if rt.0 && apart && i != 2 {
                 data.face_normals();
             }
@@ -1770,6 +1788,9 @@ pub fn remesh(
             }
             match i {
                 2 => {
+                    e.insert((bevy::light::NotShadowCaster, crate::render::NotRaytraced));
+                }
+                LEAF => {
                     e.insert((bevy::light::NotShadowCaster, crate::render::NotRaytraced));
                 }
                 1 if cover.off.rtleaves => {

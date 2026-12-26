@@ -24,6 +24,7 @@ use crate::noise::{seed_of, tfbm, tnoise, Rng};
 
 mod art;
 mod dusk_plants;
+mod foliage;
 pub mod skins;
 
 /// How big the drawn textures are.
@@ -1318,7 +1319,8 @@ impl Prepared {
 }
 
 pub fn prepare() -> Prepared {
-    let drawn = draw_all();
+    let mut drawn = draw_all();
+    foliage::restyle(&mut drawn);
     crate::boot::mark("textures drawn");
     let (baked, full) = baked();
     crate::boot::mark("textures baked decoded");

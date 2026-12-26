@@ -409,7 +409,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
         alpha_mode: AlphaMode::Mask(0.5),
         ..solid.clone()
     };
-    let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: true, cull_mode: None, ..solid.clone() };
+    let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: crate::mesh::foliage::style() == crate::mesh::foliage::Style::Now, cull_mode: None, ..solid.clone() };
     // leaves keep their normal seen from behind (no flipping), so a leaf fin
     // lights the same from either side and doesn't flash dark or pale
     let leafy = StandardMaterial { double_sided: false, ..cutout.clone() };
