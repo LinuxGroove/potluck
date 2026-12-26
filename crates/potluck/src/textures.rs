@@ -428,7 +428,7 @@ fn leaf_art(name: &str, pal: &[u32], n: usize, len: (f32, f32), thin: bool) -> T
 fn leaf_mix(name: &str, pals: &[(&[u32], f32)], n: usize, len: (f32, f32), thin: bool, snow: f32) -> Tex {
     let mut r = Rng::new(seed_of(name));
     let mut cv = Canvas::new();
-    let w = if thin { (0.9, 0.35) } else { (2.0, 0.5) };
+    let w = if thin { (0.9, 0.35) } else { (1.9, 1.0) };
     let total: f32 = pals.iter().map(|p| p.1).sum();
     for _ in 0..n {
         let p = Vec2::new(r.next() * 64.0, r.next() * 64.0);

@@ -3626,10 +3626,15 @@ pub fn share_results(
     }
 }
 
-/// On the title screen the view turns slowly over the Green.
-pub fn title_view(focus: Res<Focus>, info: Res<WorldInfo>, time: Res<Time>, mut me: ResMut<Me>) {
-    if focus.screen == Screen::Title && !info.in_world {
-        me.yaw += time.delta_secs() * 0.03;
+/// On the title screen the view sways slowly over the Green, from above the
+/// hill so no trunk or roof fills the picture (the spot a new player stands
+/// on has trees and a deck beside it).
+pub fn title_view(focus: Res<Focus>, time: Res<Time>, mut me: ResMut<Me>) {
+    if focus.screen == Screen::Title {
+        let s = crate::world::START;
+        me.pos = Vec3::new(s.x + 0.5, 36.0, s.z + 0.5);
+        me.pitch = -0.14;
+        me.yaw = (time.elapsed_secs() * 0.05).sin() * 0.2;
     }
 }
 
