@@ -97,8 +97,10 @@ pub fn tall_grass(m: &mut MeshData, atlas: &BlockAtlas, x: i32, y: i32, z: i32, 
 fn clump(m: &mut MeshData, atlas: &BlockAtlas, c: &Clump, sheets: i32, calm: f32, tints: &Tints, r: impl Fn(i32) -> f32) {
     let (px, pz, size) = (c.foot.x, c.foot.z, c.size);
     // small wildflowers come in drifts of their own
-    let tile = if r(7) < 0.3 * smooth(0.52, 0.7, fbm(px / 7.0, pz / 7.0, 617, 2)) {
-        "turf_flowers"
+    let flowers = r(7) < 0.3 * smooth(0.52, 0.7, fbm(px / 7.0, pz / 7.0, 617, 2));
+    let tile = if flowers {
+        // a drift is mostly one color
+        ["turf_white", "turf_yellow", "turf_pink"][((vnoise(px / 6.0, pz / 6.0, 619) * 3.6 - 0.3 + 0.5 * (r(8) - 0.5)) as usize).min(2)]
     } else if c.long && r(4) < 0.5 {
         "turf_2"
     } else if r(5) < 0.5 {
@@ -121,6 +123,8 @@ fn clump(m: &mut MeshData, atlas: &BlockAtlas, c: &Clump, sheets: i32, calm: f32
         let w = Vec3::new(-a.sin(), 0.0, a.cos()) * size * 0.5;
         let foot = c.foot + out * size * 0.13;
         let top = Vec3::Y * size * (0.8 + 0.25 * r(14 + j)) + lean + out * size * (0.12 + 0.22 * r(17 + j));
+        // (flowers on one sheet of a clump: more is a cloud of dots)
+        let rect = if flowers && j > 0 { BlockAtlas::uv(atlas.tile("turf_0")) } else { rect };
         let rect = if r(20 + j) < 0.5 { rect } else { mirrored(rect) };
         m.quad_tinted([foot - w, foot + w, foot + w + top, foot - w + top].map(|p| p.into()), [0.0, 1.0, 0.0], rect, [root, root, tip, tip], false);
         m.sway_top(WIND * size * 0.1);

@@ -772,7 +772,8 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
     let mut sun = commands.spawn((
         DirectionalLight { shadow_maps_enabled: !rt.0, illuminance: lux::RAW_SUNLIGHT, ..default() },
         cascades,
-        SunDisk::EARTH,
+        // bigger than life, as a storybook's is
+        SunDisk { angular_size: SunDisk::EARTH.angular_size * 4.0, intensity: SUN_DISK },
         Transform::default(),
         Sun,
         // hidden chunks that still shade what's seen (`mesh::cull`)
@@ -1071,8 +1072,8 @@ pub fn sky(
         // out as the sun reaches the horizon, leaving its glow; at night the
         // light is the moon's, which `stars` draws itself
         if let Some(mut disk) = disk {
-            let on = crate::noise::smooth(0.0, 0.02, up);
-            if (disk.intensity - on).abs() > 0.01 || (on == 0.0) != (disk.intensity == 0.0) {
+            let on = SUN_DISK * crate::noise::smooth(0.0, 0.02, up);
+            if (disk.intensity - on).abs() > 0.002 || (on == 0.0) != (disk.intensity == 0.0) {
                 disk.intensity = on;
             }
         }
@@ -1209,12 +1210,16 @@ pub fn sky(
     ambient.brightness += gloom.glow * (1.0 - below) * if medium { 2600.0 } else { 9000.0 };
     // the shade takes the sky's blue, and a breath of its rose as the sun
     // goes down
-    let blue = if medium { Vec3::new(0.8, 0.86, 1.0) } else { Vec3::new(0.94, 0.95, 1.0) };
-    let c = blue.lerp(Vec3::new(0.98, 0.84, 0.92), 0.75 * low * day);
+    let blue = if medium { Vec3::new(0.86, 0.9, 1.0) } else { Vec3::new(0.94, 0.95, 1.0) };
+    let c = blue.lerp(Vec3::new(1.0, 0.8, 0.88), 0.8 * low * day);
     let c = c.lerp(Vec3::splat(0.9), gloom.cover);
     ambient.color = Color::srgb(c.x, c.y, c.z);
-    ambient.brightness *= 1.0 + (1.0 - below) * if medium { 0.6 + day * (0.1 + 0.4 * low) } else { 0.15 * day };
+    ambient.brightness *= 1.0 + (1.0 - below) * if medium { 0.6 + day * (0.1 + 0.2 * low) } else { 0.15 * day };
 }
+
+/// How bright the sun's disc is, to the real one's: it's drawn four times as
+/// wide, and would flood the picture at full strength.
+const SUN_DISK: f32 = 0.12;
 
 /// How wet the world is after rain, 0 to 1: it soaks in over half a minute
 /// of rain and dries over a few minutes after.

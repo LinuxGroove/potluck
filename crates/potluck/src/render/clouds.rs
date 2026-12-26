@@ -110,8 +110,13 @@ pub(crate) fn mesh(clear: f32) -> Mesh {
     let all: Vec<(i32, i32)> = (0..CELLS * CELLS).map(|n| steps(n % CELLS, n / CELLS, clear)).collect();
     let at = |i: i32, j: i32| all[(j.rem_euclid(CELLS) * CELLS + i.rem_euclid(CELLS)) as usize];
     let (mut pos, mut nor, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
-    // the underside takes a soft blue, and the sides fade down to it
+    // the underside takes a soft blue, deeper toward the middle of a big
+    // cloud, and the sides fade down to it
     let shade = |h: i32| Vec3::new(0.82, 0.87, 0.96).lerp(Vec3::ONE, smooth(0.0, 3.0, h as f32));
+    let thick = |i: i32, j: i32| {
+        let all = (-2..=2).flat_map(|a| (-2..=2).map(move |b| (a, b))).filter(|&(a, b)| at(i + a, j + b).1 > 0).count();
+        (smooth(0.45, 1.0, all as f32 / 25.0) * 4.0).round() as i32
+    };
     let mut quad = |p: [Vec3; 4], n: Vec3, c: [Vec3; 4]| {
         let k = pos.len() as u32;
         for (p, c) in p.into_iter().zip(c) {
@@ -146,9 +151,9 @@ pub(crate) fn mesh(clear: f32) -> Mesh {
     };
     for j in 0..CELLS {
         let at_row = |row: f32| row * CELL;
-        for (a, b, (lo, _)) in runs(&|i| Some(at(i, j)).filter(|s| s.1 > 0).map(|s| (s.0, 0))) {
+        for (a, b, (lo, deep)) in runs(&|i| Some(at(i, j)).filter(|s| s.1 > 0).map(|s| (s.0, thick(i, j)))) {
             let (x0, x1, z0, z1, y) = (at_row(a as f32), at_row(b as f32), at_row(j as f32), at_row(j as f32 + 1.0), lo as f32 * STEP);
-            quad([Vec3::new(x0, y, z0), Vec3::new(x1, y, z0), Vec3::new(x1, y, z1), Vec3::new(x0, y, z1)], Vec3::NEG_Y, [shade(lo); 4]);
+            quad([Vec3::new(x0, y, z0), Vec3::new(x1, y, z0), Vec3::new(x1, y, z1), Vec3::new(x0, y, z1)], Vec3::NEG_Y, [shade(lo) * Vec3::new(1.06, 1.05, 1.03).lerp(Vec3::new(0.84, 0.87, 0.92), deep as f32 / 4.0); 4]);
         }
         for part in 0..2 {
             for d in [-1, 1] {
@@ -367,6 +372,8 @@ pub fn drift(
         let (lit, within) = if flat { (lit * (0.4 + 0.6 * day), within * 0.62) } else { (lit, within) };
         let grey = linear(gloom.grey(day, low));
         m.base_color = Color::linear_rgb(lit.x, lit.y, lit.z);
+        // at night a little moonlit blue, and the green of the northern lights
+        let within = within + (Vec3::new(0.0016, 0.0024, 0.0055) + Vec3::new(0.002, 0.014, 0.01) * look.clear) * (1.0 - day);
         let c = within.lerp(grey, gloom.cover);
         m.emissive = LinearRgba::rgb(c.x, c.y, c.z);
         // Low's fog ends a few hundred blocks off, long before the clouds do

@@ -32,18 +32,23 @@ struct Leaves {
     n: usize,
     len: (f32, f32),
     fat: f32,
+    /// How many twigs the bunch hangs on, with needles down both their sides
+    /// (none: loose leaves).
+    twigs: usize,
     snow: f32,
 }
 
+type Kind = (usize, (f32, f32), f32, usize);
+
 /// The sizes the woods share: an oak's leaf, a birch's smaller one, needles
 /// and the long, thin leaves of willows.
-const BROAD: (usize, (f32, f32), f32) = (120, (8.0, 13.0), 0.42);
-const SMALL: (usize, (f32, f32), f32) = (150, (6.5, 10.5), 0.46);
-const NEEDLES: (usize, (f32, f32), f32) = (240, (9.0, 15.5), 0.2);
-const LONG: (usize, (f32, f32), f32) = (150, (13.0, 20.0), 0.2);
+const BROAD: Kind = (120, (8.0, 13.0), 0.42, 0);
+const SMALL: Kind = (150, (6.5, 10.5), 0.46, 0);
+const NEEDLES: Kind = (240, (9.0, 15.5), 0.2, 13);
+const LONG: Kind = (150, (13.0, 20.0), 0.2, 0);
 
-const fn of(tile: &'static str, bunches: [&'static str; 2], pals: &'static [(&'static [u32], f32)], shape: (usize, (f32, f32), f32), snow: f32) -> Leaves {
-    Leaves { tile, bunches, pals, n: shape.0, len: shape.1, fat: shape.2, snow }
+const fn of(tile: &'static str, bunches: [&'static str; 2], pals: &'static [(&'static [u32], f32)], shape: Kind, snow: f32) -> Leaves {
+    Leaves { tile, bunches, pals, n: shape.0, len: shape.1, fat: shape.2, twigs: shape.3, snow }
 }
 
 /// Every leaf there is: each wood's own, then the seasons' (`mesh::leaf_tile`
@@ -53,20 +58,20 @@ const LEAVES: &[Leaves] = &[
     of("leaves", ["leaves_0", "leaves_1"], &[(OAK, 1.0)], BROAD, 0.0),
     of("birch_leaves", ["birch_leaves_0", "birch_leaves_1"], &[(BIRCH, 1.0)], SMALL, 0.0),
     of("pine", ["pine_0", "pine_1"], &[(PINE, 1.0)], NEEDLES, 0.0),
-    of("maple_leaves", ["maple_leaves_0", "maple_leaves_1"], &[(RED, 0.5), (ORANGE, 0.38), (GOLD, 0.12)], (100, (9.0, 14.0), 0.56), 0.0),
+    of("maple_leaves", ["maple_leaves_0", "maple_leaves_1"], &[(RED, 0.5), (ORANGE, 0.38), (GOLD, 0.12)], (100, (9.0, 14.0), 0.56, 0), 0.0),
     of("willow_leaves", ["willow_leaves_0", "willow_leaves_1"], &[(WILLOW, 1.0)], LONG, 0.0),
-    of("palm_fronds", ["palm_fronds_0", "palm_fronds_1"], &[(PALM, 1.0)], (90, (20.0, 30.0), 0.15), 0.0),
-    of("redwood_needles", ["redwood_needles_0", "redwood_needles_1"], &[(REDWOOD, 1.0)], (260, (7.0, 12.0), 0.22), 0.0),
-    of("mahogany_leaves", ["mahogany_leaves_0", "mahogany_leaves_1"], &[(MAHOGANY, 1.0)], (80, (12.0, 18.0), 0.44), 0.0),
-    of("cypress_leaves", ["cypress_leaves_0", "cypress_leaves_1"], &[(CYPRESS, 1.0)], (260, (6.0, 11.0), 0.24), 0.0),
-    of("plum_blossom", ["plum_blossom_0", "plum_blossom_1"], &[(BLOSSOM, 0.7), (BLOSSOM_WHITE, 0.16), (OAK, 0.14)], (170, (6.0, 9.5), 0.62), 0.0),
+    of("palm_fronds", ["palm_fronds_0", "palm_fronds_1"], &[(PALM, 1.0)], (90, (20.0, 30.0), 0.15, 0), 0.0),
+    of("redwood_needles", ["redwood_needles_0", "redwood_needles_1"], &[(REDWOOD, 1.0)], (260, (7.0, 12.0), 0.22, 14), 0.0),
+    of("mahogany_leaves", ["mahogany_leaves_0", "mahogany_leaves_1"], &[(MAHOGANY, 1.0)], (80, (12.0, 18.0), 0.44, 0), 0.0),
+    of("cypress_leaves", ["cypress_leaves_0", "cypress_leaves_1"], &[(CYPRESS, 1.0)], (260, (6.0, 11.0), 0.24, 15), 0.0),
+    of("plum_blossom", ["plum_blossom_0", "plum_blossom_1"], &[(BLOSSOM, 0.7), (BLOSSOM_WHITE, 0.16), (OAK, 0.14)], (170, (6.0, 9.5), 0.62, 0), 0.0),
     of("duskwood_leaves", ["duskwood_leaves_0", "duskwood_leaves_1"], &[(COPPER, 0.6), (AMBER, 0.4)], BROAD, 0.0),
     of("leaves_autumn", ["leaves_autumn_0", "leaves_autumn_1"], &[(ORANGE, 0.45), (GOLD, 0.3), (RED, 0.2), (OAK, 0.05)], BROAD, 0.0),
     of("leaves_gold", ["leaves_gold_0", "leaves_gold_1"], &[(GOLD, 0.7), (ORANGE, 0.2), (OAK, 0.1)], BROAD, 0.0),
     of("leaves_red", ["leaves_red_0", "leaves_red_1"], &[(RED, 0.6), (ORANGE, 0.3), (BROWN, 0.1)], BROAD, 0.0),
     // an oak's dead leaves hang thinner than its living ones
-    of("leaves_brown", ["leaves_brown_0", "leaves_brown_1"], &[(BROWN, 0.8), (ORANGE, 0.12), (GOLD, 0.08)], (75, (8.0, 13.0), 0.38), 0.0),
-    of("leaves_snow", ["leaves_snow_0", "leaves_snow_1"], &[(BROWN, 0.85), (GOLD, 0.15)], (75, (8.0, 13.0), 0.38), 0.6),
+    of("leaves_brown", ["leaves_brown_0", "leaves_brown_1"], &[(BROWN, 0.8), (ORANGE, 0.12), (GOLD, 0.08)], (75, (8.0, 13.0), 0.38, 0), 0.0),
+    of("leaves_snow", ["leaves_snow_0", "leaves_snow_1"], &[(BROWN, 0.85), (GOLD, 0.15)], (75, (8.0, 13.0), 0.38, 0), 0.6),
     of("birch_gold", ["birch_gold_0", "birch_gold_1"], &[(BIRCH_GOLD, 0.85), (BIRCH, 0.15)], SMALL, 0.0),
     of("birch_snow", ["birch_snow_0", "birch_snow_1"], &[(BIRCH_GOLD, 0.7), (BROWN, 0.3)], SMALL, 0.6),
     of("pine_snow", ["pine_snow_0", "pine_snow_1"], &[(PINE, 1.0)], NEEDLES, 0.55),
@@ -125,21 +130,25 @@ fn put(cv: &mut Canvas, x: usize, y: usize, c: [f32; 3], height: f32) {
     cv.height[y * ART + x] = height;
 }
 
-/// A clump with six little wildflowers standing in it: white, yellow, pink.
-fn wildflowers() -> Tex {
-    let mut cv = turf("turf_flowers", 5, (22.0, 42.0), (9.0, 12.0), 12.0);
-    let mut r = Rng::new(seed_of("wildflowers"));
-    for i in 0..6 {
-        let petal = hex([0xf4efe2, 0xeec655, 0xdd90ab][i % 3]);
-        let (cx, cy) = (9.0 + i as f32 * 9.0, 14.0 + r.next() * 24.0);
+/// A clump with three little wildflowers standing over it on their stems.
+fn wildflowers(name: &str, petal: u32, heart: u32) -> Tex {
+    let mut cv = turf(name, 5, (18.0, 34.0), (9.0, 12.0), 12.0);
+    let mut r = Rng::new(seed_of(name));
+    for i in 0..3 {
+        let at = |v: f32| cell(v as usize);
+        let (cx, cy) = (at(12.0 + i as f32 * 19.0 + (r.next() - 0.5) * 8.0), at(8.0 + r.next() * 20.0));
         for y in 0..ART {
             for x in 0..ART {
-                let (dx, dy) = (cell(x) - cx, cell(y) - cy);
-                let d = dx.hypot(dy);
-                if d < 3.6 {
-                    put(&mut cv, x, y, if d < 1.5 && i % 3 != 1 { hex(0xe8b846) } else { petal }, 0.8);
-                } else if dx.abs() < PX as f32 * 0.5 + 0.5 && dy > 0.0 && cv.rgba[y * ART + x][3] == 0.0 {
-                    put(&mut cv, x, y, ramp(BLADE, 0.6), 0.4);
+                let (dx, dy) = ((cell(x) - cx).abs(), cell(y) - cy);
+                let step = PX as f32 + 0.5;
+                if dx < 1.0 && dy.abs() < 1.0 {
+                    put(&mut cv, x, y, hex(heart), 0.9);
+                } else if dx < 1.0 && dy.abs() < step || dy.abs() < 1.0 && dx < step {
+                    let c = hex(petal);
+                    // the lower petal is in the flower's own shade
+                    put(&mut cv, x, y, if dy > 1.0 { c.map(|v| v * 0.84) } else { c }, 0.8);
+                } else if dx < 1.0 && dy > 0.0 && (dy < 26.0 || cv.rgba[y * ART + x][3] == 0.0) {
+                    put(&mut cv, x, y, ramp(BLADE, 0.5), 0.4);
                 }
             }
         }
@@ -182,6 +191,13 @@ fn bunch(name: &str, l: &Leaves, face: bool) -> Tex {
     let total: f32 = l.pals.iter().map(|p| p.1).sum();
     let round = r.next() * 6.0;
     let mid = Vec2::splat(32.0);
+    if l.twigs > 0 && !face {
+        sprays(&mut cv, &mut r, l);
+        if l.snow > 0.0 {
+            snow_on(&mut cv, l.snow, seed_of(name) as i32, face);
+        }
+        return cv.tex(0.4);
+    }
     for i in 0..n {
         let back = i as f32 / n as f32;
         let len = l.len.0 + (l.len.1 - l.len.0) * r.next();
@@ -204,6 +220,33 @@ fn bunch(name: &str, l: &Leaves, face: bool) -> Tex {
         snow_on(&mut cv, l.snow, seed_of(name) as i32, face);
     }
     cv.tex(if face { 1.0 } else { 0.4 })
+}
+
+/// Needles: twigs from the middle outward, bending down with their weight,
+/// each a feather of needles, dark along the twig and pale at the tips.
+fn sprays(cv: &mut Canvas, r: &mut Rng, l: &Leaves) {
+    let mid = Vec2::new(32.0, 30.0);
+    for i in 0..l.twigs {
+        // each a golden turn on from the last, so none lie side by side
+        let a = i as f32 * 2.4 + r.next() * 0.5;
+        let back = i as f32 / l.twigs as f32;
+        let long = 22.0 + 7.0 * r.next();
+        let mut p = mid + Vec2::from_angle(a) * 2.0;
+        let mut dir = Vec2::from_angle(a);
+        let step = 2.2;
+        let steps = (long / step) as usize;
+        for k in 0..steps {
+            let t = k as f32 / steps as f32;
+            dir = (dir + Vec2::Y * 0.05).normalize();
+            p += dir * step;
+            let len = (l.len.0 + (l.len.1 - l.len.0) * r.next()) * (1.0 - 0.5 * t);
+            for side in [-1.0, 1.0] {
+                let out = Vec2::from_angle(side * (0.75 - 0.35 * t)).rotate(dir);
+                let tone = (0.08 + 0.42 * back + 0.36 * t + 0.12 * r.next()).min(0.95);
+                leaf(cv, p + out * len * 0.45, out * len * 0.5, l.fat, l.pals[0].0, tone, back, false);
+            }
+        }
+    }
 }
 
 /// One leaf, widest a third of the way along and running to a point, dark
@@ -258,7 +301,9 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("turf_0", turf("turf_0", 6, (22.0, 40.0), (10.0, 13.0), 12.0).tex(0.25)),
         ("turf_1", turf("turf_1", 7, (26.0, 50.0), (9.0, 12.0), 14.0).tex(0.25)),
         ("turf_2", turf("turf_2", 7, (34.0, 60.0), (9.0, 12.0), 14.0).tex(0.25)),
-        ("turf_flowers", wildflowers()),
+        ("turf_white", wildflowers("turf_white", 0xf1ecdf, 0xe8b846)),
+        ("turf_yellow", wildflowers("turf_yellow", 0xecc557, 0xc98a34)),
+        ("turf_pink", wildflowers("turf_pink", 0xdb93ac, 0xf0d9a0)),
         ("bush", bunch("bush", &of("bush", ["", ""], &[(OAK, 1.0)], BROAD, 0.0), false)),
     ];
     for l in LEAVES {

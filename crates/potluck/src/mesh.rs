@@ -814,7 +814,7 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
     // further out it hangs lower, or a hillside of terraces reads as stripes
     // of bare dirt
     let hang = |at: Vec3| match detail {
-        Detail::Near => 0.44 + 0.46 * vnoise(at.x * 0.8 + at.y * 3.1, at.z * 0.8 - at.y * 1.7, 641),
+        Detail::Near => 0.56 + 0.4 * vnoise(at.x * 0.8 + at.y * 3.1, at.z * 0.8 - at.y * 1.7, 641),
         Detail::Mid => 0.8,
         _ => 0.98,
     };
@@ -1072,7 +1072,11 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
         Detail::Near if cover.density >= 0.8 => 5,
         Detail::Near | Detail::Mid if cover.density >= 0.8 => 4,
         Detail::Near | Detail::Mid => 3,
-        _ => 0,
+        // (enough to keep a crown's outline from going square)
+        Detail::Far if cover.density >= 0.8 => 3,
+        Detail::Distant if cover.density >= 0.8 => 2,
+        Detail::Far => 2,
+        Detail::Distant => 0,
     };
     let mut varies = false;
     let mut layers: [MeshData; LAYERS] = Default::default();
@@ -1266,6 +1270,13 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             if id == GRASS && f.s == 0 && !blocks::is_water(nb) && !snowed {
                                 // grass takes its colour from where it grows
                                 let tint = corners.map(|p| grass_tint(tints.at(p[0], p[2]), p[0], p[2]) * tints.grass);
+                                layers[layer].quad_tinted(corners, n, rect, [0, 1, 2, 3].map(|k| rgba(tint[k] * light[k])), flip);
+                            } else if id == GRASS && f.s == 1 && (detail != Detail::Near || w.get(nx, ny - 1, nz) == GRASS) && !blocks::is_water(nb) && !snowed {
+                                // a step up from grass to grass is grass too, or a
+                                // hillside reads as stripes of bare dirt; and so is
+                                // every edge further out
+                                let rect = BlockAtlas::uv(atlas.tile("grass_top"));
+                                let tint = corners.map(|p| grass_tint(tints.at(p[0], p[2]), p[0], p[2]) * tints.grass * 0.8);
                                 layers[layer].quad_tinted(corners, n, rect, [0, 1, 2, 3].map(|k| rgba(tint[k] * light[k])), flip);
                             } else if blocks::is_water(nb) {
                                 // under water: the water above takes the red out first, then the green
