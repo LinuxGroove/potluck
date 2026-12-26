@@ -141,28 +141,36 @@ impl<R: Clone> Reading<'_, R> {
             if let Some(run) = &node.run {
                 return Some(Read { steps: self.steps.clone(), run: run.clone(), args: args.clone(), name: path.first().copied().unwrap_or(""), gated });
             }
-            let expected = if node.whole { vec![("COMMAND", "a command".to_string())] } else { node.after(self.tree, command).iter().filter(|n| n.offered(self.env)).flat_map(expects).collect() };
+            let expected = if node.whole { vec![("COMMAND", "a command".to_string())] } else { node.after(self.tree, command).filter(|n| n.offered(self.env)).flat_map(expects).collect() };
             self.fail(path, command, at..at, expected, if path.is_empty() { Why::Unknown } else { Why::Short }, gated);
             return None;
         }
-        if let Some(step) = &node.step {
+        let tree = self.tree;
+        if let (Some(step), Some(c)) = (&node.step, command) {
+            // more of the step itself, or else the next one
+            if !node.next.is_empty() {
+                let done = self.parts(&node.next, command, rest, at, path, args, gated);
+                if done.is_some() {
+                    return done;
+                }
+            }
             // what's after it is read with arguments of its own
             self.steps.push((step.clone(), std::mem::take(args)));
-            let done = self.parts(node, command, rest, at, path, &mut Args::default(), gated);
+            let done = self.parts(&c.next, command, rest, at, path, &mut Args::default(), gated);
             if let Some((_, a)) = self.steps.pop().filter(|_| done.is_none()) {
                 *args = a;
             }
             return done;
         }
-        let command = if node.whole { None } else { command };
-        self.parts(node, command, rest, at, path, args, gated)
+        if node.whole {
+            return self.parts(&tree.root.next, None, rest, at, path, args, gated);
+        }
+        self.parts(&node.next, command, rest, at, path, args, gated)
     }
 
-    /// Reads what follows `node`: `rest`, which starts at `at`.
+    /// Reads `rest`, which starts at `at`, as one of `next`.
     #[allow(clippy::too_many_arguments)]
-    fn parts(&mut self, node: &Node<R>, command: Option<&Node<R>>, rest: &str, at: usize, path: &mut Vec<&'static str>, args: &mut Args, gated: bool) -> Option<Read<R>> {
-        let tree = self.tree;
-        let next = node.after(tree, command);
+    fn parts(&mut self, next: &[Node<R>], command: Option<&Node<R>>, rest: &str, at: usize, path: &mut Vec<&'static str>, args: &mut Args, gated: bool) -> Option<Read<R>> {
         let typed = first(rest);
         let span = at..at + typed.len();
         let mut wanted = vec![];

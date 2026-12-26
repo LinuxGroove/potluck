@@ -173,12 +173,13 @@ impl<R> Node<R> {
     }
 
     /// What may follow it, in the command it's part of.
-    pub(crate) fn after<'a>(&'a self, tree: &'a Tree<R>, command: Option<&'a Node<R>>) -> &'a [Node<R>] {
-        match command {
+    pub(crate) fn after<'a>(&'a self, tree: &'a Tree<R>, command: Option<&'a Node<R>>) -> impl Iterator<Item = &'a Node<R>> {
+        let on: &[Node<R>] = match command {
             _ if self.whole => &tree.root.next,
             Some(c) if self.step.is_some() => &c.next,
-            _ => &self.next,
-        }
+            _ => &[],
+        };
+        self.next.iter().chain(on)
     }
 
     /// What may come next.
@@ -204,13 +205,11 @@ impl<R> Node<R> {
     }
 
     fn pattern(&self) -> String {
-        let more = if self.step.is_some() { " ..." } else { "" };
-        let word = match &self.what {
+        match &self.what {
             What::Word(w, _) => w.to_string(),
             What::Arg(_, Kind::Choice(c)) => c.iter().map(|(n, _)| *n).collect::<Vec<_>>().join("|"),
             What::Arg(l, _) => l.to_string(),
-        };
-        word + more
+        }
     }
 
     /// The ways a line can go on from here, as `/help` writes them.
@@ -228,12 +227,15 @@ impl<R> Node<R> {
         // short words side by side: on|off
         let (plain, longer): (Vec<_>, Vec<_>) = next.into_iter().partition(|n| n.next.iter().all(|m| !listed(m)) && !n.label().contains(' '));
         if !plain.is_empty() {
-            out.push(plain.iter().map(|n| n.pattern()).collect::<Vec<_>>().join("|"));
+            let more = if plain.iter().any(|n| n.step.is_some()) { " ..." } else { "" };
+            out.push(plain.iter().map(|n| n.pattern()).collect::<Vec<_>>().join("|") + more);
         }
         for n in longer {
             out.extend(n.ways(env, all).into_iter().map(|w| format!("{} {w}", n.pattern()).trim_end().to_string()));
         }
-        if self.run.is_some() {
+        if self.step.is_some() {
+            out.insert(0, "...".into());
+        } else if self.run.is_some() {
             match out.as_slice() {
                 [] => out.push(String::new()),
                 [one] if !one.contains(' ') => out = vec![format!("[{one}]")],

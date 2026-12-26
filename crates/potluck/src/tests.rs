@@ -15112,6 +15112,7 @@ fn execute_runs_a_command_as_and_where_others_are() {
         ("/execute rotated 0 0 rotated ~90 ~90 run tp ^ ^ ^3", (1, [0.5, 7.0, 0.5], false)),
         ("/execute rotated as Drew run tp ^ ^ ^3", (1, [-2.5, 10.0, 0.5], false)),
         ("/execute facing entity Bo run tp ^ ^ ^3", (1, [3.5, 10.0, 0.5], false)),
+        ("/execute anchored eyes facing entity Bo eyes run tp ^ ^ ^3", (1, [3.5, 11.62, 0.5], false)),
         ("/execute facing 0.5 20 0.5 run tp ^ ^ ^3", (1, [0.5, 13.0, 0.5], false)),
         ("/execute align xz run tp ~ ~ ~", (1, [0.0, 10.0, 0.0], false)),
     ] {
@@ -15195,6 +15196,9 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
         }
     }
     assert!(lines.len() > 15, "{lines:?}");
+    for way in ["positioned 0 0 0 run", "positioned as Cy run", "rotated 0 0 run", "facing 0 0 0 run", "facing entity Cy eyes run"] {
+        assert!(lines.iter().any(|l| l.starts_with(&format!("/execute {way}"))), "{way} is told: {lines:?}");
+    }
     for l in lines {
         let refused = said(2, "Drew", &l).expect_err(&l);
         assert!(refused.starts_with("Only "), "{l}: {refused}");

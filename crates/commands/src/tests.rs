@@ -48,7 +48,7 @@ fn tree() -> Tree<&'static str> {
             .needs(Gate::World)
             .about("step by step")
             .typed("/do as NAME run COMMAND")
-            .then(word("as").then(arg("NAME", Kind::Players).steps("as")))
+            .then(word("as").then(arg("NAME", Kind::Players).steps("as").then(arg("on|off", ON).steps("as"))))
             .then(word("at").then(arg("X Y Z", Kind::Spot).steps("at")))
             .then(word("if").then(arg("X Y Z", Kind::Spot).then(arg("BLOCK", Kind::Block).steps("if").runs("if"))))
             .then(word("run").before_any()),
@@ -244,6 +244,11 @@ fn a_line_goes_step_by_step_to_a_whole_command() {
     // each step has its own arguments, and so has the command
     assert_eq!((r.steps[0].1.text("NAME"), r.steps[3].1.text("BLOCK"), r.args.whole("N")), ("Ken Stone".into(), "stone bricks".into(), Some(5)));
     assert!(matches!(r.steps[2].1.who("NAME"), Some(Value::Select(_))) && r.args.text("BLOCK").is_empty());
+    // a step may say more of itself before the next one
+    let r = read("/do as Ken off at 1 2 3 run fly").unwrap();
+    assert_eq!((steps(&r), r.steps[0].1.choice("on|off"), r.steps[0].1.text("NAME")), (vec!["as", "at"], Some("off"), "Ken".into()));
+    let how = t.list().pop().unwrap().lines;
+    assert!(how[0].how == "/do as NAME run COMMAND", "{how:?}");
     // a test may end it, and one inside another is the same again
     let r = read("/do as Ken if 1 2 3 stone").unwrap();
     assert_eq!((steps(&r), r.run), (vec!["as"], "if"));
@@ -251,7 +256,7 @@ fn a_line_goes_step_by_step_to_a_whole_command() {
     // what's wrong says where, and how that command is typed
     let why = |l: &str| read(l).unwrap_err();
     assert_eq!(why("/do as Ken").why, Why::Short);
-    assert!(why("/do as Ken").to_string().contains("expected as, at, if or run"), "{}", why("/do as Ken"));
+    assert!(why("/do as Ken").to_string().contains("expected on, off, as, at, if or run"), "{}", why("/do as Ken"));
     assert_eq!(why("/do as Ken run").to_string(), "COMMAND: expected a command. /do as NAME run COMMAND");
     assert_eq!(why("/do as Ken run nope").to_string(), "There's no /nope. /help lists the commands.");
     assert!(why("/do as Ken run give Ken V stone lots").to_string().ends_with("/give NAME ITEM [N]"));
@@ -266,7 +271,7 @@ fn a_line_goes_step_by_step_to_a_whole_command() {
     assert!(read("/tp ^ ~ ~").is_err() && read("/tp ^ ^").is_err());
     // Tab
     let offers = |l: &str| candidates(&t, l, &e).1;
-    assert_eq!(offers("/do as Ken "), ["as", "at", "if", "run"]);
+    assert_eq!(offers("/do as Ken "), ["on", "off", "as", "at", "if", "run"]);
     assert_eq!(offers("/do as Ken run "), ["give", "tp", "fly", "do"]);
     assert_eq!(offers("/do as Ken run give Ken i"), ["Iron pickaxe"]);
     assert_eq!(t.help(&e).last().unwrap().how, "/do as NAME run COMMAND");

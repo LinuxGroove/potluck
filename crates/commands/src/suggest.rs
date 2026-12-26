@@ -26,7 +26,7 @@ fn walk<R>(tree: &Tree<R>, node: &Node<R>, command: Option<&Node<R>>, line: &str
         rest = rest.strip_prefix('/').unwrap_or(rest);
     }
     let at = line.len() - rest.len();
-    for n in node.after(tree, command).iter().filter(|n| n.offered(env) && !(node.whole && n.alone)) {
+    for n in node.after(tree, command).filter(|n| n.offered(env) && !(node.whole && n.alone)) {
         let command = command.or(Some(n));
         let (offers, fits) = match &n.what {
             What::Word(w, _) => (if !rest.contains(char::is_whitespace) && w.starts_with(&rest.to_lowercase()) { vec![w.to_string()] } else { vec![] }, false),
@@ -64,7 +64,7 @@ fn walk<R>(tree: &Tree<R>, node: &Node<R>, command: Option<&Node<R>>, line: &str
         for len in ways {
             // read, and a space after it: on to what follows
             if rest[len..].starts_with(char::is_whitespace) {
-                if !n.whole && n.after(tree, command).iter().all(|m| !m.offered(env)) && rest[len..].trim().is_empty() && line.len() > best.0 {
+                if !n.whole && n.after(tree, command).all(|m| !m.offered(env)) && rest[len..].trim().is_empty() && line.len() > best.0 {
                     *best = (line.len(), vec![]);
                 }
                 walk(tree, n, command, line, at + len, env, best);
