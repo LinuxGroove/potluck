@@ -22,7 +22,7 @@ export POTLUCK_HOME="$out/home"
 # name, --at (x,y,z,yaw,pitch) and --time (0.25 sunrise, 0.5 noon, 0.75 sunset)
 # (the villa's views give a height: they're under a roof or on one)
 views="1-rooftop-sunset:58,33.6,212,80,-6:0.735
-2-misty-forest:200,-1.7,142,0,4:0.3
+2-misty-forest:200,-1.7,142,0,4:0.38
 3-camp-meadow:291,-1.7,328,90,2:0.47
 4-camp-above:300,-44,360,40,-22:0.72
 5-balcony-dusk:46.4,27.4,207.2,82,-3:0.745
