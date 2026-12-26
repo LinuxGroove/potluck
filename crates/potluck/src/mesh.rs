@@ -539,7 +539,7 @@ fn light_layer(id: BlockId) -> usize {
 }
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 8, 2, 1, 3, 1, 4, 5, 6, 7];
 
 struct Face {
     n: [i32; 3],
@@ -800,7 +800,10 @@ pub(crate) const UNDERWATER: [f32; 3] = [0.25, 0.06, 0.045];
 pub fn water_tint(depth: f32) -> [f32; 4] {
     let t = crate::noise::smooth(0.5, 4.0, depth);
     let c = Vec3::new(0.16, 0.62, 0.6).lerp(Vec3::new(0.008, 0.05, 0.09), t);
-    [c.x, c.y, c.z, 0.52 + 0.45 * t]
+    // the sea floor's own steps hide a block or two sooner than the colour
+    // darkens, so a bay doesn't show them as pale stairs through the water
+    let hide = crate::noise::smooth(0.5, 2.6, depth);
+    [c.x, c.y, c.z, 0.52 + 0.46 * hide]
 }
 
 /// Whether the cover on a grass block (its tuft, and the snow on it) has been
@@ -1064,6 +1067,16 @@ fn shore_foam(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, 
             }
         }
     }
+    // round a corner of the land that sticks out into the water, the surf
+    // turns it instead of stopping short
+    for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+        if blocks::is_opaque(w.get(x + dx, y, z + dz)) && !blocks::is_opaque(w.get(x + dx, y, z)) && !blocks::is_opaque(w.get(x, y, z + dz)) {
+            let (a, b) = (Vec3::new(dx as f32, 0.0, 0.0), Vec3::new(0.0, 0.0, dz as f32));
+            let corner = c + (a + b) * 0.5;
+            let q = [corner, corner - a * 0.5, corner - a * 0.5 - b * 0.5, corner - b * 0.5].map(|p| p.into());
+            m.quad_uv(q, [0.0, 1.0, 0.0], [[u0, v0], [u0 + (u1 - u0) * 0.5, v0], [u0 + (u1 - u0) * 0.5, v0 + (v1 - v0) * 0.5], [u0, v0 + (v1 - v0) * 0.5]], [[1.0; 4]; 4], false);
+        }
+    }
 }
 
 /// Leaf fins: two sheets of leaves standing out of a leaf block's open face,
@@ -1076,7 +1089,7 @@ fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 
     let a = (Vec3::from(corners[1]) - Vec3::from(corners[0])).normalize();
     let b = n3.cross(a);
     let ang = h * PI;
-    let reach = 0.42 + 0.2 * (h * 17.0).fract();
+    let reach = 0.32 + 0.16 * (h * 17.0).fract();
     let base = c - n3 * 0.2 + (a * ((h * 5.0).fract() - 0.5) + b * ((h * 9.0).fract() - 0.5)) * 0.3;
     let [u0, v0, u1, v1] = rect;
     // the two sheets aren't square to each other or to the face, and differ in
@@ -1084,13 +1097,15 @@ fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 
     let crossing = PI / 2.0 + ((h * 23.0).fract() - 0.5) * 0.9;
     for (k, turn) in [0.0, crossing].into_iter().enumerate() {
         let r = |m: f32| ((h * m + k as f32 * 0.37).fract()) - 0.5;
-        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.5 + 0.2 * (r(29.0) + 0.5));
+        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.4 + 0.16 * (r(29.0) + 0.5));
         let lean = (a * r(31.0) + b * r(37.0)) * 0.4;
         let out = n3 * (0.2 + reach * (0.85 + 0.3 * (r(41.0) + 0.5))) + lean;
         let q = [base - across, base + across, base + across + out, base - across + out];
         // the sheet's outer edge is the leaves' top
         let rect = if k == 0 { rect } else { [u1, v0, u0, v1] };
-        let side = across.cross(out).normalize_or_zero();
+        // lit as the canopy's own surface, leaning only a little to the
+        // sheet's side, so a sheet turned to the sun doesn't flash pale
+        let side = (n3 * 0.8 + across.cross(out).normalize_or_zero() * 0.2).normalize_or_zero();
         m.quad_tinted(q.map(|p| p.into()), side.into(), rect, light.map(|l| rgba(tint * l)), false);
     }
 }
@@ -1200,9 +1215,23 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             // crops grow in rows: four sheets in a #, square to the field
                             let tall = if id == WHEAT { 0.95 + h * 0.15 } else { 0.55 + h * 0.1 };
                             let up = [0.0, 1.0, 0.0];
+                            // each block's # is turned a little and moved, so far rows
+                            // don't line up into stripes that crawl as the eye moves
+                            let (turn_sin, turn_cos) = ((h - 0.5) * 0.7).sin_cos();
+                            let (mx, mz) = ((hash2(x, z, 79) - 0.5) * 0.14, (hash2(z, x, 80) - 0.5) * 0.14);
+                            let spin = |p: [f32; 3]| {
+                                let (dx, dz) = (p[0] - (fx + 0.5), p[2] - (fz + 0.5));
+                                [fx + 0.5 + dx * turn_cos - dz * turn_sin + mx, p[1], fz + 0.5 + dx * turn_sin + dz * turn_cos + mz]
+                            };
                             for k in 0..4 {
                                 let at = if k % 2 == 0 { 0.25 } else { 0.75 };
                                 let (a, b) = if k < 2 { ([fx + at, fy, fz], [fx + at, fy, fz + 1.0]) } else { ([fx, fy, fz + at], [fx + 1.0, fy, fz + at]) };
+                                let (a, b) = (spin(a), spin(b));
+                                // some sheets turned round and some a little shorter, so
+                                // the same stalks don't repeat from block to block
+                                let tall = tall * (0.88 + 0.16 * hash2(x * 4 + k, z, 81));
+                                let [u0, v0, u1, v1] = rect;
+                                let rect = if hash2(x, z * 4 + k, 82) < 0.5 { rect } else { [u1, v0, u0, v1] };
                                 let q = [a, b, [b[0], fy + tall, b[2]], [a[0], fy + tall, a[2]]];
                                 layers[3].quad(q, up, rect, shade, false);
                                 layers[3].sway_top(WIND * tall * 0.05);
@@ -1400,7 +1429,7 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 
 #[derive(Resource)]
 pub struct BlockMaterials {
-    pub layers: [Handle<StandardMaterial>; 8],
+    pub layers: [Handle<StandardMaterial>; 9],
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).

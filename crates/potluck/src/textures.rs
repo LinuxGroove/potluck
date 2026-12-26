@@ -724,7 +724,7 @@ const GRAVEL: &[u32] = &[0x6c6a66, 0x86817a, 0x9e978d, 0xb8b0a3];
 const BARK: &[u32] = &[0x3b2a1c, 0x4e3824, 0x634830, 0x7a5a3c];
 const RING: &[u32] = &[0x9c7a4c, 0xb48f5a, 0xc9a46b, 0xdcb97e];
 const LEAF: &[u32] = &[0x1f4d22, 0x2b6a2b, 0x3d8a34, 0x56a63f, 0x74bd4c];
-const PINE: &[u32] = &[0x15362a, 0x1d4a34, 0x275f3f, 0x34744a];
+const PINE: &[u32] = &[0x1b4430, 0x25603f, 0x317c4a, 0x44955a];
 const BIRCH: &[u32] = &[0x4d7f2e, 0x66a03a, 0x86bb48, 0xa6d15c];
 const PLANK: &[u32] = &[0x7a5230, 0x93653c, 0xa97748, 0xbd8a56];
 const MOSS: &[u32] = &[0x4f5a52, 0x606d61, 0x6f7f6a, 0x5f8a4a, 0x76a254];
@@ -878,17 +878,21 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
     lantern.glow = true;
     t.push(("lantern", lantern));
     t.push(("water", make("water", 0.4, |x, y, _| ([46.0, 110.0, 150.0, 200.0], tfbm(x, y, 101)))));
+    // a thin frame of oak and nothing else on the pane: a pale frame read as a
+    // blue outline on a wall, and a diagonal shine as a scratch; a small
+    // bright corner is all the glint it keeps
+    const FRAME: [f32; 4] = [146.0, 108.0, 72.0, 255.0];
     t.push(("glass", make("glass", 1.0, |x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
         let frame = xi < 1 || xi > 30 || yi < 1 || yi > 30;
-        let glint = (xi - yi).abs() < 2 && (8..14).contains(&xi) || (xi - yi - 6).abs() < 1 && (14..18).contains(&xi);
-        if frame { ([196.0, 214.0, 222.0, 255.0], 0.8) } else if glint { ([235.0, 245.0, 250.0, 255.0], 0.5) } else { NONE }
+        let glint = (yi == 3 && (3..8).contains(&xi)) || (xi == 3 && (3..8).contains(&yi));
+        if frame { (FRAME, 0.8) } else if glint { ([232.0, 242.0, 246.0, 255.0], 0.5) } else { NONE }
     })));
     // glass joined to more glass: the frame alone (it's cut off the joined
     // sides), with no shine marks repeating over a wall
     t.push(("glass_plain", make("glass_plain", 1.0, |x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
-        if xi < 1 || xi > 30 || yi < 1 || yi > 30 { ([196.0, 214.0, 222.0, 255.0], 0.8) } else { NONE }
+        if xi < 1 || xi > 30 || yi < 1 || yi > 30 { (FRAME, 0.8) } else { NONE }
     })));
     t.push(("bedrock", make_lum("bedrock", 3.0, |x, y, r| ramp(&[0x1d1f22, 0x2c2f33, 0x3d4146], speck(r, tnoise(x, y, 8, 7), 0.4)))));
     // cross sprites

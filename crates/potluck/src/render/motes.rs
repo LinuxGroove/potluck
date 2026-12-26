@@ -57,7 +57,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats:
         mesh: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         ember: mats.add(glow(LinearRgba::rgb(14.0, 5.0, 1.2) * if low { 0.25 } else { 600.0 })),
         firefly: mats.add(glow(LinearRgba::rgb(5.0, 12.0, 2.0) * if low { 0.25 } else { 260.0 })),
-        dust: mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.94, 0.82), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
+        dust: mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.56, 0.46), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
     });
 }
 
@@ -134,7 +134,10 @@ pub fn motes(
                 let sway = Vec3::new((t * 0.31 + m.seed).sin(), 0.6 * (t * 0.23 + m.seed * 2.0).sin(), (t * 0.27 + m.seed * 1.7).cos()) * 0.04;
                 tf.translation += (m.vel + sway) * dt;
                 let fade = (m.age / 3.0).min(1.0) * ((m.life - m.age) / 3.0).min(1.0);
-                tf.scale = Vec3::splat(m.size * fade);
+                // a speck near the eye would be a big bright square, so it fades out
+                // before it gets there
+                let far = crate::noise::smooth(1.6, 3.2, tf.translation.distance(me.eye()));
+                tf.scale = Vec3::splat(m.size * fade * far);
             }
         }
     }
