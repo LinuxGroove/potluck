@@ -800,7 +800,10 @@ pub(crate) const UNDERWATER: [f32; 3] = [0.25, 0.06, 0.045];
 pub fn water_tint(depth: f32) -> [f32; 4] {
     let t = crate::noise::smooth(0.5, 4.0, depth);
     let c = Vec3::new(0.16, 0.62, 0.6).lerp(Vec3::new(0.008, 0.05, 0.09), t);
-    [c.x, c.y, c.z, 0.52 + 0.45 * t]
+    // the sea floor's own steps hide a block or two sooner than the colour
+    // darkens, so a bay doesn't show them as pale stairs through the water
+    let hide = crate::noise::smooth(0.5, 2.6, depth);
+    [c.x, c.y, c.z, 0.52 + 0.46 * hide]
 }
 
 /// Whether the cover on a grass block (its tuft, and the snow on it) has been
@@ -1062,6 +1065,16 @@ fn shore_foam(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, 
             for s in &mut m.sway[n - 4..] {
                 *s = d * 0.07;
             }
+        }
+    }
+    // round a corner of the land that sticks out into the water, the surf
+    // turns it instead of stopping short
+    for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+        if blocks::is_opaque(w.get(x + dx, y, z + dz)) && !blocks::is_opaque(w.get(x + dx, y, z)) && !blocks::is_opaque(w.get(x, y, z + dz)) {
+            let (a, b) = (Vec3::new(dx as f32, 0.0, 0.0), Vec3::new(0.0, 0.0, dz as f32));
+            let corner = c + (a + b) * 0.5;
+            let q = [corner, corner - a * 0.5, corner - a * 0.5 - b * 0.5, corner - b * 0.5].map(|p| p.into());
+            m.quad_uv(q, [0.0, 1.0, 0.0], [[u0, v0], [u0 + (u1 - u0) * 0.5, v0], [u0 + (u1 - u0) * 0.5, v0 + (v1 - v0) * 0.5], [u0, v0 + (v1 - v0) * 0.5]], [[1.0; 4]; 4], false);
         }
     }
 }

@@ -718,7 +718,7 @@ fn foam() -> Tex {
     let mut a = Art::new("foam", &[FOAM]);
     a.fill(|x, y, _| {
         let wave = 3.5 * (x * std::f32::consts::TAU / 32.0 + 1.3 * vn(x, 0.0, 4, 1, s)).sin() + 4.0 * vn(x, y, 8, 8, s ^ 1);
-        let band = 11.0 + wave;
+        let band = 15.0 + wave;
         let bubble = vn(x, y, 16, 16, s ^ 2);
         if y < band {
             // the band: whiter toward the shore, holes where bubbles burst
