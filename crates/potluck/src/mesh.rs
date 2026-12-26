@@ -1071,9 +1071,14 @@ fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 
     let reach = 0.42 + 0.2 * (h * 17.0).fract();
     let base = c - n3 * 0.2 + (a * ((h * 5.0).fract() - 0.5) + b * ((h * 9.0).fract() - 0.5)) * 0.3;
     let [u0, v0, u1, v1] = rect;
-    for (k, turn) in [0.0, PI / 2.0].into_iter().enumerate() {
-        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * 0.62;
-        let out = n3 * (0.2 + reach);
+    // the two sheets aren't square to each other or to the face, and differ in
+    // width and length, so a canopy's edge doesn't repeat the same blades
+    let crossing = PI / 2.0 + ((h * 23.0).fract() - 0.5) * 0.9;
+    for (k, turn) in [0.0, crossing].into_iter().enumerate() {
+        let r = |m: f32| ((h * m + k as f32 * 0.37).fract()) - 0.5;
+        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.5 + 0.2 * (r(29.0) + 0.5));
+        let lean = (a * r(31.0) + b * r(37.0)) * 0.4;
+        let out = n3 * (0.2 + reach * (0.85 + 0.3 * (r(41.0) + 0.5))) + lean;
         let q = [base - across, base + across, base + across + out, base - across + out];
         // the sheet's outer edge is the leaves' top
         let rect = if k == 0 { rect } else { [u1, v0, u0, v1] };
