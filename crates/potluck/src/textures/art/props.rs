@@ -556,7 +556,9 @@ fn sandstone_top() -> Tex {
     a.fill(|x, y, _| {
         let m = fbm(x, y, 4, 3, s);
         let speck = hash(x as i32, y as i32, s ^ 2);
-        px(0, 0.62 + 0.25 * (m - 0.5) + if speck < 0.04 { -0.18 } else if speck > 0.97 { 0.12 } else { 0.0 }, 0.5 + 0.2 * m, 0.92)
+        // soft broad shading plus a fine grain, so big floors don't show patches
+        let fine = fbm(x, y, 16, 2, s ^ 6);
+        px(0, 0.62 + 0.12 * (m - 0.5) + 0.12 * (fine - 0.5) + if speck < 0.04 { -0.18 } else if speck > 0.97 { 0.12 } else { 0.0 }, 0.5 + 0.2 * m, 0.92)
     });
     a.finish(1.5, 0.4)
 }
