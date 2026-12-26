@@ -878,17 +878,21 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
     lantern.glow = true;
     t.push(("lantern", lantern));
     t.push(("water", make("water", 0.4, |x, y, _| ([46.0, 110.0, 150.0, 200.0], tfbm(x, y, 101)))));
+    // a thin frame of oak and nothing else on the pane: a pale frame read as a
+    // blue outline on a wall, and a diagonal shine as a scratch; a small
+    // bright corner is all the glint it keeps
+    const FRAME: [f32; 4] = [146.0, 108.0, 72.0, 255.0];
     t.push(("glass", make("glass", 1.0, |x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
         let frame = xi < 1 || xi > 30 || yi < 1 || yi > 30;
-        let glint = (xi - yi).abs() < 2 && (8..14).contains(&xi) || (xi - yi - 6).abs() < 1 && (14..18).contains(&xi);
-        if frame { ([196.0, 214.0, 222.0, 255.0], 0.8) } else if glint { ([235.0, 245.0, 250.0, 255.0], 0.5) } else { NONE }
+        let glint = (yi == 3 && (3..8).contains(&xi)) || (xi == 3 && (3..8).contains(&yi));
+        if frame { (FRAME, 0.8) } else if glint { ([232.0, 242.0, 246.0, 255.0], 0.5) } else { NONE }
     })));
     // glass joined to more glass: the frame alone (it's cut off the joined
     // sides), with no shine marks repeating over a wall
     t.push(("glass_plain", make("glass_plain", 1.0, |x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
-        if xi < 1 || xi > 30 || yi < 1 || yi > 30 { ([196.0, 214.0, 222.0, 255.0], 0.8) } else { NONE }
+        if xi < 1 || xi > 30 || yi < 1 || yi > 30 { (FRAME, 0.8) } else { NONE }
     })));
     t.push(("bedrock", make_lum("bedrock", 3.0, |x, y, r| ramp(&[0x1d1f22, 0x2c2f33, 0x3d4146], speck(r, tnoise(x, y, 8, 7), 0.4)))));
     // cross sprites
