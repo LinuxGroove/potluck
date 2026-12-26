@@ -539,7 +539,7 @@ fn light_layer(id: BlockId) -> usize {
 }
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 8, 2, 1, 3, 1, 4, 5, 6, 7];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7];
 
 struct Face {
     n: [i32; 3],
@@ -1338,6 +1338,20 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                                 layers[layer].quad_tinted(corners, n, rect, light.map(|l| [l * t[0], l * t[1], l * t[2], 1.0]), flip);
                             } else if let Some(t) = leaf {
                                 layers[layer].quad_tinted(corners, n, rect, light.map(|l| rgba(t * l)), flip);
+                            } else if broad(id) {
+                                // wide floors, roofs and boardwalks: broad patches of
+                                // light and dark and a little change from block to
+                                // block, and the tops of stone turned at random, so
+                                // the tile's blotches never line up in rows
+                                let h = hash2(x * 5 + f.n[0], y * 3 + f.n[1] * 7, z * 11 + f.n[2]);
+                                let lit: [f32; 4] = std::array::from_fn(|k| {
+                                    let p = corners[k];
+                                    let m = vnoise((p[0] + p[1] * 0.7) / 7.0, (p[2] - p[1] * 0.5) / 7.0, 7117);
+                                    light[k] * (0.91 + 0.18 * m) * (0.97 + 0.06 * h)
+                                });
+                                let turn = if f.s == 0 && id != blocks::PLANKS { (h * 4.0) as usize & 3 } else { 0 };
+                                let at = |k: usize| (k + turn) & 3;
+                                layers[layer].quad(std::array::from_fn(|k| corners[at(k)]), n, rect, std::array::from_fn(|k| lit[at(k)]), flip ^ (turn & 1 == 1));
                             } else {
                                 layers[layer].quad(corners, n, rect, light, flip);
                             }
@@ -1367,6 +1381,12 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     // a tag sees the sky its wall's faces see, so one in a cave is as dark as its rock
     let tags = crate::tags::place(w, c).into_iter().map(|p| crate::tags::Found { sky: tag_sky(sky.as_mut(), &p), placed: p }).collect();
     ChunkMesh { layers, varies, rock, lamps, tags }
+}
+
+/// Blocks laid in wide flat runs, where a tile's repeat shows (`broad` in the
+/// mesher varies their light and turns their tops).
+fn broad(id: BlockId) -> bool {
+    matches!(id, blocks::SANDSTONE | blocks::RED_SANDSTONE | blocks::SMOOTH_SANDSTONE | blocks::PLANKS)
 }
 
 /// The sky seen at each corner of a tag's blocks (`tags::corners`), as a
@@ -1429,7 +1449,7 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 
 #[derive(Resource)]
 pub struct BlockMaterials {
-    pub layers: [Handle<StandardMaterial>; 9],
+    pub layers: [Handle<StandardMaterial>; 8],
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).
