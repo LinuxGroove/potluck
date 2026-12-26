@@ -93,6 +93,23 @@ pub enum Command {
     Worlds,
     World(String),
     Send { name: String, world: String },
+    /// Sends someone off; they may come back.
+    Kick { name: String, why: String },
+    /// Sends someone off for good.
+    Ban { name: String, why: String },
+    /// Keeps out a market handle, here or not.
+    BanHandle(String),
+    /// Who's banned, or someone who isn't any more.
+    Pardon(String),
+    /// Who's let in by `/allow`, or a handle that is now, or isn't.
+    Allow { who: String, on: bool },
+    /// Words for everyone, in chat.
+    Say(String),
+    /// Words in someone's chat, for them alone.
+    Tellraw { name: String, words: String },
+    /// Big words across someone's screen.
+    Title { name: String, words: String },
+    Playsound { sound: &'static str, name: String },
     /// What's been run here (`cmdlog`).
     Log(crate::cmdlog::Find),
     /// How one command is typed.
@@ -112,6 +129,9 @@ const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5
 /// What `/log` looks for.
 const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true)]);
 
+/// The game's sounds, for `/playsound`.
+static SOUNDS: LazyLock<Vec<&'static str>> = LazyLock::new(|| crate::sound::SOUNDS.iter().map(|s| s.0).collect());
+
 type Does = fn(&Args) -> Command;
 
 /// Every command, in the order `/help` lists them. What's typed, what goes
@@ -127,6 +147,11 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
     // one op can't make more, so a bad one stays one
     fn owner(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about).needs(Gate::Owner).cheat()
+    }
+    // who's here and what's said to them isn't the game itself, so these
+    // work with cheats off
+    fn runs_it(name: &'static str, about: &'static str) -> Node<Does> {
+        word(name).about(about).needs(Gate::World)
     }
     fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
         arg(label, kind).runs(does)
@@ -154,7 +179,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         cmd("fly", "fly, or land; creative, or when an op says")
             .runs(fly)
             .then(end("on|off", ON_OFF, fly))
-            .then(end("NAME", Players, fly).shown_to(Gate::World).about("lets them fly, or not").then(end("on|off", ON_OFF, fly))),
+            .then(end("NAME", Players, fly).shown_to(Gate::World).cheat().about("lets them fly, or not").then(end("on|off", ON_OFF, fly))),
         cmd("find", "look in the chests near you for something, and put things away").runs(|_| Command::Find),
         cmd("home", "back to your Hearthstone, after a short wait").runs(|_| Command::Home),
         cmd("lobby", "on a server of many worlds: back to the Lobby").or(&["hub"]).runs(|_| Command::Lobby),
@@ -168,6 +193,21 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         ops("heal", "fills their health, or yours").runs(|a| Command::Heal(a.text("NAME"))).then(end("NAME", Players, |a| Command::Heal(a.text("NAME")))),
         ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Players, |a| Command::Feed(a.text("NAME")))),
         // where someone is isn't the game's to change, so not a cheat
+        runs_it("kick", "sends them out of this world; they can come back")
+            .then(end("NAME", Players, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }).then(end("WHY", Text, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }))),
+        runs_it("ban", "sends them out for good; a player who's gone by their market handle")
+            .then(word("handle").then(end("HANDLE", Text, |a| Command::BanHandle(a.text("HANDLE")))))
+            .then(end("NAME", Player, |a| Command::Ban { name: a.text("NAME"), why: a.text("WHY") }).then(end("WHY", Text, |a| Command::Ban { name: a.text("NAME"), why: a.text("WHY") }))),
+        runs_it("pardon", "who's banned, or lets one of them back").runs((|_| Command::Pardon(String::new())) as Does).then(end("WHO", Text, |a| Command::Pardon(a.text("WHO")))),
+        runs_it("allow", "where only a list may come in: who's on it by command, or puts a market handle on it")
+            .runs(|_| Command::Allow { who: String::new(), on: true })
+            .then(word("remove").then(end("HANDLE", Text, |a| Command::Allow { who: a.text("HANDLE"), on: false })))
+            .then(end("HANDLE", Text, |a| Command::Allow { who: a.text("HANDLE"), on: true })),
+        runs_it("say", "says it to everyone here, in chat").then(end("words", Text, |a| Command::Say(a.text("words")))),
+        runs_it("tellraw", "puts it in their chat alone").then(arg("NAME", Players).then(end("words", Text, |a| Command::Tellraw { name: a.text("NAME"), words: a.text("words") }))),
+        runs_it("title", "puts it big across their screen").then(arg("NAME", Players).then(end("words", Text, |a| Command::Title { name: a.text("NAME"), words: a.text("words") }))),
+        runs_it("playsound", "plays them a sound, or yourself")
+            .then(end("SOUND", Kind::Named { all: SOUNDS.as_slice(), what: "one of the game's sounds" }, playsound).then(end("NAME", Players, playsound))),
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Players).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
         // looking changes nothing, so it works with cheats off
         word("log").needs(Gate::World).about("what's been run here, the newest first").runs(log as Does).then(end("FILTERS", LOG, log)),
@@ -190,6 +230,10 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
 fn spot(a: &Args, label: &str) -> Command {
     let (x, y, z) = a.spot(label).unwrap_or((Coord::On(0.0), None, Coord::On(0.0)));
     Command::Tp(x, y, z)
+}
+
+fn playsound(a: &Args) -> Command {
+    Command::Playsound { sound: a.choice("SOUND").unwrap_or("pop"), name: a.text("NAME") }
 }
 
 fn give(a: &Args) -> Command {
@@ -281,6 +325,10 @@ pub enum Do {
     Fly { on: Option<bool> },
     /// Lines in the chat box only this player sees: (from, words).
     Lines(Vec<(String, String)>),
+    /// Words an op puts in this player's chat: who, and what (PROTOCOL 92).
+    Told { by: String, words: String },
+    /// Words an op puts across this player's screen (PROTOCOL 92).
+    Title(String),
 }
 
 /// What this game needs to do what the host said.
@@ -345,6 +393,14 @@ pub fn own(what: Do, mut h: Here) {
             for (who, words) in lines {
                 h.chat.note(&who, &words, h.now);
             }
+        }
+        // an op's words are chat: a parent who turned it off hears none
+        Do::Told { .. } | Do::Title(_) if h.chat.muted => {}
+        Do::Told { by, words } => h.chat.note(&by, &words, h.now),
+        Do::Title(title) => {
+            let n = h.me.stage.card.as_ref().map_or(1, |c| c.n.wrapping_add(1));
+            h.me.stage.card = Some(crate::stage::Card { title, color: [255, 255, 255], seconds: 4.0, n, ..Default::default() });
+            h.me.stage = std::mem::take(&mut h.me.stage).tidy();
         }
         Do::Spectate => {
             h.settings.spectator = true;
@@ -462,6 +518,18 @@ pub enum Answer {
     Powers { who: u32, op: bool, kept: Option<bool> },
     /// What's in the command log, for them.
     Log { who: u32, find: crate::cmdlog::Look },
+    /// Someone's sent off.
+    Kick { who: u32, by: u32, why: String },
+    /// Someone here is kept out from now on.
+    Ban { who: u32, by: u32, why: String },
+    /// A handle is, whoever has it.
+    BanHandle { handle: String, by: u32 },
+    Pardon { who: String, by: u32 },
+    Allow { who: String, on: bool, by: u32 },
+    /// Words in everyone's chat.
+    Say { by: u32, words: String },
+    /// A sound for one player.
+    Sound { to: u32, name: &'static str },
     /// Something their own game does.
     Own { who: u32, what: Do },
     /// A line on someone's screen.
@@ -681,6 +749,24 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
     // younger players go to and are sent to nobody but by the world's host
     let host = owner == Some(who.id);
     let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
+    // younger players write to nobody but in quick lines, their own world's guests too
+    let grown = || if who.young { Err("Younger players chat with quick lines.".to_string()) } else { Ok(()) };
+    // what an op writes others read, so it goes through chat's list as chat does
+    let words = |chat: &Chat, text: &str| chat.mask(&tidy(text));
+    let handle_of = |typed: &str| crate::door::handle(typed).ok_or_else(|| "That takes a market handle, like @ada.".to_string());
+    // who may be sent off: not yourself, whoever's world it is, or (unless
+    // it's you) another op, so one bad op can't clear the others out
+    let sendable = |p: &Player| {
+        if p.id == who.id {
+            Err("That's you.".to_string())
+        } else if Some(p.id) == owner {
+            Err(format!("It's {}'s world.", p.name))
+        } else if p.op && !host {
+            Err(format!("{} is an op: only whoever owns this world can send them off.", p.name))
+        } else {
+            Ok(())
+        }
+    };
     if matches!(cmd, Command::Msg { .. } | Command::Reply(_)) && own.is_some_and(|p| p.quiet) {
         return Err("Private messages are off while you're incognito.".into());
     }
@@ -799,6 +885,64 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             let mut out = vec![Answer::Powers { who: them.id, op: false, kept: them.kept }];
             if them.id != who.id {
                 out.push(Answer::Tell { who: who.id, text: format!("{} isn't an op now.", them.name) });
+            }
+            Ok(out)
+        }
+        Command::Kick { name, why } => {
+            let them = find(&name)?;
+            sendable(them)?;
+            if !why.is_empty() {
+                grown()?;
+            }
+            Ok(vec![Answer::Kick { who: them.id, by: who.id, why: words(chat, &why) }])
+        }
+        Command::Ban { name, why } => {
+            let them = find(&name)?;
+            sendable(them)?;
+            if !why.is_empty() {
+                grown()?;
+            }
+            if them.ai.is_some() {
+                return Err("AI players have no handle to ban: /ai stop sends them away.".into());
+            }
+            Ok(vec![Answer::Ban { who: them.id, by: who.id, why: words(chat, &why) }])
+        }
+        Command::BanHandle(typed) => {
+            let handle = handle_of(&typed)?;
+            Ok(vec![Answer::BanHandle { handle, by: who.id }])
+        }
+        Command::Pardon(name) => Ok(vec![Answer::Pardon { who: name, by: who.id }]),
+        Command::Allow { who: typed, on } => {
+            let handle = if typed.is_empty() { typed } else { handle_of(&typed)? };
+            Ok(vec![Answer::Allow { who: handle, on, by: who.id }])
+        }
+        Command::Say(text) => {
+            grown()?;
+            Ok(vec![Answer::Say { by: who.id, words: words(chat, &text) }])
+        }
+        Command::Tellraw { name, words: text } => {
+            grown()?;
+            let them = find(&name)?;
+            let mut out = vec![Answer::Own { who: them.id, what: Do::Told { by: who.name.chars().take(20).collect(), words: words(chat, &text) } }];
+            if them.id != who.id {
+                out.push(Answer::Tell { who: who.id, text: format!("Told {}.", them.name) });
+            }
+            Ok(out)
+        }
+        Command::Title { name, words: text } => {
+            grown()?;
+            let them = find(&name)?;
+            let mut out = vec![Answer::Own { who: them.id, what: Do::Title(words(chat, &text)) }];
+            if them.id != who.id {
+                out.push(Answer::Tell { who: who.id, text: format!("Put it on {}'s screen.", them.name) });
+            }
+            Ok(out)
+        }
+        Command::Playsound { sound, name } => {
+            let them = find(&name)?;
+            let mut out = vec![Answer::Sound { to: them.id, name: sound }];
+            if them.id != who.id {
+                out.push(Answer::Tell { who: who.id, text: format!("Played {sound} for {}.", them.name) });
             }
             Ok(out)
         }

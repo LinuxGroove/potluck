@@ -126,6 +126,7 @@ What to keep, all in `/var/snap/potluck-server/common/world/` (or `POTLUCK_HOME`
 | `world-creations.json` | Creations players brought, which come back at the next start | with the world |
 | `boards.json` | Creations' boards | with the world |
 | `store.json` | What creations keep with `@potluck/store` (64 KB each at most) | with the world |
+| `door.json` | Who ops banned (`/ban`) and put on the list (`/allow`) while it ran, beside `ban` and `allow` in `server.toml` | as each is |
 | `commands/` | Every command run here, a file a day | as each one runs |
 | `server.toml` | The settings | by you |
 

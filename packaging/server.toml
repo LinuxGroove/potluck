@@ -22,6 +22,8 @@ max_players = 50
 # Who may join: "anyone" who knows the address, "signed-in" players the
 # market vouches for, or only the handles in allow ("list").
 join = "anyone"
+# Ops add to both while it runs with /allow and /ban (kept in door.json);
+# /pardon takes back only those, never what's here.
 allow = []
 ban = []
 

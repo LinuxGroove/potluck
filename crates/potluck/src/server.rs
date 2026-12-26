@@ -502,6 +502,8 @@ fn main() {
         app.world_mut().resource_mut::<sky::Weather>().fresh = true;
         app.world_mut().resource_mut::<script::Scripts>().hold_weather(kind, strength, f32::MAX / 4.0);
     }
+    // who its ops keep out and let in
+    app.world_mut().resource_mut::<net::Net>().door = potluck::door::Door::server(settings::data_dir());
     // and every command
     app.insert_resource(potluck::cmdlog::CommandLog::server(settings::data_dir()));
     {
