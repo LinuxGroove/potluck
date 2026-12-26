@@ -1214,7 +1214,7 @@ pub fn wet(
     *shown = now;
     let Some(blocks) = blocks else { return };
     let (dark, rough, reflect) = wet_look(now);
-    for h in [&blocks.layers[0], &blocks.layers[1], &blocks.layers[8]] {
+    for h in [&blocks.layers[0], &blocks.layers[1]] {
         if let Some(mut m) = mats.get_mut(h) {
             m.base_color = Color::linear_rgb(dark, dark, dark);
             m.perceptual_roughness = rough;
