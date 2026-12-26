@@ -284,8 +284,11 @@ impl Book {
         if let Some((day, path)) = files.last() {
             let text = read_day(path)?;
             torn = *day >= today && !text.is_empty() && !text.ends_with('\n');
-            // a clock that went back carries on in the last file
-            self.day = today.max(*day);
+            // a clock that went back carries on in the last file, or in one
+            // after it when that's packed: a plain one beside a packed one
+            // would hide it, and take its place when it's packed too
+            let packed = path.extension().is_some_and(|e| e == "gz");
+            self.day = today.max(*day + i64::from(packed));
             for line in text.lines() {
                 self.prev = hash(line);
                 let Ok(e) = serde_json::from_str::<Entry>(line) else { continue };

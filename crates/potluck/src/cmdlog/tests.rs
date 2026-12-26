@@ -149,6 +149,26 @@ fn older_days_are_packed_and_the_oldest_let_go() {
 }
 
 #[test]
+fn a_clock_that_goes_back_never_writes_over_a_packed_day() {
+    let w = folder("clock");
+    let d = w.join(FOLDER);
+    let log = CommandLog::server(w.clone());
+    log.whole(&sent("Drew", "/home", false, &[]), ok()).unwrap();
+    // the day the clock says has been packed already
+    let (_, today) = days(&d).pop().unwrap();
+    pack(&today).unwrap();
+    let before = text(&w);
+    drop(log);
+    let log = CommandLog::server(w.clone());
+    log.whole(&sent("Drew", "/home", false, &[]), ok()).unwrap();
+    assert!(text(&w).starts_with(&before) && text(&w).len() > before.len());
+    assert!(!today.exists() && days(&d).len() == 2);
+    assert!(verify(&w).is_ok(), "{:?}", verify(&w));
+    assert_eq!(look(&log, Find::default()).len(), 2);
+    fs::remove_dir_all(w).unwrap();
+}
+
+#[test]
 fn nothing_gated_starts_while_the_log_cant_be_written() {
     let w = folder("full");
     // a file where the folder goes
