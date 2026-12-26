@@ -5,8 +5,8 @@ use super::{hex, ramp, seed_of, shade, Canvas, Rng, Tex, Vec2, ART};
 use crate::mesh::foliage::{style, Style};
 use crate::noise::tnoise;
 
-const SOFT: &[u32] = &[0x3f7a38, 0x4c893c, 0x5a9842, 0x6ba84a, 0x82ba58, 0x9fcb6e];
-const BOLD: &[u32] = &[0x2b6638, 0x387a3a, 0x4d923e, 0x72ad47, 0xa3c95a];
+const SOFT: &[u32] = &[0x33703a, 0x3f7e3e, 0x4d8d43, 0x5f9d49, 0x78b055, 0x98c46a];
+const BOLD: &[u32] = &[0x255c38, 0x2f6e3a, 0x40843d, 0x5f9f45, 0x92bf57];
 const WILD: &[u32] = &[0x2b4d22, 0x3b632b, 0x4f7b34, 0x699341, 0x8bac55, 0xb4c574];
 
 fn cell(px: usize, v: usize) -> f32 {
@@ -23,7 +23,7 @@ fn blade(cv: &mut Canvas, px: usize, x0: f32, tall: f32, lean: f32, w: f32, pal:
         }
         let t = up / tall;
         let mid = x0 + lean * t * t;
-        let half = w * 0.5 * (1.0 - t.powf(1.8)).max(0.0) + 0.35;
+        let half = w * 0.5 * (1.0 - t.powf(2.2)).max(0.0) + 0.9;
         for x in 0..ART {
             let d = cell(px, x) - mid;
             if d.abs() <= half.max(px as f32 * 0.5) {
@@ -49,7 +49,7 @@ fn turf(name: &str, px: usize, n: usize, tall: (f32, f32), w: (f32, f32), lean: 
         blade(&mut cv, px, x0, h, l, w.0 + (w.1 - w.0) * r.next(), pal, 0.7 + 0.35 * r.next(), root);
         if i < seeds {
             for k in 0..8 {
-                let c = ramp(&[0xa58a4a, 0xcdb878, 0xe6d9a4], r.next());
+                let c = ramp(&[0xb3a06a, 0xd3c795, 0xe9e2bd], r.next());
                 cv.dot(x0 + l + (k % 2) as f32 * 1.6 - 0.8, 64.0 - h + k as f32 * 1.3, 1.1, c, 1.0);
             }
         }
@@ -125,12 +125,15 @@ fn ground(px: usize, pal: &[u32], mid: f32, swing: f32, flecks: usize) -> Tex {
             cv.height[y * ART + x] = v;
         }
     }
-    for _ in 0..flecks {
-        let (x, y) = ((r.next() * 62.0) as usize / px * px, (r.next() * 58.0) as usize / px * px);
-        let c = ramp(pal, mid + swing * 0.9);
-        for k in 0..px * 3 {
-            for j in 0..px {
-                let i = (y + k).min(63) * ART + (x + j).min(63);
+    // short blades lying in the turf, a shade lighter or darker than it
+    for k in 0..flecks {
+        let (x, y) = ((r.next() * 64.0) as usize / px * px, (r.next() * 64.0) as usize / px * px);
+        let c = ramp(pal, mid + if k % 2 == 0 { 0.11 } else { -0.1 });
+        let slant = (r.next() * 3.0) as usize;
+        let long = if px > 1 { px * 2 } else { 6 };
+        for d in 0..long {
+            for j in 0..px.max(2) {
+                let i = ((y + d) % ART) * ART + (x + j + if px > 1 { 0 } else { d * slant / 3 }) % ART;
                 cv.rgba[i] = [c[0], c[1], c[2], 255.0];
             }
         }
@@ -155,8 +158,8 @@ pub fn restyle(t: &mut Vec<(&'static str, Tex)>) {
     let (oak, birch, pine) = match s {
         Style::Now | Style::Fix => return,
         Style::Soft => (leaf([0x2f6a34, 0x3f8238, 0x57993f, 0x76b24b, 0x9ccb63]), leaf([0x5d8a34, 0x7aa53f, 0x99bf4e, 0xb8d563, 0xd4e584]), leaf([0x1f4d3a, 0x2b6246, 0x3a7852, 0x528f5f, 0x72a873])),
-        Style::Bold => (leaf([0x1d5236, 0x2c7038, 0x4a933a, 0x7db63f, 0xb2d44e]), leaf([0x4f7f2c, 0x74a034, 0x9fc03f, 0xc8d94f, 0xe8ec78]), leaf([0x143f3a, 0x1f5847, 0x2f7353, 0x4a8f5a, 0x74ad62])),
-        Style::Wild => (leaf([0x23401c, 0x355724, 0x4b702d, 0x678a39, 0x8ba64e]), leaf([0x46642a, 0x5f8033, 0x7f9b41, 0xa0b656, 0xbfcd78]), leaf([0x1a3626, 0x264a32, 0x35603e, 0x4a774b, 0x688f5d])),
+        Style::Bold => (leaf([0x24602f, 0x327535, 0x46893a, 0x5f9f40, 0x86b84c]), leaf([0x5c8a30, 0x739f36, 0x8cb23f, 0xa6c44c, 0xc4d763]), leaf([0x143f3a, 0x1f5847, 0x2f7353, 0x4a8f5a, 0x74ad62])),
+        Style::Wild => (leaf([0x24482a, 0x33602f, 0x477a36, 0x619341, 0x86ae55]), leaf([0x46642a, 0x5f8033, 0x7f9b41, 0xa0b656, 0xbfcd78]), leaf([0x1a3626, 0x264a32, 0x35603e, 0x4a774b, 0x688f5d])),
     };
     let turfs = match s {
         Style::Soft => SOFT,
@@ -207,25 +210,49 @@ pub fn restyle(t: &mut Vec<(&'static str, Tex)>) {
         put(faced, bunch(faced, px, face, len, fat, pal, true, 0.0));
     }
     put("bush", bunch("bush", px, n, len, fat, &oak, false, 1.0));
+    let mut flowers = match s {
+        Style::Soft => turf("turf_flowers", 1, 11, (22.0, 46.0), (4.0, 6.0), 14.0, SOFT, 0.25, 0),
+        Style::Bold => turf("turf_flowers", 4, 5, (22.0, 42.0), (9.0, 12.0), 12.0, BOLD, 0.35, 0),
+        _ => turf("turf_flowers", 1, 16, (18.0, 46.0), (3.0, 4.0), 20.0, WILD, 0.12, 0),
+    };
+    let mut r = Rng::new(seed_of("wildflowers"));
+    for i in 0..6 {
+        let c = [[250.0, 246.0, 236.0], [247.0, 205.0, 84.0], [233.0, 150.0, 178.0]][i % 3];
+        let (cx, cy, rad) = (9.0 + i as f32 * 9.0, 14.0 + r.next() * 24.0, if px == 1 && s == Style::Wild { 2.6 } else { 3.6 });
+        for y in 0..ART {
+            for x in 0..ART {
+                let (dx, dy) = (cell(px, x) - cx, cell(px, y) - cy);
+                let d = dx.hypot(dy);
+                let at = y * ART + x;
+                if d < rad {
+                    let eye = if d < rad * 0.4 && i % 3 != 1 { [240.0, 190.0, 70.0] } else { c };
+                    flowers.rgba[at] = [eye[0], eye[1], eye[2], 255.0];
+                } else if dx.abs() < px as f32 * 0.5 + 0.5 && dy > 0.0 && flowers.rgba[at][3] == 0.0 {
+                    flowers.rgba[at] = [84.0, 134.0, 66.0, 255.0];
+                }
+            }
+        }
+    }
+    put("turf_flowers", flowers);
     match s {
         Style::Soft => {
-            put("grass_top", ground(1, SOFT, 0.3, 0.35, 0));
+            put("grass_top", ground(1, SOFT, 0.3, 0.3, 46));
             put("turf_0", turf("turf_0", 1, 13, (22.0, 44.0), (4.0, 6.0), 14.0, SOFT, 0.25, 0));
             put("turf_1", turf("turf_1", 1, 15, (26.0, 50.0), (3.5, 5.5), 18.0, SOFT, 0.25, 0));
             put("turf_2", turf("turf_2", 1, 11, (34.0, 60.0), (3.5, 5.0), 20.0, SOFT, 0.25, 0));
         }
         Style::Bold => {
-            put("grass_top", ground(4, BOLD, 0.44, 0.16, 0));
-            put("turf_0", turf("turf_0", 4, 6, (22.0, 40.0), (8.0, 11.0), 16.0, BOLD, 0.35, 0));
-            put("turf_1", turf("turf_1", 4, 7, (26.0, 50.0), (7.0, 10.0), 20.0, BOLD, 0.35, 0));
-            put("turf_2", turf("turf_2", 4, 7, (34.0, 60.0), (7.0, 10.0), 22.0, BOLD, 0.35, 0));
+            put("grass_top", ground(4, BOLD, 0.44, 0.0, 26));
+            put("turf_0", turf("turf_0", 4, 6, (22.0, 40.0), (10.0, 13.0), 12.0, BOLD, 0.35, 0));
+            put("turf_1", turf("turf_1", 4, 7, (26.0, 50.0), (9.0, 12.0), 14.0, BOLD, 0.35, 0));
+            put("turf_2", turf("turf_2", 4, 7, (34.0, 60.0), (9.0, 12.0), 14.0, BOLD, 0.35, 0));
         }
         _ => {
             let dry = mixed(WILD, 1.0);
-            put("grass_top", ground(1, WILD, 0.32, 0.5, 0));
-            put("turf_0", turf("turf_0", 1, 30, (18.0, 46.0), (1.8, 3.0), 24.0, WILD, 0.12, 0));
-            put("turf_1", turf("turf_1", 1, 26, (24.0, 56.0), (1.8, 2.8), 30.0, WILD, 0.12, 0));
-            put("turf_2", turf("turf_2", 1, 18, (36.0, 58.0), (1.4, 2.2), 26.0, &dry, 0.2, 8));
+            put("grass_top", ground(1, WILD, 0.32, 0.45, 60));
+            put("turf_0", turf("turf_0", 1, 22, (18.0, 46.0), (3.0, 4.2), 20.0, WILD, 0.12, 0));
+            put("turf_1", turf("turf_1", 1, 20, (24.0, 56.0), (3.0, 4.0), 24.0, WILD, 0.12, 0));
+            put("turf_2", turf("turf_2", 1, 14, (36.0, 58.0), (2.6, 3.4), 20.0, &dry, 0.2, 8));
         }
     }
 }

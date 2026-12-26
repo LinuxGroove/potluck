@@ -36,6 +36,12 @@ fn drift(x: f32, z: f32) -> f32 {
     smooth(0.3, 0.68, fbm(x / 11.0, z / 11.0, 611, 3))
 }
 
+/// Broad patches of warmer, paler grass and cooler, deeper grass.
+pub fn drift_tint(x: f32, z: f32) -> Vec3 {
+    let k = (fbm(x / 17.0, z / 17.0, 621, 3) - 0.5) * 2.0;
+    Vec3::new(1.0 + 0.3 * k, 1.0 + 0.13 * k, 1.0 - 0.1 * k)
+}
+
 pub fn turf(m: &mut MeshData, atlas: &BlockAtlas, x: i32, y: i32, z: i32, keep: f32, near: bool, tints: &Tints) {
     let r = |s: i32| hash2(x.wrapping_add(y * 7919), z, s);
     let s = style();
@@ -56,7 +62,7 @@ pub fn turf(m: &mut MeshData, atlas: &BlockAtlas, x: i32, y: i32, z: i32, keep: 
         let d = drift(px, pz);
         let (chance, size) = match s {
             Style::Soft => (1.0, 0.46 + 0.6 * d),
-            Style::Bold => (0.28 + 0.6 * smooth(0.15, 0.7, d), 0.42 + 0.5 * d),
+            Style::Bold => (0.5 + 0.5 * smooth(0.1, 0.6, d), 0.36 + 0.58 * d),
             _ => (0.85 + 0.15 * d, 0.46 + 0.68 * d),
         };
         if r(k + 2) > chance * keep.max(0.45) {
@@ -82,7 +88,9 @@ fn clump(m: &mut MeshData, atlas: &BlockAtlas, c: Vec3, size: f32, tall: bool, s
     let s = style();
     let (px, pz) = (c.x, c.z);
     let tile = match (s, tall, r(4)) {
-        (Style::Wild, true, q) if q < 0.4 => "turf_2",
+        // small wildflowers come in drifts of their own
+        _ if r(7) < 0.3 * smooth(0.52, 0.7, fbm(px / 7.0, pz / 7.0, 617, 2)) => "turf_flowers",
+        (Style::Wild, true, q) if q < 0.75 * smooth(0.5, 0.68, fbm(px / 15.0, pz / 15.0, 619, 2)) => "turf_2",
         (Style::Wild, _, q) => if q < 0.6 { "turf_0" } else { "turf_1" },
         (_, true, q) if q < 0.5 => "turf_2",
         (_, _, q) => if q < 0.5 { "turf_0" } else { "turf_1" },
@@ -93,8 +101,8 @@ fn clump(m: &mut MeshData, atlas: &BlockAtlas, c: Vec3, size: f32, tall: bool, s
     let way = fbm(px / 23.0, pz / 23.0, 613, 2) * TAU * 1.5;
     let lean = Vec3::new(way.cos(), 0.0, way.sin()) * size * 0.22;
     let (root, tip) = match s {
-        Style::Soft => (0.9, 0.98 + 0.14 * r(5)),
-        Style::Bold => (0.92, 1.0),
+        Style::Soft => (0.7, 0.98 + 0.14 * r(5)),
+        Style::Bold => (0.8, 1.0),
         _ => (0.72, 1.0 + 0.2 * r(5)),
     };
     let a0 = r(6) * PI;
@@ -132,7 +140,7 @@ fn crown(w: &Voxels, x: i32, y: i32, z: i32) -> (Vec3, f32) {
             }
         }
     }
-    ((out / 14.0 + Vec3::Y * 0.35).normalize_or(Vec3::Y), n / all)
+    ((out / 14.0 + Vec3::Y * 0.2).normalize_or(Vec3::Y), n / all)
 }
 
 /// A leaf block as bunches of leaves crossing inside it, turned at random,
@@ -157,7 +165,7 @@ pub fn leaves(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x
     let patch = 0.86 + 0.28 * vnoise(x as f32 / 2.6 + y as f32 * 0.7, z as f32 / 2.6 - y as f32 * 0.5, 823);
     let t = tint * shade * patch;
     let heart = BlockAtlas::uv(atlas.tile(blocks::block(id).faces[1]));
-    let (inset, dark) = if sheets_too { (if s == Style::Bold { 0.08 } else { 0.14 }, if s == Style::Bold { 0.78 } else { 0.66 }) } else { (0.0, 0.92) };
+    let (inset, dark) = if sheets_too { (if s == Style::Bold { 0.3 } else { 0.4 }, if s == Style::Bold { 0.78 } else { 0.66 }) } else { (0.0, 0.92) };
     // the heart is drawn in from its open sides only, so hearts side by side
     // meet with no seam
     let (mut lo, mut hi) = (Vec3::ZERO, Vec3::ONE);
@@ -190,7 +198,8 @@ pub fn leaves(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x
         let tip = (r(k * 9 + 3) - 0.5) * if s == Style::Bold { 0.7 } else { 1.3 };
         let u = Vec3::new(a.cos(), 0.0, a.sin());
         let v = (Vec3::Y * tip.cos() + Vec3::new(-a.sin(), 0.0, a.cos()) * tip.sin()).normalize();
-        let size = half * (0.85 + 0.3 * r(k * 9 + 4));
+        // a bush's leaves are smaller than a tree's
+        let size = half * (0.85 + 0.3 * r(k * 9 + 4)) * (0.66 + 0.34 * smooth(0.12, 0.32, deep));
         let (u, v) = (u * size, v * size);
         let rect = BlockAtlas::uv(atlas.tile(tiles[(r(k * 9 + 5) * 3.0) as usize % 3]));
         let [u0, v0, u1, v1] = rect;

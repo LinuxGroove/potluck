@@ -192,7 +192,7 @@ impl Detail {
 /// shifted by the climate there (`climate_tint`).
 pub fn grass_tint(climate: Vec3, x: f32, z: f32) -> Vec3 {
     let dry = smooth(0.45, 0.72, fbm(x / 41.0, z / 41.0, 317, 3));
-    Vec3::new(0.92, 1.04, 0.9).lerp(Vec3::new(1.16, 1.05, 0.64), dry) * (0.93 + 0.14 * vnoise(x / 5.0, z / 5.0, 319)) * climate
+    Vec3::new(0.92, 1.04, 0.9).lerp(Vec3::new(1.16, 1.05, 0.64), dry) * (0.93 + 0.14 * vnoise(x / 5.0, z / 5.0, 319)) * climate * if foliage::drawn() { foliage::drift_tint(x, z) } else { Vec3::ONE }
 }
 
 /// How a place's climate shifts the green of what grows there: yellower
@@ -1215,7 +1215,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             FERN => (0.72, 0.7 + h * 0.35, 3, h * PI),
                             BUSH => (0.82, 0.95 + h * 0.3, 3, h * PI),
                             // a flower's picture is square, so its petals are too
-                            _ if foliage::drawn() => (0.3 + h * 0.06, 0.6 + h * 0.12, 2, h * PI),
+                            _ if foliage::drawn() => (0.42 + h * 0.06, 0.86 + h * 0.14, 2, h * PI),
                             _ => (0.636, 0.75 + h * 0.3, 2, FRAC_PI_4),
                         };
                         let (cx, cz) = (fx + 0.5 + ox, fz + 0.5 + oz);
