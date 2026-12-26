@@ -611,10 +611,10 @@ pub fn run(
                     }
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, now };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now };
                 match said {
-                    Ok((lines, failed, entry)) => {
-                        let done = hands.each(pid, lines, failed);
+                    Ok((lines, refused, entry)) => {
+                        let done = hands.each(pid, lines, refused);
                         entry.end(&log, done);
                     }
                     Err(why) if why.is_empty() => {}
@@ -710,9 +710,9 @@ impl Entry {
 }
 
 /// Reads and decides a command, with the log written before anything is
-/// done: what to do for each player it's about, how many of them were
+/// done: what to do for each player it's about, why any of them were
 /// refused, and what to tell the log after; or why not.
-fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<Vec<crate::commands::Answer>>, usize, Entry), String> {
+fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<Vec<crate::commands::Answer>>, Vec<String>, Entry), String> {
     use crate::cmdlog::{Sent, Went};
     use crate::commands::{Answer, Done};
     let line = ask.text;
@@ -765,7 +765,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
             }
             Err(why.clone())
         }
-        None => Ok((lines, refused.len(), id.map_or(Entry::Public { by, via, name: heard.name, to }, Entry::Started))),
+        None => Ok((lines, refused, id.map_or(Entry::Public { by, via, name: heard.name, to }, Entry::Started))),
     }
 }
 
