@@ -106,11 +106,39 @@ local function advance(p: world.Player, id: string)
 	world.achieve(p, id) -- the goal itself completes too
 end
 
+-- A line on the screen holds 60 letters, so longer words are told a line
+-- at a time, each long enough to read, and the next tell cuts the last short.
+local told = {}
 local function tell(p: world.Player, text: string)
-	ui.show(p, "story", text, { at = "bottom" })
-	world.after(8, function()
-		ui.hide(p, "story")
-	end)
+	local lines, line = {}, ""
+	for word in string.gmatch(text, "%S+") do
+		if line ~= "" and #line + 1 + #word > 58 then
+			table.insert(lines, line)
+			line = word
+		else
+			line = if line == "" then word else line .. " " .. word
+		end
+	end
+	if line ~= "" then
+		table.insert(lines, line)
+	end
+	local key = p.id
+	told[key] = (told[key] or 0) + 1
+	local mine = told[key]
+	local function show(i: number)
+		if told[key] ~= mine then
+			return
+		end
+		if i > #lines then
+			ui.hide(p, "story")
+			return
+		end
+		ui.show(p, "story", lines[i], { at = "bottom" })
+		world.after(if i == #lines then 6 else 3.5, function()
+			show(i + 1)
+		end)
+	end
+	show(1)
 end
 
 -- Master Ellin, Guildmistress of the Open Hand: her hall is at HALL.
