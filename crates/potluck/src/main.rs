@@ -619,6 +619,13 @@ pub fn main() {
             app.add_systems(Update, shot_stage.after(Sim));
         }
         if clean {
+            // a panel (the Green's welcome) would cover the picture
+            app.add_systems(Update, (|mut me: ResMut<player::Me>, mut focus: ResMut<ui::Focus>| {
+                if me.panel.take().is_some() && focus.screen == ui::Screen::Panel {
+                    focus.go(ui::Screen::Playing);
+                }
+            })
+            .after(Sim));
             app.add_systems(PostUpdate, (move |mut q: Query<(&mut Visibility, Has<held::InView>), Or<(With<ui::Hud>, With<map::Minimap>, With<held::InView>)>>| {
                 for (mut v, in_hand) in &mut q {
                     if !(in_hand && hand) {
@@ -794,23 +801,38 @@ fn shot(
             let (mut x, mut z) = (at[0], at[2]);
             let y = if at[1] <= 0.0 && !s.exact {
                 let up = (-at[1]).ceil() as i32 + 1;
+                // the ground itself: down through leaves, trunks and plants
+                let ground = |x: i32, z: i32| {
+                    let mut t = voxels.top(x, z);
+                    while t > -100 && {
+                        let b = voxels.get(x, t, z);
+                        blocks::is_log(b) || blocks::is_leaves(b) || blocks::shape(b) == blocks::Shape::Cross
+                    } {
+                        t -= 1;
+                    }
+                    t
+                };
+                // open air round the eye too: leaf fins reach past their blocks
                 let clear = |x: i32, z: i32| {
-                    let t = voxels.top(x, z);
-                    !blocks::is_log(voxels.get(x, t, z))
-                        && (1..=up).all(|d| {
-                            let b = voxels.get(x, t + d, z);
-                            b == blocks::AIR || blocks::shape(b) == blocks::Shape::Cross
+                    (-2..=2).all(|dx| {
+                        (-2..=2).all(|dz| {
+                            let t = ground(x + dx, z + dz);
+                            (1..=up + 1).all(|d| {
+                                let b = voxels.get(x + dx, t + d, z + dz);
+                                b == blocks::AIR || blocks::shape(b) == blocks::Shape::Cross
+                            })
                         })
+                    })
                 };
                 let (cx, cz) = (x.floor() as i32, z.floor() as i32);
-                if let Some((dx, dz)) = (0..=6i32)
+                if let Some((dx, dz)) = (0..=14i32)
                     .flat_map(|r| (-r..=r).flat_map(move |dx| (-r..=r).map(move |dz| (dx, dz))).filter(move |&(dx, dz)| dx.abs().max(dz.abs()) == r))
                     .find(|&(dx, dz)| clear(cx + dx, cz + dz))
                 {
                     x += dx as f32;
                     z += dz as f32;
                 }
-                voxels.top(x.floor() as i32, z.floor() as i32) as f32 + 1.0 - at[1]
+                ground(x.floor() as i32, z.floor() as i32) as f32 + 1.0 - at[1]
             } else {
                 at[1]
             };

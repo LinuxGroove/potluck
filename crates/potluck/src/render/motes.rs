@@ -197,7 +197,7 @@ pub fn motes(
             let at = at_eye + Vec3::new(dice.range(-1.0, 1.0), dice.range(-0.8, 0.9), dice.range(-1.0, 1.0)) * DUST_REACH;
             if voxels.at(at.floor().as_ivec3()) == crate::blocks::AIR {
                 let vel = Vec3::new(dice.range(-0.03, 0.03), dice.range(-0.02, 0.01), dice.range(-0.03, 0.03));
-                spawn(&mut commands, Kind::Dust, at, vel, dice.range(8.0, 16.0), dice.range(0.03, 0.05), dice.range(0.0, 50.0));
+                spawn(&mut commands, Kind::Dust, at, vel, dice.range(8.0, 16.0), dice.range(0.015, 0.028), dice.range(0.0, 50.0));
             }
         }
     }
