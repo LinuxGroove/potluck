@@ -2172,7 +2172,7 @@ fn worn_squares(row: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Foc
 fn equipment(d: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
     use crate::items;
     d.spawn((Text::new("EQUIPMENT"), ctx.kicker(12.5, 1.4), TextColor(MINT)));
-    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(if ctx.touch { 248.0 } else { 210.0 }), flex_shrink: 0.0, ..default() }).with_children(|row| {
+    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(if ctx.touch { 262.0 } else { 242.0 }), flex_shrink: 0.0, ..default() }).with_children(|row| {
         worn_squares(row, ctx, m, focus, atlas);
         // the figure, as its look draws it from the front, with each piece on it
         row.spawn((Node { flex_grow: 1.0, min_width: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(12.0)), padding: UiRect::all(ctx.u(8.0)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)))).with_children(|fig| {

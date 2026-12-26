@@ -385,7 +385,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // keep its colour rather than burning out to white
     let glow = StandardMaterial {
         emissive_texture: Some(atlas.glow.clone()),
-        emissive: LinearRgba::rgb(12.0, 9.0, 5.0) * if rt.0 { 2400.0 } else if tier == Tier::Low { 0.22 } else { 600.0 },
+        emissive: LinearRgba::rgb(12.0, 9.0, 5.0) * if rt.0 { 2400.0 } else if tier == Tier::Low { 0.22 } else { 320.0 },
         // a flame's box shows only the flame
         alpha_mode: AlphaMode::Mask(0.5),
         ..solid.clone()
