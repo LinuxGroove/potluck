@@ -755,6 +755,34 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
     commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.82, 1.0), brightness: if medium { 1200.0 } else { 6000.0 }, ..default() });
 }
 
+/// How thick the morning mist is in deep woods, as the weather's fog is
+/// (`Gloom::fog`).
+const MIST: f32 = 0.6;
+
+/// How thick the mist is (0 to `MIST`) at time of day `time` in woods of
+/// `woods` (0 to 1): gathered before the sun is high, gone by midmorning.
+pub(crate) fn mist_in(time: f32, woods: f32) -> f32 {
+    use crate::noise::smooth;
+    MIST * woods * smooth(0.17, 0.25, time) * (1.0 - smooth(0.42, 0.56, time))
+}
+
+/// How wooded the place round `p` is, 0 to 1: the share of a spread of
+/// points within a dozen blocks, up to treetop height, that are leaves.
+pub(crate) fn wooded(w: &crate::world::Voxels, p: Vec3) -> f32 {
+    let at = p.floor().as_ivec3();
+    let (mut n, mut leaves) = (0, 0);
+    for dy in [0, 4, 8, 12] {
+        for dx in (-12..=12).step_by(4) {
+            for dz in (-12..=12).step_by(4) {
+                n += 1;
+                let b = w.get(at.x + dx, at.y + dy, at.z + dz);
+                leaves += crate::blocks::is_leaves(b) as i32;
+            }
+        }
+    }
+    crate::noise::smooth(0.03, 0.2, leaves as f32 / n as f32)
+}
+
 /// The fog's colour (sRGB), which the far hills fade into, at daylight `day`
 /// with the sun `low` (1 at sunset); Low's sky meets it at the horizon.
 pub(crate) fn fog_colour(day: f32, low: f32) -> Vec3 {
@@ -866,11 +894,15 @@ pub struct Eye {
     /// How much night sight (`world.perk`) the eye has taken up, followed
     /// as slowly as the rest so a tonic never flashes the screen.
     sight: f32,
+    /// How wooded the place is, 0 (open) to 1 (deep forest): the share of
+    /// the air round the eye that's leaves, followed as slowly. Mist
+    /// gathers in woods.
+    woods: f32,
 }
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { since: 1.0, open: 1.0, below: 0.0, sight: 0.0 }
+        Self { since: 1.0, open: 1.0, below: 0.0, sight: 0.0, woods: 0.0 }
     }
 }
 
@@ -961,6 +993,7 @@ pub fn sky(
         eye.open += (now - eye.open) * k;
         eye.below += (below - eye.below) * k;
         eye.sight += (me.perks[crate::player::NIGHT_SIGHT].clamp(0.0, 2.0) - eye.sight) * k;
+        eye.woods += (wooded(&voxels, me.eye()) - eye.woods) * (eye.since / 3.0).min(1.0);
         eye.since = 0.0;
     }
     let shade = 1.0 - eye.open.clamp(0.0, 1.0);
@@ -1066,7 +1099,7 @@ pub fn sky(
         // under trees or a roof by day the eye opens up: a little where the
         // sky's fill still reaches in, more where ray tracing finds the
         // shade truly dark; deep underground, as far as it does at night
-        let open = night_open(night_eye(day)) + day * shade.powf(1.3) * if rt.0 { 3.5 } else { 1.0 } + day * gloom.opens();
+        let open = night_open(night_eye(day)) + day * shade.powf(1.3) * if rt.0 { 3.5 } else { 1.5 } + day * gloom.opens();
         // night sight opens it further wherever it's dark: at night, deep
         // underground, and a little under the trees by day
         let dark = night_eye(day).max(below).max(0.5 * day * shade);
@@ -1085,7 +1118,16 @@ pub fn sky(
         fog.color = Color::srgba(f.x, f.y, f.z, if medium { 0.65 + 0.35 * whole } else { 1.0 });
         fog.directional_light_color = Color::srgba(1.0, 0.93, 0.8, 0.4 * gloom.sun);
         fog.directional_light_exponent = 24.0;
-        let (start, end) = gloom.reach(medium);
+        // morning mist hangs in the woods: the fog closes in to a few
+        // hundred blocks, pale and lit from the sun's side, thinning as the
+        // sun climbs (weather's own fog, if thicker, wins)
+        let mist = mist_in(clock.shown(), eye.woods);
+        let (start, end) = Gloom { fog: gloom.fog.max(mist), ..gloom }.reach(medium);
+        if mist > 0.0 {
+            let m = Vec3::new(f.x, f.y, f.z).lerp(Vec3::new(0.86, 0.88, 0.86).lerp(SUNSET, 0.25 * low), (mist / MIST).min(1.0) * 0.7);
+            fog.color = Color::srgba(m.x, m.y, m.z, if medium { 0.65 + 0.35 * whole.max(mist / MIST) } else { 1.0 });
+            fog.directional_light_color = Color::srgba(1.0, 0.93, 0.8, (0.4 * gloom.sun).max(0.6 * mist / MIST));
+        }
         fog.falloff = FogFalloff::Linear { start, end };
         if me.under_water {
             // under water the murk closes in, darker the deeper you go and
