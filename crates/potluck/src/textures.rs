@@ -877,7 +877,7 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
     });
     lantern.glow = true;
     t.push(("lantern", lantern));
-    t.push(("water", make("water", 1.2, |x, y, _| ([46.0, 110.0, 150.0, 200.0], tfbm(x, y, 101)))));
+    t.push(("water", make("water", 0.4, |x, y, _| ([46.0, 110.0, 150.0, 200.0], tfbm(x, y, 101)))));
     t.push(("glass", make("glass", 1.0, |x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
         let frame = xi < 1 || xi > 30 || yi < 1 || yi > 30;
