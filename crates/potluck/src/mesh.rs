@@ -539,7 +539,7 @@ fn light_layer(id: BlockId) -> usize {
 }
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 8, 2, 1, 3, 1, 4, 5, 6, 7];
 
 struct Face {
     n: [i32; 3],
@@ -1076,7 +1076,7 @@ fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 
     let a = (Vec3::from(corners[1]) - Vec3::from(corners[0])).normalize();
     let b = n3.cross(a);
     let ang = h * PI;
-    let reach = 0.42 + 0.2 * (h * 17.0).fract();
+    let reach = 0.32 + 0.16 * (h * 17.0).fract();
     let base = c - n3 * 0.2 + (a * ((h * 5.0).fract() - 0.5) + b * ((h * 9.0).fract() - 0.5)) * 0.3;
     let [u0, v0, u1, v1] = rect;
     // the two sheets aren't square to each other or to the face, and differ in
@@ -1084,13 +1084,15 @@ fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 
     let crossing = PI / 2.0 + ((h * 23.0).fract() - 0.5) * 0.9;
     for (k, turn) in [0.0, crossing].into_iter().enumerate() {
         let r = |m: f32| ((h * m + k as f32 * 0.37).fract()) - 0.5;
-        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.5 + 0.2 * (r(29.0) + 0.5));
+        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.4 + 0.16 * (r(29.0) + 0.5));
         let lean = (a * r(31.0) + b * r(37.0)) * 0.4;
         let out = n3 * (0.2 + reach * (0.85 + 0.3 * (r(41.0) + 0.5))) + lean;
         let q = [base - across, base + across, base + across + out, base - across + out];
         // the sheet's outer edge is the leaves' top
         let rect = if k == 0 { rect } else { [u1, v0, u0, v1] };
-        let side = across.cross(out).normalize_or_zero();
+        // lit as the canopy's own surface, leaning only a little to the
+        // sheet's side, so a sheet turned to the sun doesn't flash pale
+        let side = (n3 * 0.8 + across.cross(out).normalize_or_zero() * 0.2).normalize_or_zero();
         m.quad_tinted(q.map(|p| p.into()), side.into(), rect, light.map(|l| rgba(tint * l)), false);
     }
 }
@@ -1400,7 +1402,7 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 
 #[derive(Resource)]
 pub struct BlockMaterials {
-    pub layers: [Handle<StandardMaterial>; 8],
+    pub layers: [Handle<StandardMaterial>; 9],
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).

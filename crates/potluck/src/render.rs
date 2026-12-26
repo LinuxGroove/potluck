@@ -410,6 +410,9 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
         ..solid.clone()
     };
     let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: true, cull_mode: None, ..solid.clone() };
+    // leaves keep their normal seen from behind (no flipping), so a leaf fin
+    // lights the same from either side and doesn't flash dark or pale
+    let leafy = StandardMaterial { double_sided: false, ..cutout.clone() };
     // water reflects about 2% straight on (reflectance 0.35); its colour and
     // how see-through it is come from its depth (`mesh::water_tint`), and the
     // water tile's bumps ripple the reflections
@@ -443,7 +446,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // stained glass: its tile's color laid over what's behind, with a
     // glassy shine
     let tinted = StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, perceptual_roughness: 0.15, reflectance: 0.5, ..solid.clone() };
-    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made)], canopy, water: own, lamps }
+    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made), mats.add(leafy)], canopy, water: own, lamps }
 }
 
 /// How strongly a creation's light glows in its picture's colors on Medium
@@ -1211,7 +1214,7 @@ pub fn wet(
     *shown = now;
     let Some(blocks) = blocks else { return };
     let (dark, rough, reflect) = wet_look(now);
-    for h in [&blocks.layers[0], &blocks.layers[1]] {
+    for h in [&blocks.layers[0], &blocks.layers[1], &blocks.layers[8]] {
         if let Some(mut m) = mats.get_mut(h) {
             m.base_color = Color::linear_rgb(dark, dark, dark);
             m.perceptual_roughness = rough;
