@@ -294,7 +294,7 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Asse
         emissive_exposure_weight: 0.0,
         emissive_texture: Some(images.add(shading())),
         // never lit by the ray tracer, which doesn't know them
-        opaque_render_method: bevy::pbr::OpaqueRendererMethod::Forward,
+        opaque_render_method: bevy::material::OpaqueRendererMethod::Forward,
         ..default()
     });
     let one = meshes.add(mesh(0.0));
