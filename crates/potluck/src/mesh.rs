@@ -798,9 +798,9 @@ pub(crate) const UNDERWATER: [f32; 3] = [0.25, 0.06, 0.045];
 /// is: the shallows over sand are pale and clear, the deep is dark blue. The
 /// far sea (`render::far`) takes these too, as deep as it is.
 pub fn water_tint(depth: f32) -> [f32; 4] {
-    let t = crate::noise::smooth(0.5, 6.0, depth);
+    let t = crate::noise::smooth(0.5, 4.0, depth);
     let c = Vec3::new(0.16, 0.62, 0.6).lerp(Vec3::new(0.008, 0.05, 0.09), t);
-    [c.x, c.y, c.z, 0.38 + 0.57 * t]
+    [c.x, c.y, c.z, 0.52 + 0.45 * t]
 }
 
 /// Whether the cover on a grass block (its tuft, and the snow on it) has been
@@ -1013,13 +1013,21 @@ fn water_top(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x:
         }
         (0..8).take_while(|d| blocks::is_water(w.get(cx, y - d, cz))).count() as f32
     };
-    let mut around = [[0.0f32; 3]; 3];
+    // each corner averages the sixteen columns round it, so the colour grades
+    // smoothly from the shore out instead of stepping a block at a time
+    let mut around = [[0.0f32; 5]; 5];
     for (j, row) in around.iter_mut().enumerate() {
         for (i, d) in row.iter_mut().enumerate() {
-            *d = depth(x + i as i32 - 1, z + j as i32 - 1);
+            *d = depth(x + i as i32 - 2, z + j as i32 - 2);
         }
     }
-    let corner = |i: usize, j: usize| water_tint((around[j][i] + around[j][i + 1] + around[j + 1][i] + around[j + 1][i + 1]) / 4.0);
+    let corner = |i: usize, j: usize| {
+        let mut sum = 0.0;
+        for r in around[j..j + 4].iter() {
+            sum += r[i..i + 4].iter().sum::<f32>();
+        }
+        water_tint(sum / 16.0)
+    };
     layers[2].quad_tinted(
         [[fx, yy, fz + 1.0], [fx + 1.0, yy, fz + 1.0], [fx + 1.0, yy, fz], [fx, yy, fz]],
         [0.0, 1.0, 0.0],
@@ -1071,9 +1079,14 @@ fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 
     let reach = 0.42 + 0.2 * (h * 17.0).fract();
     let base = c - n3 * 0.2 + (a * ((h * 5.0).fract() - 0.5) + b * ((h * 9.0).fract() - 0.5)) * 0.3;
     let [u0, v0, u1, v1] = rect;
-    for (k, turn) in [0.0, PI / 2.0].into_iter().enumerate() {
-        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * 0.62;
-        let out = n3 * (0.2 + reach);
+    // the two sheets aren't square to each other or to the face, and differ in
+    // width and length, so a canopy's edge doesn't repeat the same blades
+    let crossing = PI / 2.0 + ((h * 23.0).fract() - 0.5) * 0.9;
+    for (k, turn) in [0.0, crossing].into_iter().enumerate() {
+        let r = |m: f32| ((h * m + k as f32 * 0.37).fract()) - 0.5;
+        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.5 + 0.2 * (r(29.0) + 0.5));
+        let lean = (a * r(31.0) + b * r(37.0)) * 0.4;
+        let out = n3 * (0.2 + reach * (0.85 + 0.3 * (r(41.0) + 0.5))) + lean;
         let q = [base - across, base + across, base + across + out, base - across + out];
         // the sheet's outer edge is the leaves' top
         let rect = if k == 0 { rect } else { [u1, v0, u0, v1] };
