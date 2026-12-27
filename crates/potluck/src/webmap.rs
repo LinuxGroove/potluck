@@ -17,6 +17,11 @@ use crate::world::{key_of, Voxels, CHUNK, WY};
 
 /// A tile is this many pixels each way.
 pub const TILE: i32 = 256;
+
+/// Bumped when the palette changes how land looks. A folder drawn with an
+/// older one is repainted once, from its own tiles, when it is opened.
+/// 2: snow went from near-white to a light blue.
+pub const LOOK: u64 = 2;
 /// The furthest zoom out: a pixel is 2^MAX_ZOOM blocks (16), so one tile is 4,096 blocks across.
 pub const MAX_ZOOM: i32 = 4;
 /// A pixel nobody has explored.
@@ -116,6 +121,21 @@ impl Mosaic {
         true
     }
 
+    /// Recolors what an older look drew, from the tiles alone (land nobody has
+    /// loaded since can't be drawn again): near-white snow takes the new
+    /// snow's tint, keeping its shading.
+    pub fn repaint_snow(&mut self) {
+        for t in self.tiles.values_mut() {
+            for p in t.iter_mut() {
+                if p[3] > 0 && p[0] >= 225 && p[1] >= 230 && p[2] >= 235 {
+                    p[0] = (p[0] as f32 * 206.0 / 238.0).round() as u8;
+                    p[1] = (p[1] as f32 * 220.0 / 242.0).round() as u8;
+                    p[2] = (p[2] as f32 * 238.0 / 248.0).round().min(255.0) as u8;
+                }
+            }
+        }
+    }
+
     /// Every tile there is.
     pub fn ids(&self) -> impl Iterator<Item = TileId> + '_ {
         self.tiles.keys().copied()
@@ -189,6 +209,7 @@ impl Keeper {
         let mut k = Keeper { mosaic: Mosaic::default(), dir: dir.to_path_buf(), seen: 0, rev: 0, revs: BTreeMap::new() };
         let Some(index) = std::fs::read_to_string(dir.join("index.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return k };
         k.rev = index["rev"].as_u64().unwrap_or(0);
+        let old_look = index["look"].as_u64().unwrap_or(1);
         for (name, rev) in index["tiles"].as_object().into_iter().flatten() {
             let parts: Vec<i32> = name.split('/').filter_map(|p| p.parse().ok()).collect();
             if let [z, x, y] = parts[..] {
@@ -196,6 +217,12 @@ impl Keeper {
                     k.revs.insert(name.clone(), rev.as_u64().unwrap_or(0));
                 }
             }
+        }
+        if old_look < LOOK && !k.revs.is_empty() {
+            k.mosaic.repaint_snow();
+            k.rev += 1;
+            let all: Vec<TileId> = k.mosaic.ids().collect();
+            k.write(&all);
         }
         k
     }
@@ -226,7 +253,14 @@ impl Keeper {
             return 0;
         }
         self.rev += 1;
-        for id in &touched {
+        let touched: Vec<TileId> = touched.into_iter().collect();
+        self.write(&touched);
+        touched.len()
+    }
+
+    /// Writes these tiles (at the current revision) and the index.
+    fn write(&mut self, touched: &[TileId]) {
+        for id in touched {
             let name = format!("{}/{}/{}", id.0, id.1, id.2);
             let path = self.dir.join(format!("{name}.png"));
             match self.mosaic.png(*id) {
@@ -246,11 +280,10 @@ impl Keeper {
             }
         }
         let (w, n, e, s) = self.mosaic.bounds().unwrap_or((0, 0, 0, 0));
-        let index = serde_json::json!({ "rev": self.rev, "tile": TILE, "max_zoom": MAX_ZOOM, "bounds": [w, n, e, s], "tiles": self.revs });
+        let index = serde_json::json!({ "rev": self.rev, "tile": TILE, "max_zoom": MAX_ZOOM, "bounds": [w, n, e, s], "tiles": self.revs, "look": LOOK });
         let tmp = self.dir.join("index.json.tmp");
         let _ = std::fs::create_dir_all(&self.dir);
         let _ = std::fs::write(&tmp, index.to_string()).and_then(|_| std::fs::rename(&tmp, self.dir.join("index.json")));
-        touched.len()
     }
 }
 
