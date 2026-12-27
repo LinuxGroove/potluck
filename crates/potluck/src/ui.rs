@@ -2989,7 +2989,6 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             for (i, c) in p.choices.iter().enumerate() {
                 v.push(button(c.clone(), Act::Answer(Some(i as u32))));
             }
-            v.push(field("Search", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             v.push(button("Close", Act::Answer(None)));
             (p.title.clone(), v)
         }

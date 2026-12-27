@@ -52,7 +52,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) | Screen::Panel | Screen::Sign(_) => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -629,7 +629,7 @@ pub fn draw_menu(
             Look::Chat => win.y - (80.0 + 52.0 + 26.0 + 60.0) * s,
             Look::Sheet if matches!(focus.screen, Screen::GamePage(_)) => win.y - (2.0 * 24.0 + 22.0 + 18.0 + 50.0 + 14.0 + 44.0) * s,
             Look::Sheet if side.is_some() => win.y - (2.0 * 24.0 + 22.0 + 18.0 + head + 16.0 + 26.0) * s,
-            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0) * s,
+            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0 + if matches!(focus.screen, Screen::Panel | Screen::Sign(_)) { 18.0 + 60.0 } else { 0.0 }) * s,
             Look::Air if strip.is_some() => win.y - (AIR_TOP + under + head + shelf.strip_height()) * s,
             Look::Air => win.y - (AIR_TOP + under + head) * s,
         }
@@ -1326,16 +1326,21 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
 fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, pics: &shelves::Pictures, side: Option<Side>, grid: &Grid, cards: &[usize], shelf: Option<&shelves::Shelves>) {
     let (lib, photos, atlas) = (pics.lib, pics.photos, pics.atlas);
     let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_));
+    // a sign or a creation's board is a wooden board in the world, not a menu
+    let board = matches!(focus.screen, Screen::Panel | Screen::Sign(_));
     let mut r = root(commands);
-    r.insert((BackgroundColor(slate(0.32)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
+    r.insert((BackgroundColor(slate(if board { 0.16 } else { 0.32 })), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
         let mut node = Node {
             flex_direction: FlexDirection::Column,
             padding: UiRect::new(ctx.u(30.0), ctx.u(30.0), ctx.u(26.0), ctx.u(22.0)),
-            border_radius: BorderRadius::all(ctx.u(22.0)),
+            border_radius: BorderRadius::all(ctx.u(if board { 8.0 } else { 22.0 })),
             overflow: Overflow::clip(),
             ..default()
         };
+        if board {
+            node.border = UiRect::all(ctx.u(9.0));
+        }
         if full {
             node.position_type = PositionType::Absolute;
             node.left = ctx.u(40.0);
@@ -1344,10 +1349,11 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
             node.bottom = ctx.u(24.0);
             node.padding = UiRect::new(ctx.u(30.0), ctx.u(30.0), ctx.u(22.0), ctx.u(18.0));
         } else {
-            node.width = px(m.width + 60.0 * ctx.s);
+            node.width = px(m.width + (60.0 + if board { 18.0 } else { 0.0 }) * ctx.s);
             node.max_height = percent(94);
         }
-        root.spawn((node, BackgroundColor(slate(0.965)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
+        let (face, frame) = if board { (Color::srgb(0.2, 0.145, 0.095), Color::srgb(0.47, 0.33, 0.19)) } else { (slate(0.965), Color::NONE) };
+        root.spawn((node, BackgroundColor(face), BorderColor::all(frame), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
             if focus.screen == Screen::Goals {
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {
