@@ -5687,9 +5687,7 @@ fn every_workbench_recipe_is_made_by_laying_it_out_on_the_grid() {
     assert!(made > 250 && shaped > 100, "{made} made ({shaped} shaped) and {skipped} left out");
     // no layout may fit two recipes: the same laying out must never make two different things
     eprintln!("{made} recipes made from their layouts, {shaped} of them shaped, {skipped} skipped; ambiguous: {also:?}");
-    // (a boat of one wood also fits the oak boat, which takes any planks)
-    also.retain(|give, others| !(give.ends_with(" boat") && others.iter().all(|o| o == "Oak boat")) && give != "Oak boat");
-    assert!(also.is_empty(), "layouts that fit more than one recipe: {also:?}");
+        assert!(also.is_empty(), "layouts that fit more than one recipe: {also:?}");
     for color in ["Red", "Light blue", "Black"] {
         for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
             let found = crate::recipes::find(&format!("{color} {give}"), false);

@@ -632,7 +632,8 @@ local function made(): { [string]: { Recipe } }
 			if it and kind then
 				local list = made_list[kind] or {}
 				made_list[kind] = list
-				table.insert(list, { want = it.recipe, give = name, n = it.makes or 1 })
+				-- a boat takes its own wood's planks, so the oak boat never answers to birch
+				table.insert(list, { want = it.recipe, give = name, n = it.makes or 1, cut = if kind == "Travel" and string.find(name, " boat$") then true else nil })
 			end
 		end
 	end
