@@ -50,7 +50,7 @@ impl Default for Palette {
             (LEAVES, [58, 108, 46]),
             (PLANKS, [176, 136, 86]),
             (MOSSY, [96, 116, 82]),
-            (SNOW, [238, 242, 248]),
+            (SNOW, [206, 220, 238]),
             (WOOL_RED, [190, 52, 52]),
             (WOOL_CREAM, [234, 224, 196]),
             (HAY, [212, 176, 72]),
