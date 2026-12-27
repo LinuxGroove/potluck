@@ -786,9 +786,10 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
         }
         let out = Vec3::new(dx as f32, 0.0, dz as f32);
         let side = Vec3::new(-dz as f32, 0.0, dx as f32);
-        let edge = Vec3::new(fx + 0.5, fy + 1.02, fz + 0.5) + out * 0.53;
+        // from the top's very edge, or a dark slit shows behind it from above
+        let edge = Vec3::new(fx + 0.5, fy + 1.002, fz + 0.5) + out * 0.5;
         let (tl, tr) = (edge - side * 0.52, edge + side * 0.52);
-        let down = |at: Vec3| at + out * 0.1 - Vec3::Y * hang(at);
+        let down = |at: Vec3| at + out * 0.13 - Vec3::Y * hang(at);
         // lit as if it faced up, like the top it hangs from
         m.quad_tinted([down(tl).into(), down(tr).into(), tr.into(), tl.into()], up, lip, [rgba(tint * 0.72), rgba(tint * 0.72), rgba(tint), rgba(tint)], false);
     }
@@ -1035,14 +1036,16 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     // be a few pixels
     let sheets = match detail {
         _ if cover.off.fins => 0,
-        Detail::Near if cover.density >= 0.8 => 5,
-        Detail::Near | Detail::Mid if cover.density >= 0.8 => 4,
+        Detail::Near if cover.density >= 1.0 => 5,
+        Detail::Mid if cover.density >= 1.0 => 4,
+        Detail::Near if cover.density >= 0.8 => 4,
         Detail::Near | Detail::Mid => 3,
         Detail::Far | Detail::Distant if cover.off.far => 0,
         // (enough to keep a crown's outline from going square)
-        Detail::Far if cover.density >= 0.8 => 3,
-        Detail::Distant if cover.density >= 0.8 => 2,
+        Detail::Far if cover.density >= 1.0 => 3,
+        Detail::Distant if cover.density >= 1.0 => 2,
         Detail::Far => 2,
+        Detail::Distant if cover.density >= 0.8 => 1,
         Detail::Distant => 0,
     };
     let mut varies = false;

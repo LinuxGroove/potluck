@@ -454,7 +454,11 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // normal is its own face's (`MeshData::face_normals`), so there it has to
     // flip, or half of them face into the ground and go black
     let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: rt.0, cull_mode: None, ..solid.clone() };
-    let lit = [0.0, 0.25].map(|through| leaves.add(LeafMaterial { base: StandardMaterial { diffuse_transmission: through, ..cutout.clone() }, extension: LeafLight {} }));
+    // Low and Medium smooth edges with MSAA, which only sees the edges of
+    // shapes: this has it smooth the leaves cut out of a picture too, or a
+    // wood far off sparkles as you walk (High's TAA does it already)
+    let edges = if tier <= Tier::Medium && !rt.0 { AlphaMode::AlphaToCoverage } else { AlphaMode::Mask(0.5) };
+    let lit = [0.0, 0.25].map(|through| leaves.add(LeafMaterial { base: StandardMaterial { diffuse_transmission: through, alpha_mode: edges, ..cutout.clone() }, extension: LeafLight {} }));
     // water reflects about 2% straight on (reflectance 0.35); its colour and
     // how see-through it is come from its depth (`mesh::water_tint`), and the
     // water tile's bumps ripple the reflections

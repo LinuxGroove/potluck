@@ -89,6 +89,11 @@ fn vertex(packed: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    // where the edges are smoothed by coverage, a pixel wide and no more
+    @if(!MAY_DISCARD) {
+        let a = pbr_input.material.base_color.a;
+        pbr_input.material.base_color.a = saturate((a - 0.5) / max(fwidth(a), 0.0001) + 0.5);
+    }
     pbr_input.material.base_color = alpha_discard(pbr_input.material.flags, pbr_input.material.alpha_cutoff, pbr_input.material.base_color);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
