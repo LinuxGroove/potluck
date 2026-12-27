@@ -453,7 +453,7 @@ local CUT_SHAPES: { [string]: { string } } = {
 -- ("P", any planks) or a named thing each other letter is
 local OWN: { [string]: { rows: { string }, key: { [string]: string } } } = {
 	Table = { rows = { "PP", "PP" }, key = { P = "Planks" } },
-	Stool = { rows = { "P", "P" }, key = { P = "Planks" } },
+	Stool = { rows = { "P ", " P" }, key = { P = "Planks" } },
 	Barrel = { rows = { "P P", "P P", "P P" }, key = { P = "Planks" } },
 	Crate = { rows = { "P P", "   ", "P P" }, key = { P = "Planks" } },
 	Bookshelf = { rows = { "PPP", "   ", "PPP" }, key = { P = "Planks" } },
@@ -464,6 +464,7 @@ local OWN: { [string]: { rows: { string }, key: { [string]: string } } } = {
 	["Pressure plate"] = { rows = { "PP" }, key = { P = "Planks" } },
 	Button = { rows = { "P" }, key = { P = "Planks" } },
 	Stick = { rows = { "P", "P" }, key = { P = "Planks" } },
+	Sickle = { rows = { " X", "X ", "S " }, key = { X = "Copper ingot", S = "Stick" } },
 	Shears = { rows = { " X", "X " }, key = { X = "Iron ingot" } },
 	Bucket = { rows = { "X X", " X " }, key = { X = "Iron ingot" } },
 	["Cooking pot"] = { rows = { "XX", "X " }, key = { X = "Iron ingot" } },
