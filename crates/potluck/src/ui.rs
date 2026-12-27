@@ -920,6 +920,9 @@ pub struct Focus {
     /// is open), and what's being dragged across the squares with it.
     pub cursor: Option<(crate::items::Thing, u32)>,
     pub drag: Option<Drag>,
+    /// The slot the cursor's stack was picked up from, where what the grid
+    /// reserves is returned to, so it never lands in the hotbar instead.
+    pub cursor_home: Option<usize>,
     /// The crafting grid on the backpack: 0 when there is none, 2 for the
     /// one in the backpack, 3 at a table.
     pub craft_size: u8,
@@ -1144,6 +1147,7 @@ impl Default for Focus {
             goals_pan: Vec2::ZERO,
             cursor: None,
             drag: None,
+            cursor_home: None,
             craft_size: 0,
             cells: [(0, 0); 9],
             grid_pick: 0,
@@ -4589,15 +4593,22 @@ pub struct TouchList {
 #[derive(Component)]
 pub struct MenuTab(pub usize);
 
+/// The sheet menus sit on: a click inside it is never outside the menu.
+#[derive(Component)]
+pub struct Panel;
+
 /// A click on nothing, while a stack is held in the backpack or a chest,
 /// throws it away.
 pub fn drop_outside(
     mouse: Res<ButtonInput<MouseButton>>,
     focus: Res<Focus>,
     buttons: Query<&Interaction>,
+    panels: Query<&bevy::ui::RelativeCursorPosition, With<Panel>>,
     mut acts: ResMut<Acts>,
 ) {
-    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && buttons.iter().all(|i| *i == Interaction::None) {
+    // the gaps between squares are inside the sheet, so they don't throw it
+    let inside = panels.iter().any(|p| p.cursor_over());
+    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && !inside && buttons.iter().all(|i| *i == Interaction::None) {
         acts.0.push(Act::DropCursor);
     }
 }

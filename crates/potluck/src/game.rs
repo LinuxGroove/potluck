@@ -3703,6 +3703,10 @@ pub fn pick_up(me: &mut Me, focus: &mut Focus, spot: Spot, half: bool) {
             me.pockets.take(thing, k);
         }
     }
+    focus.cursor_home = match spot {
+        Spot::Slot(i) => Some(i),
+        Spot::Cell(_) => None,
+    };
     me.cursor = Some((thing, k));
 }
 
@@ -3736,7 +3740,17 @@ fn lay_in(me: &mut Me, focus: &mut Focus, spot: Spot, k: u32) {
         }
         Spot::Cell(c) => {
             // the grid's squares only reserve what's in the pockets
-            let k = me.pockets.give(t, k);
+            let home = focus.cursor_home.filter(|&h| h < me.pockets.0.len());
+            let k = match home {
+                Some(h) if me.pockets.0[h].empty() || me.pockets.0[h].thing == t => {
+                    let s = &mut me.pockets.0[h];
+                    let room = if s.empty() { items::stack(t) } else { items::stack(t).saturating_sub(s.count) };
+                    let put = k.min(room);
+                    *s = items::Slot { thing: t, count: s.count * u32::from(!s.empty()) + put };
+                    put + me.pockets.give(t, k - put)
+                }
+                _ => me.pockets.give(t, k),
+            };
             let idx = focus.cell_of(c);
             let have = if focus.cells[idx].1 > 0 { focus.cells[idx].1 } else { 0 };
             focus.cells[idx] = (t, have + k);

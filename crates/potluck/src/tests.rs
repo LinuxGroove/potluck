@@ -13534,6 +13534,29 @@ fn the_pockets_are_not_reported_while_the_cursor_holds_something() {
     assert_eq!(reports(&mut app), 1, "and a change is reported again");
 }
 
+/// Laying part of a held stack in the crafting grid keeps the rest of it
+/// where it came from: nothing of it lands in the hotbar.
+#[test]
+fn grid_reserve_returns_to_the_slot_it_came_from() {
+    use crate::game::{pick_up, put_down};
+    use crate::ui::Spot;
+    use crate::items::{self, Slot, HOTBAR};
+    let t = items::of_block(crate::blocks::by_name("Planks").unwrap());
+    let mut me = crate::player::Me::default();
+    me.pockets.0[HOTBAR + 2] = Slot { thing: t, count: 20 };
+    let mut focus = crate::ui::Focus::default();
+    focus.craft_size = 2;
+    pick_up(&mut me, &mut focus, Spot::Slot(HOTBAR + 2), false);
+    put_down(&mut me, &mut focus, Spot::Cell(0), true);
+    put_down(&mut me, &mut focus, Spot::Cell(1), true);
+    put_down(&mut me, &mut focus, Spot::Slot(HOTBAR + 2), false);
+    assert_eq!(me.cursor, None);
+    assert_eq!(me.pockets.0[HOTBAR + 2].count, 20, "it all went back to its slot");
+    assert!((0..HOTBAR).all(|i| me.pockets.0[i].empty()), "none in the hotbar");
+    focus.pockets = me.pockets;
+    assert_eq!(focus.shown().0[HOTBAR + 2].count, 18, "two reserved in the grid");
+}
+
 /// Dragging with a button held: the right button leaves one in each square it
 /// passes, the left shares the stack out when it's let go. The pad's A and X
 /// do the same held down.
