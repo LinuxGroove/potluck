@@ -1,10 +1,10 @@
 # Market page audit (from the Luanti review)
 
-Luanti's ContentDB gives every package a licence, reviews, what it depends on and what uses it, screenshots and a version list. This compares that with Potluck's public creation page (`tools/sitelib/market.py`, `creation_page`) and the public API (`/api/public/creations`). Checked against `main` on 2026-12-27, from the code only. The market's own web pages were not looked at.
+Luanti's ContentDB gives every package a license, reviews, what it depends on and what uses it, screenshots and a version list. This compares that with Potluck's public creation page (`tools/sitelib/market.py`, `creation_page`) and the public API (`/api/public/creations`). Checked against `main` on 2026-12-27, from the code only. The market's own web pages were not looked at.
 
 | ContentDB shows | The website's page today | Gap |
 |---|---|---|
-| Licence | Shown in the facts list, and in the page's JSON-LD. Falls back to "see its page" when blank | None. Uploads should require one (check the market's checks) |
+| License | Shown in the facts list, and in the page's JSON-LD. Falls back to "see its page" when blank | None. Uploads should require one (check the market's checks) |
 | Reviews or ratings | Stars only. The game has Favorite (`Act::Favorite`) and thumbs in Discover, but the public API doesn't send them | Add thumbs percent to the public creation JSON, then show it |
 | What it depends on | Not shown. A creation's `[uses]` is known to the market | List `uses` with links to their pages |
 | What uses it | Not shown. The market already counts this for boards (`includes`), and Discover has `used_by` | Add a `used_by` count to the public creation JSON, then show "In N worlds and games" |
