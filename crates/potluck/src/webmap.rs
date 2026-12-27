@@ -356,7 +356,7 @@ pub fn markers(store: &crate::script::Store) -> Vec<Marker> {
 }
 
 /// How late a player shows on the public map, and how coarsely.
-pub const DOT_DELAY: f64 = 300.0;
+pub const DOT_DELAY: f64 = 60.0;
 pub const DOT_GRID: i32 = 8;
 
 /// Where adults who asked to be on the public map were, kept so they can be
