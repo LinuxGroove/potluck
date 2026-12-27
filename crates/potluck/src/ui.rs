@@ -920,9 +920,6 @@ pub struct Focus {
     /// is open), and what's being dragged across the squares with it.
     pub cursor: Option<(crate::items::Thing, u32)>,
     pub drag: Option<Drag>,
-    /// The slot the cursor's stack was picked up from, where what the grid
-    /// reserves is returned to, so it never lands in the hotbar instead.
-    pub cursor_home: Option<usize>,
     /// The crafting grid on the backpack: 0 when there is none, 2 for the
     /// one in the backpack, 3 at a table.
     pub craft_size: u8,
@@ -1147,7 +1144,6 @@ impl Default for Focus {
             goals_pan: Vec2::ZERO,
             cursor: None,
             drag: None,
-            cursor_home: None,
             craft_size: 0,
             cells: [(0, 0); 9],
             grid_pick: 0,

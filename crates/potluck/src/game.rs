@@ -3703,10 +3703,6 @@ pub fn pick_up(me: &mut Me, focus: &mut Focus, spot: Spot, half: bool) {
             me.pockets.take(thing, k);
         }
     }
-    focus.cursor_home = match spot {
-        Spot::Slot(i) => Some(i),
-        Spot::Cell(_) => None,
-    };
     me.cursor = Some((thing, k));
 }
 
@@ -3726,6 +3722,28 @@ fn room_at(me: &Me, focus: &Focus, spot: Spot, t: items::Thing) -> u32 {
     }
 }
 
+/// Lays out the pockets again so that, with the grid's reservation of `t`
+/// hidden from the last slots, they show `shown`: the reserved things sit
+/// where `Focus::shown` takes them from, not in whichever slot got them.
+fn settle(me: &mut Me, focus: &Focus, t: items::Thing, shown: items::Slots) {
+    let mut left = focus.reserved(t);
+    let mut s = shown;
+    for slot in s.0.iter_mut().rev().filter(|x| x.thing == t && !x.empty()) {
+        let room = items::stack(t).saturating_sub(slot.count).min(left);
+        slot.count += room;
+        left -= room;
+    }
+    if left > 0 {
+        // no slot of it has room: the last empty one holds the rest
+        if let Some(slot) = s.0.iter_mut().rev().find(|x| x.empty()) {
+            *slot = items::Slot { thing: t, count: left };
+        } else {
+            return;
+        }
+    }
+    me.pockets = s;
+}
+
 /// Puts `k` of what's on the cursor into a square that has room for it.
 fn lay_in(me: &mut Me, focus: &mut Focus, spot: Spot, k: u32) {
     let Some((t, n)) = me.cursor else { return };
@@ -3735,26 +3753,23 @@ fn lay_in(me: &mut Me, focus: &mut Focus, spot: Spot, k: u32) {
     }
     match spot {
         Spot::Slot(i) => {
+            focus.pockets = me.pockets;
+            let mut before = focus.shown();
+            let d = &mut before.0[i];
+            *d = items::Slot { thing: t, count: if d.empty() { k } else { d.count + k } };
             let s = &mut me.pockets.0[i];
             *s = if s.empty() { items::Slot { thing: t, count: k } } else { items::Slot { thing: t, count: s.count + k } };
+            settle(me, focus, t, before);
         }
         Spot::Cell(c) => {
             // the grid's squares only reserve what's in the pockets
-            let home = focus.cursor_home.filter(|&h| h < me.pockets.0.len());
-            let k = match home {
-                Some(h) if me.pockets.0[h].empty() || me.pockets.0[h].thing == t => {
-                    let s = &mut me.pockets.0[h];
-                    let room = if s.empty() { items::stack(t) } else { items::stack(t).saturating_sub(s.count) };
-                    let put = k.min(room);
-                    *s = items::Slot { thing: t, count: s.count * u32::from(!s.empty()) + put };
-                    put + me.pockets.give(t, k - put)
-                }
-                _ => me.pockets.give(t, k),
-            };
+            let before = focus.shown();
+            let k = me.pockets.give(t, k);
             let idx = focus.cell_of(c);
             let have = if focus.cells[idx].1 > 0 { focus.cells[idx].1 } else { 0 };
             focus.cells[idx] = (t, have + k);
             focus.grid_pick = 0;
+            settle(me, focus, t, before);
             me.cursor = (n > k).then_some((t, n - k));
             return;
         }
