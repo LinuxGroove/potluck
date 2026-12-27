@@ -46,9 +46,13 @@
     card.appendChild(row);
     card.style.display = 'block';
   };
+  var layersOpen = box.clientWidth >= 600; // on a phone the panel starts folded, so it doesn't cover the map
   var places = function () {
     panel.textContent = '';
-    panel.appendChild(el('b', 'Layers'));
+    var head = el('button', 'Layers' + (layersOpen ? '' : '  (show)'), 'cursor:pointer;font-weight:bold;background:none;border:0;color:inherit;padding:0');
+    head.onclick = function () { layersOpen = !layersOpen; places(); };
+    panel.appendChild(head);
+    if (!layersOpen) return;
     Object.keys(KINDS).forEach(function (k) {
       var n = marks.filter(function (m) { return m.kind === k; }).length;
       if (!n) return;
