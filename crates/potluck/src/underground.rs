@@ -196,7 +196,7 @@ struct Vein {
 }
 
 const VEINS: [Vein; 6] = [
-    Vein { ore: blocks::COAL_ORE, from: -16, to: 96, cell: 12, chance: 0.6, least: 1.8, most: 3.0 },
+    Vein { ore: blocks::COAL_ORE, from: -64, to: 120, cell: 9, chance: 0.85, least: 1.8, most: 3.0 },
     Vein { ore: blocks::COPPER_ORE, from: -48, to: 64, cell: 13, chance: 0.5, least: 1.6, most: 2.6 },
     Vein { ore: blocks::IRON_ORE, from: -80, to: 32, cell: 13, chance: 0.5, least: 1.4, most: 2.3 },
     Vein { ore: blocks::GOLD_ORE, from: -112, to: -24, cell: 15, chance: 0.4, least: 1.2, most: 1.9 },

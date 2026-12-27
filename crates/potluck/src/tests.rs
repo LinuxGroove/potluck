@@ -9417,7 +9417,7 @@ fn caves_ores_hollows_and_old_workings_are_found_at_their_depths() {
     println!("{all} blocks in {took:?}: {:.0} ns a block", took.as_nanos() as f64 / all as f64);
     let open = air as f32 / all as f32;
     assert!((0.02..0.14).contains(&open), "caves open {:.1}% of the ground", open * 100.0);
-    for (b, from, to) in [(COAL_ORE, -16, 96), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
+    for (b, from, to) in [(COAL_ORE, -64, 120), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
         let at = found.get(&b).cloned().unwrap_or_default();
         assert!(at.len() > 20, "{}: {}", block(b).name, at.len());
         assert!(at.iter().all(|y| (from..=to).contains(y)), "{} outside {from} to {to}", block(b).name);
