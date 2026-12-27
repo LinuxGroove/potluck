@@ -13756,6 +13756,30 @@ fn breaking_under_or_beside_water_lets_it_in() {
 }
 
 #[test]
+fn sand_and_gravel_fall_when_the_block_under_them_goes() {
+    use crate::blocks::{AIR, GRAVEL, SAND, STONE};
+    let mut v = Voxels::empty(1);
+    let c = |y| IVec3::new(5, y, 5);
+    for y in 10..=16 {
+        v.set(c(y), AIR);
+    }
+    v.set(c(10), STONE);
+    v.set(c(11), STONE);
+    v.set(c(12), SAND);
+    v.set(c(13), GRAVEL);
+    v.place(c(11), AIR);
+    let done = v.settle_falling(c(11));
+    assert!(!done.is_empty());
+    assert_eq!((v.at(c(11)), v.at(c(12)), v.at(c(13))), (SAND, GRAVEL, AIR));
+    // nothing more to drop
+    assert!(v.settle_falling(c(11)).is_empty());
+    // sand put down over a gap falls too
+    v.set(c(15), SAND);
+    v.settle_falling(c(15));
+    assert_eq!((v.at(c(15)), v.at(c(13))), (AIR, SAND));
+}
+
+#[test]
 fn a_ladder_is_only_as_big_as_its_rails() {
     use crate::blocks::LADDER;
     let mut v = Voxels::empty(1);
