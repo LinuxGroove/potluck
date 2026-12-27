@@ -229,6 +229,25 @@ class Pages:
             return f(page, *rest)
         return re.sub(r"\{\{\s*(.+?)\s*\}\}", one, text)
 
+    MARKET_COUNTS_FROM = 10  # show numbers only once they are worth showing
+
+    def slot_market_counts(self, page):
+        """Creations, plays and remixes from the market copy, or nothing while it's small."""
+        import json
+        path = getattr(self.site, "market_data", None)
+        try:
+            creations = json.loads((path / "creations.json").read_text())
+        except (OSError, ValueError, TypeError, AttributeError):
+            return ""
+        if len(creations) < self.MARKET_COUNTS_FROM:
+            return ""
+        total = lambda k: sum(int(c.get(k) or 0) for c in creations)
+        cells = [(len(creations), "creations shared"), (total("remixes"), "remixes"), (total("plays"), "plays"), (total("stars"), "stars given")]
+        link = self.site.rel(page, "market/index.html")
+        tiles = "".join(f"<a href=\"{link}\"><b>{n:,}</b><span>{label}</span></a>" for n, label in cells if n)
+        return (f'<div class="counts market-counts">{tiles}</div>'
+                '<p class="muted fine">From the market, counting what is checked for all ages.</p>')
+
     def slot_count(self, page, what):
         cat = self.cat
         n = {
