@@ -17,6 +17,7 @@ local Duck = world.creature {
 	speed = 1.8,
 	count = 1,
 	home = "creek",
+	paddles = true,
 	-- quacks now and then by itself, and hops when bopped
 	behaviors = {
 		chatter = if knobs.quack then { "Quack!", "Quack quack." } else nil,
@@ -43,6 +44,7 @@ local Duckling = world.creature {
 	speed = 2.2,
 	count = math.floor(knobs.ducklings),
 	home = "creek",
+	paddles = true,
 	behaviors = { chatter = { "Peep!" }, sound = "chirp", hop_when_hit = 0.4 },
 	body = {
 		{ "body", size = { 0.28, 0.22, 0.34 }, at = { 0, 0.2, 0 }, color = "#f2d14b" },

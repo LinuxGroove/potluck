@@ -6315,6 +6315,58 @@ end)
     assert!(creatures::in_water(&voxels, b.pos, b.half) && b.pos.y + b.half.y + 0.4 >= (ground + 1) as f32, "ridden at {}", b.pos);
 }
 
+/// world 0.56: a paddler (a duck) rides low on the water's top without
+/// bobbing and walks out onto the bank; a wader (a crab) stays on the bottom.
+#[test]
+fn paddlers_ride_the_top_and_waders_stay_on_the_bottom() {
+    home();
+    let mut voxels = world();
+    let (mid, ground) = pad(&mut voxels);
+    for x in mid.x - 6..=mid.x + 6 {
+        for z in mid.z - 6..=mid.z + 6 {
+            for y in ground - 3..=ground {
+                voxels.set(IVec3::new(x, y, z), crate::blocks::WATER);
+            }
+        }
+    }
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    let code = format!(
+        r#"
+local world = require("@potluck/world@0.56")
+local Duck = world.creature {{ name = "Duck", count = 0, paddles = true, speed = 2, body = {{ {{ "body", size = {{ 0.5, 0.9, 0.7 }} }} }} }}
+local Crab = world.creature {{ name = "Crab", count = 0, wades = true, speed = 2, body = {{ {{ "body", size = {{ 0.7, 0.5, 0.5 }} }} }} }}
+world.after(0.1, function()
+	world.spawn(Duck, vector.create({x}, {y}, {z}))
+	world.spawn(Crab, vector.create({x} + 1, {y}, {z}))
+end)
+"#,
+        x = mid.x as f32 + 0.5,
+        y = ground as f32 + 2.0,
+        z = mid.z as f32 + 0.5,
+    );
+    scripts.start(&creation(&code), &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    let mut ids: Vec<u64> = herd.bodies.keys().copied().collect();
+    ids.sort_by(|a, b| herd.bodies[a].pos.x.total_cmp(&herd.bodies[b].pos.x));
+    let (duck, crab) = (ids[0], ids[1]);
+    assert!(herd.bodies[&duck].paddles && herd.bodies[&crab].wades);
+    let mut rng = Rng::new(5);
+    for i in 0..1200 {
+        creatures::step(&mut herd, &voxels, 0.05, &mut rng);
+        let (d, c) = (&herd.bodies[&duck], &herd.bodies[&crab]);
+        if i > 100 && d.pos.x.abs() < 1.0e6 && (d.pos.x - mid.x as f32).abs() < 5.5 && (d.pos.z - mid.z as f32).abs() < 5.5 {
+            // low in the water, its belly under the top, never sunk or lifted clear
+            let level = (ground + 1) as f32 - 0.35 * d.half.y;
+            assert!((d.pos.y - level).abs() < 0.15, "duck at {} not {level}", d.pos.y);
+            assert!(d.vel.y.abs() < 1.0, "no bob: {}", d.vel.y);
+        }
+        if i > 100 && (c.pos.x - mid.x as f32).abs() < 5.5 && (c.pos.z - mid.z as f32).abs() < 5.5 {
+            assert!(c.pos.y < (ground - 2) as f32, "crab floated to {}", c.pos.y);
+        }
+    }
+}
+
 /// world 0.9: fliers float with no gravity and ease into the climb they're
 /// told (a rider's view never jolts), riders steer them only in the air, and
 /// a creature can become another kind of the same creation.

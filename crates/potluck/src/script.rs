@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 55), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 19), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 2), ("shop", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 56), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 19), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 2), ("shop", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -343,6 +343,10 @@ pub struct KindDef {
     pub swims: bool,
     /// Rides the surface of the water, as a boat (world 0.35); it swims too.
     pub floats: bool,
+    /// Walks on land and paddles on the water's top, as a duck (world 0.53).
+    pub paddles: bool,
+    /// Walks on the bottom under water instead of floating up, as a crab (world 0.53).
+    pub wades: bool,
     pub count: u32,
     pub home: Vec3,
     /// `home = "here"` (world 0.21): each one's home is wherever it was
@@ -1218,7 +1222,7 @@ struct LoadState {
 
 /// The fields of a creature's kind that another creation can borrow: how it
 /// looks and moves, never what it does.
-const BORROWED: [&str; 12] = ["name", "body", "size", "speed", "rideable", "seat", "flies", "swims", "floats", "steer", "doors", "clip"];
+const BORROWED: [&str; 14] = ["name", "body", "size", "speed", "rideable", "seat", "flies", "swims", "floats", "paddles", "wades", "steer", "doors", "clip"];
 
 pub struct Vm {
     pub(crate) lua: Lua,
@@ -1968,6 +1972,8 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         flies: def.get::<Option<bool>>("flies")?.unwrap_or(false),
         swims: floats || def.get::<Option<bool>>("swims")?.unwrap_or(false),
         floats,
+        paddles: def.get::<Option<bool>>("paddles")?.unwrap_or(false) && !floats,
+        wades: def.get::<Option<bool>>("wades")?.unwrap_or(false),
         steer: def.get::<Option<bool>>("steer")?.unwrap_or(true),
         doors: def.get::<Option<bool>>("doors")?.unwrap_or(false),
         clip: def.get::<Option<String>>("clip")?.filter(|c| !c.is_empty()).map(|c| c.chars().take(20).collect()),
