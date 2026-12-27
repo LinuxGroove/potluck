@@ -3642,6 +3642,7 @@ print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     app.world_mut().resource_mut::<Library>().list.insert("test".into(), c.clone());
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
         let mut herd = w.resource_mut::<Herd>();
@@ -3801,6 +3802,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default()).insert_resource(Controls::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let c = creation(code);
     app.world_mut().resource_mut::<Library>().list.insert("test".into(), c.clone());
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
@@ -4792,6 +4794,37 @@ fn the_view_behind_the_title_and_its_menus_stands_still() {
 }
 
 #[test]
+fn the_storys_first_goal_waits_until_the_player_is_in_the_world() {
+    use crate::player::Me;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen, Toasts, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let story = Library::load().list.remove("luck-of-the-pot").expect("the base game has its story");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { name: "Wren".into(), ..default() }).insert_resource(Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<Toasts>();
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| s.start(&story, &mut w.resource_mut::<Herd>()).unwrap());
+    let mut play = |screen: Screen, in_world: bool| {
+        app.world_mut().resource_mut::<Focus>().screen = screen;
+        app.world_mut().resource_mut::<WorldInfo>().in_world = in_world;
+        for _ in 0..120 {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(50));
+            app.world_mut().run_system_once(crate::player::walk).unwrap();
+            app.world_mut().run_system_once(crate::game::title_view).unwrap();
+            app.world_mut().run_system_once(crate::game::host_step).unwrap();
+        }
+        app.world().resource::<Toasts>().0.iter().map(|t| t.0.clone()).collect::<Vec<_>>()
+    };
+    let title = play(Screen::Title, false);
+    assert!(!title.iter().any(|t| t.starts_with("Goal")), "{title:?}");
+    let world = play(Screen::Playing, true);
+    assert!(world.contains(&"Goal: A Letter for You".to_string()), "{world:?}");
+}
+
+#[test]
 fn gloomlings_come_out_at_night_nip_and_keep_away_from_light() {
     home();
     let gloomlings = Library::load().list.remove("gloomlings").expect("the base game has the gloomlings");
@@ -5453,6 +5486,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
         let mut herd = w.resource_mut::<Herd>();
         s.start(&creation(HEARS_BLOCKS), &mut herd).unwrap();
@@ -11447,6 +11481,7 @@ fn everyone_in_bed_at_night_brings_the_morning() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
     app.world_mut().resource_mut::<Voxels>().place(at, crate::blocks::by_name("Blue bed").unwrap());
     let my_id = app.world().resource::<crate::net::Net>().my_id;
@@ -12192,6 +12227,7 @@ fn signs_pots_frames_and_shelves_hold_what_is_put_on_them() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
     let (pot, sign, frame) = (at, at + IVec3::Z, at - IVec3::Z);
     {

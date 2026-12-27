@@ -12,6 +12,7 @@
 use bevy::prelude::*;
 
 use crate::blocks;
+use crate::creations::Library;
 use crate::goals;
 use crate::player::Me;
 use crate::settings::Settings;
@@ -67,15 +68,20 @@ fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Assets<St
 
 /// Which open goal, if any, leads the arrows on: the first undone, open
 /// goal with a place, in the book's order (so the story's list order rules).
-/// `all` takes guild quests' too (a goal whose group isn't Story).
-fn target(me: &Me, story_arrows: &str) -> Option<(Vec3, f32)> {
+/// `all` takes guild quests' too (a goal whose group isn't Story). Only
+/// goals of the world being played count (`goals::here`): in a mini game
+/// that's its own, if it has any with a place.
+fn target(me: &Me, lib: &Library, story_arrows: &str) -> Option<(Vec3, f32)> {
+    if story_arrows == "off" {
+        return None;
+    }
     let done = me.done.as_ref()?;
     for l in goals::all() {
         let Some((at, spread)) = l.goal.at else { continue };
-        if done.contains(&l.key) {
+        if done.contains(&l.key) || !goals::here(&l, lib) {
             continue;
         }
-        if story_arrows != "all" && !l.goal.group.starts_with("Story") {
+        if story_arrows != "all" && !l.goal.group.starts_with("Story") && !lib.minigame_running() {
             continue;
         }
         if !goals::open(&l, done) {
@@ -92,6 +98,7 @@ pub fn draw(
     me: Res<Me>,
     focus: Res<Focus>,
     settings: Res<Settings>,
+    lib: Res<Library>,
     voxels: Option<Res<Voxels>>,
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -108,7 +115,7 @@ pub fn draw(
     let mat = made.get_or_insert_with(|| (make(&mut commands, &mut meshes, &mut mats), vec![])).0.clone();
     let _ = mat;
     let Some(voxels) = voxels else { return };
-    let Some((to, spread)) = target(&me, &settings.story_arrows) else {
+    let Some((to, spread)) = target(&me, &lib, &settings.story_arrows) else {
         for (_, _, mut v) in &mut arrows {
             *v = Visibility::Hidden;
         }
@@ -153,6 +160,31 @@ pub fn draw(
 }
 
 /// The goals screen says which open goal the arrows point at, if any.
-pub fn hint(me: &Me, settings: &Settings) -> Option<String> {
-    target(me, &settings.story_arrows).map(|_| "Follow the arrows on the ground.".to_string())
+pub fn hint(me: &Me, lib: &Library, settings: &Settings) -> Option<String> {
+    target(me, lib, &settings.story_arrows).map(|_| "Follow the arrows on the ground.".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrows_keep_to_the_story_and_out_of_mini_games() {
+        let goal = |group: &str| goals::Goal { id: "a".into(), title: "A".into(), text: String::new(), group: group.into(), after: String::new(), xp: 0, at: Some((Vec3::ONE, 0.0)) };
+        goals::set("story-arrows-test", vec![goal("Story")]);
+        let mut me = Me::default();
+        me.done = Some(Default::default());
+        let mut lib = Library::default();
+        assert!(target(&me, &lib, "main").is_none(), "the story isn't in this world");
+        lib.running = vec!["story-arrows-test".into()];
+        assert!(target(&me, &lib, "main").is_some());
+        assert!(target(&me, &lib, "off").is_none());
+        lib.running.push("bedwars".into());
+        assert!(target(&me, &lib, "all").is_none(), "a mini game with nowhere to point");
+        // a game that points somewhere itself has its arrows
+        goals::set("bedwars", vec![goal("Rounds")]);
+        assert!(target(&me, &lib, "main").is_some());
+        goals::forget("bedwars");
+        goals::forget("story-arrows-test");
+    }
 }
