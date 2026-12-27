@@ -15130,3 +15130,29 @@ fn morning_mist_gathers_in_woods_and_burns_off() {
     assert_eq!(mist_in(0.0, 1.0), 0.0);
     assert!(mist_in(0.3, 1.0) > mist_in(0.5, 1.0));
 }
+
+/// Prints each ore's share of the stone, by seed and for the first few
+/// blocks under the ground: `cargo test -p potluck --lib ore_shares -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn ore_shares() {
+    use crate::blocks::*;
+    use crate::underground::carve;
+    let ores = [COAL_ORE, COPPER_ORE, IRON_ORE, GOLD_ORE, CRYSTAL_ORE, MOONSILVER_ORE];
+    for seed in [1u32, 26, 77, 1234] {
+        for (label, lo, hi) in [("shallow -10..40", -10, 40), ("all -127..60", -127, 60)] {
+            let mut n = [0u32; 6];
+            let mut stone = 0u32;
+            for z in 0..192 {
+                for x in 0..192 {
+                    for y in lo..=hi {
+                        let b = carve(seed, x, y, z, 64, STONE);
+                        if b == STONE { stone += 1; }
+                        if let Some(i) = ores.iter().position(|o| *o == b) { n[i] += 1; stone += 1; }
+                    }
+                }
+            }
+            println!("seed {seed} {label}: stone {stone} coal {} copper {} iron {} gold {} crystal {} moonsilver {}", n[0], n[1], n[2], n[3], n[4], n[5]);
+        }
+    }
+}
