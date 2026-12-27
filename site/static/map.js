@@ -130,7 +130,7 @@
     ctx.imageSmoothingEnabled = s < 1;
     for (var ty = y0; ty <= y1; ty++) {
       for (var tx = x0; tx <= x1; tx++) {
-        if (tx < 0 || ty < 0 || tx * span >= info.bounds[2] + span || ty * span >= info.bounds[3] + span) continue;
+        if ((tx + 1) * span <= info.bounds[0] || (ty + 1) * span <= info.bounds[1] || tx * span >= info.bounds[2] + span || ty * span >= info.bounds[3] + span) continue;
         var t = tile(z, tx, ty);
         if (!t.ok) continue;
         var px = Math.round((tx * span - view.x) * s + cv.width / 2), py = Math.round((ty * span - view.z) * s + cv.height / 2);
@@ -150,8 +150,8 @@
   var clamp = function () {
     if (!info) return;
     view.s = Math.max(MIN, Math.min(MAX, view.s));
-    view.x = Math.max(-256, Math.min(info.bounds[2] + 256, view.x));
-    view.z = Math.max(-256, Math.min(info.bounds[3] + 256, view.z));
+    view.x = Math.max(info.bounds[0] - 256, Math.min(info.bounds[2] + 256, view.x));
+    view.z = Math.max(info.bounds[1] - 256, Math.min(info.bounds[3] + 256, view.z));
     dirty = true;
   };
   var zoomAt = function (f, cx, cy) {
