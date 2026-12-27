@@ -401,7 +401,10 @@ world.on("player_joined", function(p)
 	pay(p, 0)
 	if not did(p, "arrive") then
 		tell(p, "You arrived with a letter in your pocket: 'To the bearer — the Guild Hall of the Open Hand, Luck of the Pot Town. Ask for Ellin.' Follow the golden arrows.")
-		advance(p, "arrive")
+		-- a moment later, once they can see it
+		world.after(2, function()
+			advance(p, "arrive")
+		end)
 	end
 end)
 

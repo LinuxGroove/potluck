@@ -15,8 +15,8 @@ use super::{Clock, Gloom, NotRaytraced, Sun};
 use crate::noise::smooth;
 use crate::player::MainCamera;
 
-/// Inside the camera's reach (900); the clouds have faded out before it.
-pub const RADIUS: f32 = 870.0;
+/// Past the last of the clouds.
+pub const RADIUS: f32 = 3800.0;
 /// Rings from straight down to straight up, closest round the horizon.
 const RINGS: u32 = 32;
 const SEGS: u32 = 64;

@@ -551,7 +551,7 @@ pub fn host_step(
     mut shots: ResMut<crate::shots::Shots>,
     mut beds: ResMut<Beds>,
     mut presses: Local<std::collections::HashMap<u32, (f32, f64)>>,
-    chat: Res<crate::chat::Chat>,
+    (chat, info): (Res<crate::chat::Chat>, Option<Res<WorldInfo>>),
 ) {
     if matches!(net.role, Role::Client(_)) {
         // the host hears about this player's blocks from the blocks themselves
@@ -569,7 +569,10 @@ pub fn host_step(
     scripts.tick_weather(dt);
     let my_id = net.my_id;
     let mut players = vec![];
-    if let Some(me) = &me {
+    // behind the title nobody's playing yet: what greets a player (a story's
+    // letter, its first goal) waits till they're in the world
+    let playing = info.is_none_or(|i| i.in_world);
+    if let Some(me) = me.as_ref().filter(|_| playing) {
         players.push(PlayerInfo { id: my_id, name: settings.name.clone(), pos: me.pos });
     }
     players.extend(net.remote_players().into_iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
@@ -3626,15 +3629,23 @@ pub fn share_results(
     }
 }
 
-/// On the title screen the view sways slowly over the Green, from above the
-/// hill so no trunk or roof fills the picture (the spot a new player stands
-/// on has trees and a deck beside it).
-pub fn title_view(focus: Res<Focus>, time: Res<Time>, mut me: ResMut<Me>) {
-    if focus.screen == Screen::Title {
+/// Behind the title and the menus opened from it the view stands still over
+/// the Green, from above the hill so no trunk or roof fills the picture (the
+/// spot a new player stands on has trees and a deck beside it). It runs
+/// after `player::walk`, whose pull down it undoes: before it, the view hung
+/// a frame's fall lower, more on a slow frame than a quick one, and shook.
+pub fn title_view(focus: Res<Focus>, info: Res<WorldInfo>, mut me: ResMut<Me>) {
+    if !info.in_world {
+        // the next world's goals and level are news of their own
+        (me.done, me.done_seen, me.level_seen) = (None, None, None);
+    }
+    let behind = !info.in_world && focus.screen != Screen::Playing && !focus.screen.mirror();
+    if focus.screen == Screen::Title || behind {
         let s = crate::world::START;
         me.pos = Vec3::new(s.x + 0.5, 36.0, s.z + 0.5);
-        me.pitch = -0.14;
-        me.yaw = (time.elapsed_secs() * 0.05).sin() * 0.2;
+        (me.vel, me.fall_from, me.step_lag) = (Vec3::ZERO, me.pos.y, 0.0);
+        (me.in_water, me.under_water) = (false, false);
+        (me.yaw, me.pitch) = (0.0, -0.14);
     }
 }
 

@@ -1402,7 +1402,7 @@ pub fn build(
         if me.knock(dt, KNOCK) {
             me.swing(Swing::Strike);
         }
-    } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::tuft_here(hit.block.x, hit.block.y, hit.block.z) {
+    } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::foliage::grows(hit.block.x, hit.block.y, hit.block.z) {
         // the grass and snow lying on top break at once, and the block under
         // them takes another go; the tuft now and then gives a seed
         let mut note = voxels.notes.get(&hit.block).cloned().unwrap_or_default();

@@ -15,6 +15,7 @@ use bevy::pbr::{AtmosphereSettings, DistanceFog, FogFalloff,ScreenSpaceAmbientOc
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
+pub mod aurora;
 pub mod clouds;
 pub mod dome;
 pub mod fall;
@@ -356,13 +357,51 @@ impl bevy::pbr::MaterialExtension for Rim {
     }
 }
 
+/// Grass, plants and leaves: the standard material, brighter and yellower
+/// the more nearly the sun is behind them (`leaves.wesl`), as light comes
+/// through a leaf. Bindless as `Rim` is. How much comes through is the
+/// material's `thickness`, which nothing else reads. The wind is here too, in the vertex
+/// shader. Ray traced, blocks are drawn deferred, so only the wind applies.
+pub type LeafMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, LeafLight>;
+
+const LEAF_LIGHT: Handle<Shader> = bevy::asset::uuid_handle!("7d1c52b8-0f3e-4a6d-8b27-94c1e6a5f013");
+
+#[derive(Asset, bevy::render::render_resource::AsBindGroup, Reflect, Debug, Clone, Default)]
+#[bindless(index_table(range(50..51), binding(100)))]
+pub struct LeafLight {}
+
+impl bevy::pbr::MaterialExtension for LeafLight {
+    fn vertex_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+
+    // shadows and depth sway with the picture
+    fn prepass_vertex_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+
+    fn deferred_vertex_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+}
+
+/// The leaves' shader and material, for the game (not the server).
+pub fn add_leaves(app: &mut App) {
+    bevy::asset::load_internal_asset!(app, LEAF_LIGHT, "render/leaves.wesl", Shader::from_wesl);
+    app.add_plugins(MaterialPlugin::<LeafMaterial>::default());
+}
+
 /// The rim's shader and material, for the game (not the server).
 pub fn add_rim(app: &mut App) {
     bevy::asset::load_internal_asset!(app, RIM, "render/rim.wesl", Shader::from_wesl);
     app.add_plugins(MaterialPlugin::<RimMaterial>::default());
 }
 
-pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut Assets<StandardMaterial>, waters: &mut Assets<WaterMaterial>, rt: Raytraced, tier: Tier) -> BlockMaterials {
+pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut Assets<StandardMaterial>, waters: &mut Assets<WaterMaterial>, leaves: &mut Assets<LeafMaterial>, rt: Raytraced, tier: Tier) -> BlockMaterials {
     let solid = StandardMaterial {
         base_color_texture: Some(atlas.color.clone()),
         normal_map_texture: Some(atlas.normal.clone()),
@@ -411,8 +450,13 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     };
     // seen from both sides but lit the same from either (`double_sided` would
     // flip the normal): grass and plants are lit as the ground is, and flipped
-    // ones went nearly black beside pale neighbors
-    let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: false, cull_mode: None, ..solid.clone() };
+    // ones went nearly black beside pale neighbors. Ray traced, each blade's
+    // normal is its own face's (`MeshData::face_normals`), so there it has to
+    // flip, or half of them face into the ground and go black
+    let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: rt.0, cull_mode: None, ..solid.clone() };
+    // (alpha to coverage smooths their edges on Low and Medium, but no eye
+    // or count of flickering dots could tell, and it cost 4 ms at 1440p)
+    let lit = [0.0, 0.25].map(|through| leaves.add(LeafMaterial { base: StandardMaterial { thickness: through, ..cutout.clone() }, extension: LeafLight {} }));
     // water reflects about 2% straight on (reflectance 0.35); its colour and
     // how see-through it is come from its depth (`mesh::water_tint`), and the
     // water tile's bumps ripple the reflections
@@ -446,7 +490,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // stained glass: its tile's color laid over what's behind, with a
     // glassy shine
     let tinted = StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, perceptual_roughness: 0.15, reflectance: 0.5, ..solid.clone() };
-    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made)], canopy, water: own, lamps }
+    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made)], lit, canopy, water: own, lamps }
 }
 
 /// How strongly a creation's light glows in its picture's colors on Medium
@@ -530,6 +574,13 @@ const MENU_BLUR: Handle<Shader> = bevy::asset::uuid_handle!("6f1d3c2a-8e47-4b9a-
 impl bevy::core_pipeline::fullscreen_material::FullscreenMaterial for MenuBlur {
     fn fragment_shader() -> bevy::shader::ShaderRef {
         MENU_BLUR.into()
+    }
+
+    /// After the bloom, always: with neither said to come first, the two
+    /// swapped places from frame to frame and the picture flickered.
+    fn schedule_configs(system: bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::BoxedSystem>) -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::BoxedSystem> {
+        use bevy::core_pipeline::{Core3dSystems, tonemapping::tonemapping};
+        system.in_set(Core3dSystems::PostProcess).after(bevy::post_process::bloom::bloom).before(tonemapping)
     }
 }
 
@@ -642,7 +693,12 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         }
         let table = std::env::var("POTLUCK_MEDIUM").ok().and_then(|n| n.parse::<u32>().ok()).unwrap_or(256).clamp(16, 256);
         // past the island is sea, not the beige ground under Earth's sky
-        let mut air = Atmosphere::earth(media.add(ScatteringMedium::earth(table, table)));
+        let mut earth = ScatteringMedium::earth(table, table);
+        // a cleaner blue overhead than Earth's, going to pale at the horizon
+        earth.terms[0].scattering *= Vec3::new(0.85, 0.82, 1.15);
+        earth.terms[1].scattering *= 3.0;
+        earth.terms[2].absorption *= 0.9;
+        let mut air = Atmosphere::earth(media.add(earth));
         air.ground_albedo = Vec3::new(0.02, 0.07, 0.11);
         commands.spawn(air);
     }
@@ -740,7 +796,8 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
     let mut sun = commands.spawn((
         DirectionalLight { shadow_maps_enabled: !rt.0, illuminance: lux::RAW_SUNLIGHT, ..default() },
         cascades,
-        SunDisk::EARTH,
+        // bigger than life, as a storybook's is
+        SunDisk { angular_size: SunDisk::EARTH.angular_size * 4.0, intensity: SUN_DISK },
         Transform::default(),
         Sun,
         // hidden chunks that still shade what's seen (`mesh::cull`)
@@ -1039,8 +1096,8 @@ pub fn sky(
         // out as the sun reaches the horizon, leaving its glow; at night the
         // light is the moon's, which `stars` draws itself
         if let Some(mut disk) = disk {
-            let on = crate::noise::smooth(0.0, 0.02, up);
-            if (disk.intensity - on).abs() > 0.01 || (on == 0.0) != (disk.intensity == 0.0) {
+            let on = SUN_DISK * crate::noise::smooth(0.0, 0.02, up);
+            if (disk.intensity - on).abs() > 0.002 || (on == 0.0) != (disk.intensity == 0.0) {
                 disk.intensity = on;
             }
         }
@@ -1063,6 +1120,10 @@ pub fn sky(
             }
             if !medium {
                 l.illuminance *= 1.0 - 0.75 * low;
+            } else if !rt.0 {
+                // a warm sun, against shade that takes the sky's blue
+                let c = l.color.to_linear();
+                l.color = Color::linear_rgb(c.red * 1.1, c.green * (1.0 - 0.05 * low), c.blue * (0.88 + 0.06 * low));
             }
         } else {
             // moonlight: cool, and dim enough to look like night, coming in
@@ -1078,21 +1139,23 @@ pub fn sky(
         // the haze sits on the ground round the player, thickest at dawn and dusk
         t.translation = Vec3::new(me.pos.x, (me.pos.y - 20.0).max(0.0) + HAZE.y * 0.5, me.pos.z);
         let low_sun = 1.0 - (up.abs() * 2.5).min(1.0);
-        v.density_factor = if me.under_water { 0.0 } else { (0.0025 + 0.0055 * low_sun) * haze_lit };
+        v.density_factor = if me.under_water { 0.0 } else { (0.0043 + 0.006 * low_sun) * haze_lit };
     }
     if let Ok((mut ex, mut fog, mut proj, mut grade, env)) = cam.single_mut() {
         // the day's grade: golden and a little richer as the sun goes down,
         // cool and quieter at night, plain at noon
         let golden = low * day;
         let night = 1.0 - day;
-        // by day a touch warm and bright, with the shadows opened a little
-        // a little, so the world reads cheerful and painted, not murky
-        grade.global.temperature = 0.02 * day + 0.035 * golden - 0.03 * night;
-        grade.global.tint = 0.015 * golden;
-        grade.global.post_saturation = 1.0 + 0.08 * day + 0.12 * golden - 0.18 * night;
+        // by day bright and clean, with the shadows opened a little, so the
+        // world reads cheerful and painted, not murky; a little rose in the
+        // evening, but only in the light, never over everything
+        grade.global.temperature = 0.05 * golden - 0.03 * night;
+        grade.global.tint = 0.012 * (day - golden) + 0.008 * golden;
+        grade.global.post_saturation = 1.0 + 0.04 * day + 0.16 * golden - 0.16 * night;
+        grade.midtones.contrast = 1.0 + 0.06 * day;
         grade.shadows.lift = 0.005 * (day - golden) - 0.008 * golden;
         grade.shadows.saturation = 1.0 + 0.1 * day;
-        grade.highlights.gain = 1.0 + 0.04 * golden;
+        grade.highlights.gain = 1.0 + 0.06 * day;
         // an overcast day is a little greyer and cooler
         grade.global.post_saturation *= 1.0 - 0.22 * gloom.cover;
         grade.global.temperature -= 0.025 * gloom.cover * day;
@@ -1167,10 +1230,20 @@ pub fn sky(
     // cloud the sky's light is grey and comes from everywhere, so more of
     // it is fill; lightning lights everything for a moment
     let grey_fill = gloom.cover * (1.0 - gloom.sun);
-    ambient.brightness = if medium { 40.0 + 1310.0 * day * (1.0 - below) * (1.0 + 1.2 * grey_fill) } else { 160.0 + 5940.0 * day * (1.0 - below) * (1.0 + 0.9 * grey_fill) };
+    ambient.brightness = if medium { 52.0 + 1298.0 * day * (1.0 - below) * (1.0 + 1.2 * grey_fill) } else { 160.0 + 5940.0 * day * (1.0 - below) * (1.0 + 0.9 * grey_fill) };
     ambient.brightness += gloom.glow * (1.0 - below) * if medium { 2600.0 } else { 9000.0 };
-    let _ = PI;
+    // the shade takes the sky's blue, and a breath of its rose as the sun
+    // goes down
+    let blue = if medium { Vec3::new(0.86, 0.9, 1.0) } else { Vec3::new(0.94, 0.95, 1.0) };
+    let c = blue.lerp(Vec3::new(1.0, 0.8, 0.88), 0.8 * low * day);
+    let c = c.lerp(Vec3::splat(0.9), gloom.cover);
+    ambient.color = Color::srgb(c.x, c.y, c.z);
+    ambient.brightness *= 1.0 + (1.0 - below) * if medium { 0.6 + day * (0.1 + 0.2 * low) } else { 0.15 * day };
 }
+
+/// How bright the sun's disc is, to the real one's: it's drawn four times as
+/// wide, and would flood the picture at full strength.
+const SUN_DISK: f32 = 0.12;
 
 /// How wet the world is after rain, 0 to 1: it soaks in over half a minute
 /// of rain and dries over a few minutes after.

@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::morph::{MeshMorphWeights, MorphAttributes, MorphWeights};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::tasks::ComputeTaskPool;
@@ -17,20 +16,16 @@ use crate::noise::{fbm, hash2, smooth, vnoise};
 use crate::textures::BlockAtlas;
 use crate::world::{Voxels, CHUNK};
 
-/// How thickly grass covers the ground: the share of grass blocks that get a
-/// tuft where it's lush (fewer on the Steam Deck), whether ground cover
-/// near the player casts shadows, and whether leaf fins do. Set from the
-/// lighting tier at start.
+/// How thickly grass covers the ground (thinner on the Steam Deck) and whether
+/// it casts shadows near the player. Set from the lighting tier at start.
 #[derive(Resource, Clone, Copy)]
 pub struct Cover {
     pub density: f32,
     pub shadows: bool,
-    /// Off on Low, where a forest's fins cost its shadow pass nearly half
-    /// (6 of 13.6 ms on the p16g3's Intel chip): there trees' shadows are
-    /// their leaf blocks', and the fins go in with the ground cover
-    pub fin_shadows: bool,
     /// What's left out, for measuring what each costs:
-    /// `POTLUCK_OFF=tufts,fins,lips,wind,lod,sky` (lod: every chunk in
+    /// `POTLUCK_OFF=tufts,fins,lips,wind,lod,sky` (tufts: standing grass;
+    /// fins: the bunches of leaves in a leaf block; far: those far off;
+    /// lod: every chunk in
     /// full; sky: no darker rooms under roofs).
     pub off: Off,
     /// How far into autumn and winter the land is (`sky::Weather`), in
@@ -82,6 +77,7 @@ pub const SEASON_STEP: f32 = 0.25;
 pub struct Off {
     pub tufts: bool,
     pub fins: bool,
+    pub far: bool,
     pub lips: bool,
     pub wind: bool,
     pub lod: bool,
@@ -101,13 +97,13 @@ impl Off {
     fn from_env() -> Self {
         let v = std::env::var("POTLUCK_OFF").unwrap_or_default();
         let has = |w: &str| v.split(',').any(|o| o.trim() == w);
-        Off { tufts: has("tufts"), fins: has("fins"), lips: has("lips"), wind: has("wind"), lod: has("lod"), sky: has("sky"), rtleaves: has("rtleaves"), rtsolid: has("rtsolid"), pack: has("pack"), cull: has("cull") }
+        Off { tufts: has("tufts"), fins: has("fins"), far: has("far"), lips: has("lips"), wind: has("wind"), lod: has("lod"), sky: has("sky"), rtleaves: has("rtleaves"), rtsolid: has("rtsolid"), pack: has("pack"), cull: has("cull") }
     }
 }
 
 impl Default for Cover {
     fn default() -> Self {
-        Cover { density: 1.0, shadows: true, fin_shadows: true, off: Off::default(), autumn: 0.0, winter: 0.0, thin: None }
+        Cover { density: 1.0, shadows: true, off: Off::default(), autumn: 0.0, winter: 0.0, thin: None }
     }
 }
 
@@ -119,7 +115,7 @@ impl Cover {
             Tier::Medium => (0.8, false),
             Tier::High | Tier::Ultra => (1.0, true),
         };
-        Cover { density, shadows, fin_shadows: tier != Tier::Low, off: Off::from_env(), autumn: 0.0, winter: 0.0, thin: None }
+        Cover { density, shadows, off: Off::from_env(), autumn: 0.0, winter: 0.0, thin: None }
     }
 }
 
@@ -138,9 +134,9 @@ pub fn seasons(weather: Res<crate::sky::Weather>, mut cover: ResMut<Cover>, mut 
 }
 
 /// How much detail a chunk's meshes carry, by how far it is from the player.
-/// Near, everything, swaying in the wind; further out, fewer, wider tufts
-/// that keep still, and past the middle distance no leaf fins; furthest, no
-/// tufts either. Out there each would be a few pixels, and tiny triangles
+/// Near, everything, swaying in the wind; further out, fewer, wider clumps of
+/// grass that keep still and fewer bunches in each leaf block; furthest,
+/// neither. Out there each would be a few pixels, and tiny triangles
 /// are what cards draw slowest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Detail {
@@ -175,16 +171,6 @@ impl Detail {
         }
         Detail::Distant
     }
-
-    /// The share of tufts kept.
-    fn tufts(self) -> f32 {
-        match self {
-            Detail::Near => 1.0,
-            Detail::Mid => 0.5,
-            Detail::Far => 0.2,
-            Detail::Distant => 0.0,
-        }
-    }
 }
 
 /// The colour grass takes where it grows: lush green across most of the
@@ -192,7 +178,7 @@ impl Detail {
 /// shifted by the climate there (`climate_tint`).
 pub fn grass_tint(climate: Vec3, x: f32, z: f32) -> Vec3 {
     let dry = smooth(0.45, 0.72, fbm(x / 41.0, z / 41.0, 317, 3));
-    Vec3::new(0.92, 1.04, 0.9).lerp(Vec3::new(1.16, 1.05, 0.64), dry) * (0.93 + 0.14 * vnoise(x / 5.0, z / 5.0, 319)) * climate
+    Vec3::new(0.92, 1.04, 0.9).lerp(Vec3::new(1.16, 1.05, 0.64), dry) * (0.93 + 0.14 * vnoise(x / 5.0, z / 5.0, 319)) * climate * foliage::drift_tint(x, z)
 }
 
 /// How a place's climate shifts the green of what grows there: yellower
@@ -239,7 +225,7 @@ pub fn leaf_tile(id: BlockId, x: i32, y: i32, z: i32, autumn: f32, winter: f32, 
         };
     }
     // evergreens keep their colour; the rest turn, a few blocks at a time
-    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS | blocks::MAHOGANY_LEAVES | blocks::DUSKWOOD_LEAVES) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
+    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS | blocks::MAHOGANY_LEAVES | blocks::DUSKWOOD_LEAVES) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= (autumn * 0.92).max(winter) {
         return None;
     }
     if id == BIRCH_LEAVES || id == blocks::WILLOW_LEAVES {
@@ -299,42 +285,19 @@ pub struct MeshData {
     col: Vec<[f32; 4]>,
     tan: Vec<[f32; 4]>,
     idx: Vec<u32>,
-    /// How far each vertex moves in the wind (plant tips; zero elsewhere).
-    sway: Vec<Vec3>,
+    /// How far each vertex moves in the wind (plant tips), or `SURF` and the
+    /// way it faces; zero elsewhere.
+    sway: Vec<f32>,
     /// How much of the sky each vertex sees (`Sky`), 1 until worked out.
     sky: Vec<f32>,
 }
 
-/// Plants sway in a breeze. Each plant's tip has a sway (how far and which
-/// way it can move), shaped by a wave running across the island into the
-/// morph targets of its chunk's mesh; `wind` moves the wave along with time,
-/// so gusts roll over the fields without any mesh being rebuilt. All morph
-/// targets share one buffer that some cards bind 128 MiB of at most, so only
-/// chunks near the player sway (`Detail::Near`).
-const WAVE: (Vec2, f32) = (Vec2::new(0.13, 0.06), 1.3);
-/// Which way the wind blows, mostly.
-const WIND: Vec3 = Vec3::new(0.91, 0.0, 0.41);
-const WIND_TARGETS: usize = 3;
-
-/// The entity whose morph weights every swaying mesh follows.
-#[derive(Resource)]
-pub struct Wind(pub Entity);
-
-pub fn spawn_wind(commands: &mut Commands) {
-    let e = commands.spawn(MorphWeights::new(vec![0.0; WIND_TARGETS], None).unwrap()).id();
-    commands.insert_resource(Wind(e));
-}
-
-/// Moves the wave along: plants follow `cos(k . p - w t)`, leaning a little
-/// more in gusts.
-pub fn wind(time: Res<Time>, wind: Option<Res<Wind>>, mut weights: Query<&mut MorphWeights>) {
-    let Some(wind) = wind else { return };
-    let Ok(mut w) = weights.get_mut(wind.0) else { return };
-    let t = time.elapsed_secs();
-    let a = WAVE.1 * t;
-    let gust = 0.6 + 0.4 * (0.21 * t).sin() * (0.13 * t).cos();
-    w.weights_mut().copy_from_slice(&[a.cos(), a.sin(), gust]);
-}
+/// Plants sway in a breeze and the surf laps in and out, in the vertex shader
+/// (`render/leaves.wesl`), which moves each corner by how far it can go: 1 more
+/// than that, kept in its colour's alpha, or this and the way it faces
+/// (`shore_foam`) for the surf. Nothing on the processor moves with them, so
+/// swaying chunks are drawn together like any others.
+const SURF: f32 = 2.0;
 
 impl MeshData {
     /// How many triangle corners it has.
@@ -387,7 +350,7 @@ impl MeshData {
             self.uv.push(uvs[k]);
             self.col.push(tint[k]);
             self.tan.push([t.x, t.y, t.z, w]);
-            self.sway.push(Vec3::ZERO);
+            self.sway.push(0.0);
             self.sky.push(1.0);
         }
         if flip {
@@ -398,38 +361,25 @@ impl MeshData {
     }
 
     /// Lets the last quad's top edge (its last two corners) move `d` in the wind.
-    fn sway_top(&mut self, d: Vec3) {
+    fn sway_top(&mut self, d: f32) {
         let n = self.sway.len();
         self.sway[n - 2] = d;
         self.sway[n - 1] = d;
     }
 
-    /// The wind's morph targets (see `WAVES`), if anything here sways.
-    fn wind_targets(&self) -> Option<Vec<MorphAttributes>> {
-        if self.sway.iter().all(|d| *d == Vec3::ZERO) {
-            return None;
-        }
-        let mut out = Vec::with_capacity(self.pos.len() * WIND_TARGETS);
-        for t in 0..WIND_TARGETS {
-            for (p, d) in self.pos.iter().zip(&self.sway) {
-                let at = Vec2::new(p[0], p[2]);
-                let f = match t {
-                    0 => WAVE.0.dot(at).cos(),
-                    1 => WAVE.0.dot(at).sin(),
-                    _ => 1.0,
-                };
-                out.push(MorphAttributes::new(*d * f, Vec3::ZERO, Vec3::ZERO));
-            }
-        }
-        Some(out)
+    /// Whether anything here sways.
+    pub fn sways(&self) -> bool {
+        self.sway.iter().any(|&s| s != 0.0)
     }
 
     /// The mesh, with corner shading in its vertex colours and the sky each
     /// corner sees in its second UVs, unless the world is ray traced (which
     /// shades corners and finds the sky itself, and takes only position,
     /// normal, UV and tangent).
-    pub fn into_mesh(self, raytraced: bool) -> Mesh {
-        let targets = self.wind_targets();
+    pub fn into_mesh(mut self, raytraced: bool) -> Mesh {
+        for (c, s) in self.col.iter_mut().zip(&self.sway).filter(|(_, s)| **s != 0.0) {
+            c[3] = 1.0 + s;
+        }
         let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
@@ -437,9 +387,6 @@ impl MeshData {
         if !raytraced {
             m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col);
             m.insert_attribute(Mesh::ATTRIBUTE_UV_1, self.sky.iter().map(|&s| [sky_u(s), 0.5]).collect::<Vec<_>>());
-        }
-        if let Some(t) = targets {
-            m.set_morph_targets(t);
         }
         m.with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tan).with_inserted_indices(Indices::U32(self.idx))
     }
@@ -511,8 +458,9 @@ pub fn stand_in_round(m: &mut MeshData, c: Vec3, id: BlockId) {
 }
 
 pub mod cull;
+pub mod foliage;
 
-pub const LAYERS: usize = 10;
+pub const LAYERS: usize = 11;
 /// The lanterns' layer: glowing blocks that light what's round them.
 pub const GLOW: usize = 4;
 /// The ground cover layer.
@@ -538,8 +486,12 @@ fn light_layer(id: BlockId) -> usize {
     if blocks::is_made(id) { LAMP } else { GLOW }
 }
 
+/// The bunches of leaves crossing in leaf blocks (`foliage::leaves`). They
+/// take shadows and throw none: their hearts, in layer 1, throw the tree's.
+pub const LEAF: usize = 10;
+
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7, 1];
 
 struct Face {
     n: [i32; 3],
@@ -798,12 +750,9 @@ pub(crate) const UNDERWATER: [f32; 3] = [0.25, 0.06, 0.045];
 /// is: the shallows over sand are pale and clear, the deep is dark blue. The
 /// far sea (`render::far`) takes these too, as deep as it is.
 pub fn water_tint(depth: f32) -> [f32; 4] {
-    let t = crate::noise::smooth(0.5, 4.0, depth);
-    let c = Vec3::new(0.16, 0.62, 0.6).lerp(Vec3::new(0.008, 0.05, 0.09), t);
-    // the sea floor's own steps hide a block or two sooner than the colour
-    // darkens, so a bay doesn't show them as pale stairs through the water
-    let hide = crate::noise::smooth(0.5, 2.6, depth);
-    [c.x, c.y, c.z, 0.52 + 0.46 * hide]
+    let t = crate::noise::smooth(0.6, 6.5, depth);
+    let c = Vec3::new(0.08, 0.5, 0.55).lerp(Vec3::new(0.008, 0.09, 0.2), t);
+    [c.x, c.y, c.z, 0.38 + 0.57 * crate::noise::smooth(0.5, 4.5, depth)]
 }
 
 /// Whether the cover on a grass block (its tuft, and the snow on it) has been
@@ -812,16 +761,9 @@ pub fn is_bare(w: &Voxels, p: IVec3) -> bool {
     w.notes.get(&p).is_some_and(|n| n.things.iter().any(|t| t == "bare"))
 }
 
-/// Whether grass at a place may grow a tuft, at the most it ever does (what
-/// can be cleared by hand).
-pub fn tuft_here(x: i32, y: i32, z: i32) -> bool {
-    let lush = fbm(x as f32 / 26.0, z as f32 / 26.0, 311, 3);
-    hash2(x.wrapping_add(y.wrapping_mul(7919)), z, 81) <= 0.3 + 0.7 * smooth(0.28, 0.6, lush)
-}
-
 /// Grass over a grass block: a lip hanging over each open side, so terraces
-/// don't show a line of dirt, and a tuft on most tops, tinted lush or dry by
-/// where it grows.
+/// don't show a line of dirt, and clumps standing on most tops
+/// (`foliage::turf`), tinted lush or dry by where they grow.
 fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, z: i32, cover: Cover, detail: Detail, tints: &Tints) {
     let above = w.get(x, y + 1, z);
     if blocks::is_opaque(above) || blocks::is_water(above) {
@@ -831,60 +773,31 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
     let tint = grass_tint(tints.at(fx + 0.5, fz + 0.5), fx + 0.5, fz + 0.5) * tints.grass;
     let up = [0.0, 1.0, 0.0];
     let lip = BlockAtlas::uv(atlas.tile("grass_lip"));
+    // further out it hangs lower, or a hillside of terraces reads as stripes
+    // of bare dirt
+    let hang = |at: Vec3| match detail {
+        Detail::Near => 0.56 + 0.4 * vnoise(at.x * 0.8 + at.y * 3.1, at.z * 0.8 - at.y * 1.7, 641),
+        Detail::Mid => 0.8,
+        _ => 0.98,
+    };
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         if cover.off.lips || blocks::is_opaque(w.get(x + dx, y, z + dz)) {
             continue;
         }
         let out = Vec3::new(dx as f32, 0.0, dz as f32);
         let side = Vec3::new(-dz as f32, 0.0, dx as f32);
-        let edge = Vec3::new(fx + 0.5, fy + 1.02, fz + 0.5) + out * 0.53;
+        // from the top's very edge, or a dark slit shows behind it from above
+        let edge = Vec3::new(fx + 0.5, fy + 1.002, fz + 0.5) + out * 0.5;
         let (tl, tr) = (edge - side * 0.52, edge + side * 0.52);
-        let down = out * 0.1 - Vec3::Y * 0.42;
+        let down = |at: Vec3| at + out * 0.13 - Vec3::Y * hang(at);
         // lit as if it faced up, like the top it hangs from
-        m.quad_tinted([(tl + down).into(), (tr + down).into(), tr.into(), tl.into()], up, lip, [rgba(tint * 0.72), rgba(tint * 0.72), rgba(tint), rgba(tint)], false);
+        m.quad_tinted([down(tl).into(), down(tr).into(), tr.into(), tl.into()], up, lip, [rgba(tint * 0.72), rgba(tint * 0.72), rgba(tint), rgba(tint)], false);
     }
-    let keep = if cover.off.lod { 1.0 } else { detail.tufts() };
-    // (no tufts in the film camera's way)
-    if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts || is_bare(w, IVec3::new(x, y, z)) || cover.thin.is_some_and(|t| t.holds(x, y + 1, z)) {
+    // (no grass in the film camera's way)
+    if above != AIR || cover.density <= 0.0 || cover.off.tufts || is_bare(w, IVec3::new(x, y, z)) || cover.thin.is_some_and(|t| t.holds(x, y + 1, z)) {
         return;
     }
-    for pass in 0..2 {
-        let hh = |s: i32| hash2(x.wrapping_add(y.wrapping_mul(7919)), z, s + pass * 100);
-        let lush = fbm(fx / 26.0, fz / 26.0, 311, 3);
-        if pass == 1 && (detail != Detail::Near || cover.density < 0.8 || lush < 0.4) {
-            break;
-        }
-        if hh(81) > cover.density * keep * (0.3 + 0.7 * smooth(0.28, 0.6, lush)) {
-            continue;
-        }
-        let field = fbm(fx / 15.0, fz / 15.0, 313, 3);
-        let (kind, scale) = if field > 0.6 && hh(82) < 0.6 {
-            ("tuft_flowers", 1.0)
-        } else if lush > 0.55 && hh(83) < 0.3 {
-            ("tuft_tall", 1.45)
-        } else {
-            ("tuft", 1.0)
-        };
-        let rect = BlockAtlas::uv(atlas.tile(kind));
-        let tall = (0.45 + 0.35 * hh(84)) * (0.75 + 0.5 * lush) * scale;
-        // fewer tufts further out are wider, so the ground looks as covered
-        let hw = (0.5 + 0.12 * hh(85)) * (1.0 / keep).sqrt().min(1.5);
-        let c = Vec3::new(fx + 0.5 + (hh(86) - 0.5) * 0.35, fy + 0.98, fz + 0.5 + (hh(87) - 0.5) * 0.35);
-        let top = Vec3::Y * tall + Vec3::new(hh(88) - 0.5, 0.0, hh(89) - 0.5) * 0.25 * tall;
-        let mut t = tint * (0.88 + 0.22 * hh(91));
-        if kind == "tuft_flowers" {
-            // petals keep their colours
-            t = t.lerp(Vec3::ONE, 0.5);
-        }
-        let a0 = hh(90) * PI;
-        for i in 0..3 {
-            let ang = a0 + i as f32 * PI / 3.0;
-            let d = Vec3::new(ang.cos(), 0.0, ang.sin()) * hw;
-            let (a, b) = (c - d, c + d);
-            m.quad_tinted([a.into(), b.into(), (b + top).into(), (a + top).into()], up, rect, [rgba(t * 0.55), rgba(t * 0.55), rgba(t), rgba(t)], false);
-            m.sway_top(WIND * tall * (0.09 + 0.06 * hh(92 + i)));
-        }
-    }
+    foliage::turf(m, atlas, x, y, z, cover.density, detail, tints);
 }
 
 /// A model's boxes (`blocks::Cuboid`). Each face shows the part of its
@@ -1062,9 +975,13 @@ fn shore_foam(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, 
         m.quad_uv(q, [0.0, 1.0, 0.0], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [[1.0; 4]; 4], false);
         if detail == Detail::Near {
             let n = m.sway.len();
-            for s in &mut m.sway[n - 4..] {
-                *s = d * 0.07;
-            }
+            let facing = match (dx, dz) {
+                (1, _) => 0.0,
+                (-1, _) => 1.0,
+                (_, 1) => 2.0,
+                _ => 3.0,
+            };
+            m.sway[n - 4..].fill(SURF - 1.0 + facing);
         }
     }
     // round a corner of the land that sticks out into the water, the surf
@@ -1076,37 +993,6 @@ fn shore_foam(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, 
             let q = [corner, corner - a * 0.5, corner - a * 0.5 - b * 0.5, corner - b * 0.5].map(|p| p.into());
             m.quad_uv(q, [0.0, 1.0, 0.0], [[u0, v0], [u0 + (u1 - u0) * 0.5, v0], [u0 + (u1 - u0) * 0.5, v0 + (v1 - v0) * 0.5], [u0, v0 + (v1 - v0) * 0.5]], [[1.0; 4]; 4], false);
         }
-    }
-}
-
-/// Leaf fins: two sheets of leaves standing out of a leaf block's open face,
-/// crossed and turned at random, so a canopy's outline is ragged clumps of
-/// leaves rather than the edge of a cube.
-fn leaf_fins(m: &mut MeshData, corners: [[f32; 3]; 4], n: [f32; 3], rect: [f32; 4], light: [f32; 4], tint: Vec3, h: f32) {
-    let c = corners.iter().fold(Vec3::ZERO, |a, p| a + Vec3::from(*p)) / 4.0;
-    let n3 = Vec3::from(n);
-    // two axes across the face, turned by the hash
-    let a = (Vec3::from(corners[1]) - Vec3::from(corners[0])).normalize();
-    let b = n3.cross(a);
-    let ang = h * PI;
-    let reach = 0.32 + 0.16 * (h * 17.0).fract();
-    let base = c - n3 * 0.2 + (a * ((h * 5.0).fract() - 0.5) + b * ((h * 9.0).fract() - 0.5)) * 0.3;
-    let [u0, v0, u1, v1] = rect;
-    // the two sheets aren't square to each other or to the face, and differ in
-    // width and length, so a canopy's edge doesn't repeat the same blades
-    let crossing = PI / 2.0 + ((h * 23.0).fract() - 0.5) * 0.9;
-    for (k, turn) in [0.0, crossing].into_iter().enumerate() {
-        let r = |m: f32| ((h * m + k as f32 * 0.37).fract()) - 0.5;
-        let across = (a * (ang + turn).cos() + b * (ang + turn).sin()) * (0.4 + 0.16 * (r(29.0) + 0.5));
-        let lean = (a * r(31.0) + b * r(37.0)) * 0.4;
-        let out = n3 * (0.2 + reach * (0.85 + 0.3 * (r(41.0) + 0.5))) + lean;
-        let q = [base - across, base + across, base + across + out, base - across + out];
-        // the sheet's outer edge is the leaves' top
-        let rect = if k == 0 { rect } else { [u1, v0, u0, v1] };
-        // lit as the canopy's own surface, leaning only a little to the
-        // sheet's side, so a sheet turned to the sun doesn't flash pale
-        let side = (n3 * 0.8 + across.cross(out).normalize_or_zero() * 0.2).normalize_or_zero();
-        m.quad_tinted(q.map(|p| p.into()), side.into(), rect, light.map(|l| rgba(tint * l)), false);
     }
 }
 
@@ -1146,8 +1032,22 @@ pub fn porous_leaves(w: &Voxels, c: IVec3) -> MeshData {
 /// its plants move in the wind.
 pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail: Detail) -> ChunkMesh {
     let detail = if cover.off.lod { Detail::Near } else { detail };
-    // past the middle distance a fin is a few pixels
-    let fins = matches!(detail, Detail::Near | Detail::Mid) && !cover.off.fins;
+    // bunches of leaves to a leaf block; past the middle distance each would
+    // be a few pixels
+    let sheets = match detail {
+        _ if cover.off.fins => 0,
+        Detail::Near if cover.density >= 1.0 => 5,
+        Detail::Mid if cover.density >= 1.0 => 4,
+        Detail::Near if cover.density >= 0.8 => 4,
+        Detail::Near | Detail::Mid => 3,
+        Detail::Far | Detail::Distant if cover.off.far => 0,
+        // (enough to keep a crown's outline from going square)
+        Detail::Far if cover.density >= 1.0 => 3,
+        Detail::Distant if cover.density >= 1.0 => 2,
+        Detail::Far => 2,
+        Detail::Distant if cover.density >= 0.8 => 1,
+        Detail::Distant => 0,
+    };
     let mut varies = false;
     let mut layers: [MeshData; LAYERS] = Default::default();
     let mut rock = MeshData::default();
@@ -1206,7 +1106,8 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         let (hw, tall, sheets, a0) = match id {
                             FERN => (0.72, 0.7 + h * 0.35, 3, h * PI),
                             BUSH => (0.82, 0.95 + h * 0.3, 3, h * PI),
-                            _ => (0.636, 0.75 + h * 0.3, 2, FRAC_PI_4),
+                            // as wide as it's tall, so round petals are round
+                            _ => (0.42 + h * 0.06, 0.86 + h * 0.14, 2, h * PI),
                         };
                         let (cx, cz) = (fx + 0.5 + ox, fz + 0.5 + oz);
                         // darker where the stems meet the ground
@@ -1234,13 +1135,17 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                                 let rect = if hash2(x, z * 4 + k, 82) < 0.5 { rect } else { [u1, v0, u0, v1] };
                                 let q = [a, b, [b[0], fy + tall, b[2]], [a[0], fy + tall, a[2]]];
                                 layers[3].quad(q, up, rect, shade, false);
-                                layers[3].sway_top(WIND * tall * 0.05);
+                                layers[3].sway_top(tall * 0.05);
                                 layers[3].quad([q[1], q[0], q[3], q[2]], up, rect, shade, false);
-                                layers[3].sway_top(WIND * tall * 0.05);
+                                layers[3].sway_top(tall * 0.05);
                             }
                             continue;
                         }
-                        let sway = WIND * tall * if id == BUSH { 0.035 } else if id == FERN { 0.06 } else { 0.1 };
+                        if id == blocks::TALLGRASS {
+                            foliage::tall_grass(&mut layers[COVER], atlas, x, y, z, &tints);
+                            continue;
+                        }
+                        let sway = tall * if id == BUSH { 0.035 } else if id == FERN { 0.06 } else { 0.1 };
                         for k in 0..sheets {
                             let ang = a0 + k as f32 * PI / sheets as f32;
                             let (ax, az) = (ang.cos() * hw, ang.sin() * hw);
@@ -1255,6 +1160,21 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                                 }
                             }
                         }
+                    }
+                    _ if blocks::is_leaves(id) => {
+                        varies = true;
+                        let tile = |top: bool| leaf_tile(id, x, y, z, cover.autumn, cover.winter, top).unwrap_or(def.faces[1]);
+                        let look = foliage::Leafy {
+                            // leaves take a little of the climate's tint
+                            tint: leaf_tint(tints.at(fx + 0.5, fz + 0.5)),
+                            tile: tile(false),
+                            top: tile(snowy_top(x, y, z)),
+                            sheets,
+                        };
+                        foliage::leaves(&mut layers, w, atlas, [x, y, z], &look, |x, y, z| {
+                            let b = w.get(x, y, z);
+                            if gone(x, y, z, b) { AIR } else { b }
+                        });
                     }
                     Shape::Solid | Shape::Cutout => {
                         // glass goes with the plants, which stay out of the ray
@@ -1277,13 +1197,10 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             if blocks::is_opaque(nb) || (def.shape == Shape::Cutout && nb == id) {
                                 continue;
                             }
-                            let leafy = blocks::is_leaves(id);
-                            // snow lies on the tops of grass and leaves, and
-                            // hangs over grass's sides
-                            let snowed = (id == GRASS || leafy) && snowy_top(x, y, z);
-                            let name = if leafy {
-                                leaf_tile(id, x, y, z, cover.autumn, cover.winter, snowed && f.s == 0).unwrap_or(def.faces[f.s])
-                            } else if snowed {
+                            // snow lies on the tops of grass, and hangs over
+                            // its sides
+                            let snowed = id == GRASS && snowy_top(x, y, z);
+                            let name = if snowed {
                                 if f.s == 0 { "snow" } else if f.s == 1 { "grass_snow_side" } else { def.faces[f.s] }
                             } else {
                                 def.faces[f.s]
@@ -1320,15 +1237,16 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             let corners = f.c.map(|cc| [fx + cc[0] as f32, fy + cc[1] as f32, fz + cc[2] as f32]);
                             let n = f.n.map(|v| v as f32);
                             let flip = occ[0] + occ[2] > occ[1] + occ[3];
-                            // leaves take a little of the climate's tint
-                            // (but not the snow on them)
-                            let leaf = leafy.then(|| if snowed && f.s == 0 { Vec3::ONE } else { leaf_tint(tints.at(fx + 0.5, fz + 0.5)) });
-                            if let (Some(t), true) = (leaf, nb == AIR && fins) {
-                                leaf_fins(&mut layers[if cover.fin_shadows { layer } else { COVER }], corners, n, rect, light, t, hash2(x * 3 + f.n[0], y * 5 + f.n[1], z * 7 + f.n[2]));
-                            }
                             if id == GRASS && f.s == 0 && !blocks::is_water(nb) && !snowed {
                                 // grass takes its colour from where it grows
                                 let tint = corners.map(|p| grass_tint(tints.at(p[0], p[2]), p[0], p[2]) * tints.grass);
+                                layers[layer].quad_tinted(corners, n, rect, [0, 1, 2, 3].map(|k| rgba(tint[k] * light[k])), flip);
+                            } else if id == GRASS && f.s == 1 && (detail != Detail::Near || w.get(nx, ny - 1, nz) == GRASS) && !blocks::is_water(nb) && !snowed {
+                                // a step up from grass to grass is grass too, or a
+                                // hillside reads as stripes of bare dirt; and so is
+                                // every edge further out
+                                let rect = BlockAtlas::uv(atlas.tile("grass_top"));
+                                let tint = corners.map(|p| grass_tint(tints.at(p[0], p[2]), p[0], p[2]) * tints.grass * 0.8);
                                 layers[layer].quad_tinted(corners, n, rect, [0, 1, 2, 3].map(|k| rgba(tint[k] * light[k])), flip);
                             } else if blocks::is_water(nb) {
                                 // under water: the water above takes the red out first, then the green
@@ -1336,8 +1254,6 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                                 let t = UNDERWATER.map(|k| (-k * 2.0 * deep).exp());
                                 let layer = if layer == 0 { UNDER } else { layer };
                                 layers[layer].quad_tinted(corners, n, rect, light.map(|l| [l * t[0], l * t[1], l * t[2], 1.0]), flip);
-                            } else if let Some(t) = leaf {
-                                layers[layer].quad_tinted(corners, n, rect, light.map(|l| rgba(t * l)), flip);
                             } else if broad(id) {
                                 // wide floors, roofs and boardwalks: broad patches of
                                 // light and dark and a little change from block to
@@ -1363,7 +1279,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         if id == GRASS && !snowy_top(x, y, z) {
                             ground_cover(&mut layers[COVER], w, atlas, x, y, z, cover, detail, &tints);
                         }
-                        varies |= id == GRASS || blocks::is_leaves(id);
+                        varies |= id == GRASS;
                     }
                 }
             }
@@ -1371,7 +1287,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     }
     if detail != Detail::Near || cover.off.wind {
         for l in &mut layers {
-            l.sway.fill(Vec3::ZERO);
+            l.sway.fill(0.0);
         }
     }
     let mut sky = (!cover.off.sky && layers.iter().enumerate().any(|(i, l)| i != 2 && !l.is_empty())).then(|| Sky::new(w, o, detail));
@@ -1450,6 +1366,9 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 #[derive(Resource)]
 pub struct BlockMaterials {
     pub layers: [Handle<StandardMaterial>; 8],
+    /// Grass and plants, then leaves, brighter with the sun behind them
+    /// (`render::LeafMaterial`): what the layers with material 1 wear.
+    pub lit: [Handle<crate::render::LeafMaterial>; 2],
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).
@@ -1513,8 +1432,8 @@ pub struct ChunkEntities {
     /// The detail each chunk with grass, leaves or plants was meshed with.
     pub detail: HashMap<IVec3, Detail>,
     /// Each chunk's layers' sizes on the graphics card, for the memory
-    /// report: vertices, and bytes of vertices, indices and wind targets.
-    pub sizes: HashMap<IVec3, [[u64; 4]; LAYERS]>,
+    /// report: vertices, and bytes of vertices and indices.
+    pub sizes: HashMap<IVec3, [[u64; 3]; LAYERS]>,
     /// Which faces open space joins inside each chunk (`cull::connections`).
     pub connect: HashMap<IVec3, u64>,
     /// Counts changes to `connect`.
@@ -1524,15 +1443,15 @@ pub struct ChunkEntities {
 }
 
 /// What each layer of a chunk holds, for the memory report.
-pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass", "creations' lights"];
+pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass", "creations' lights", "bunches of leaves"];
 
 impl ChunkEntities {
     /// Every chunk's sizes added up, by layer (see `sizes`).
-    pub fn totals(&self) -> [[u64; 4]; LAYERS] {
-        let mut out = [[0; 4]; LAYERS];
+    pub fn totals(&self) -> [[u64; 3]; LAYERS] {
+        let mut out = [[0; 3]; LAYERS];
         for layers in self.sizes.values() {
             for (o, l) in out.iter_mut().zip(layers) {
-                for k in 0..4 {
+                for k in 0..3 {
                     o[k] += l[k];
                 }
             }
@@ -1633,7 +1552,6 @@ pub fn remesh(
     mut meshes: ResMut<Assets<Mesh>>,
     rt: Res<crate::render::Raytraced>,
     cover: Res<Cover>,
-    wind: Option<Res<Wind>>,
     tag_looks: Option<Res<crate::tags::Looks>>,
     drawn: Query<&Mesh3d, With<ChunkPart>>,
 ) {
@@ -1721,7 +1639,7 @@ pub fn remesh(
             let made = crate::tags::spawn(&mut commands, &mut meshes, looks, &m.tags);
             chunks.tagged.insert(c, made);
         }
-        let mut sizes = [[0u64; 4]; LAYERS];
+        let mut sizes = [[0u64; 3]; LAYERS];
         let slot = chunks.map.entry(c).or_insert([None; LAYERS]);
         let mut rock = Some(m.rock);
         let mut lamps = Some(m.lamps);
@@ -1733,7 +1651,7 @@ pub fn remesh(
                 }
                 continue;
             }
-            let apart = matches!(i, 2 | 3 | COVER | TINTED);
+            let apart = matches!(i, 2 | 3 | COVER | TINTED | LEAF) || i == 1 && porous;
             if rt.0 && apart && i != 2 {
                 data.face_normals();
             }
@@ -1742,13 +1660,11 @@ pub fn remesh(
             if !traced && !cover.off.pack {
                 pack(&mut mesh);
             }
-            let sways = mesh.has_morph_targets();
             let verts = mesh.count_vertices() as u64;
             sizes[i] = [
                 verts,
                 verts * mesh.get_vertex_size(),
                 mesh.indices().map_or(0, |x| x.len() as u64 * 4),
-                mesh.morph_targets().map_or(0, |t| (t.len() * std::mem::size_of::<MorphAttributes>()) as u64),
             ];
             // a remesh keeps the chunk's entity and its mesh's id, and only
             // puts new geometry under it. Bevy works out where a swaying
@@ -1760,9 +1676,6 @@ pub fn remesh(
                 Some(e) => {
                     let mut e = commands.entity(e);
                     e.despawn_related::<Children>();
-                    if !sways {
-                        e.remove::<MeshMorphWeights>();
-                    }
                     e
                 }
                 None => commands.spawn((Transform::IDENTITY, ChunkPart)),
@@ -1782,11 +1695,11 @@ pub fn remesh(
             e.insert(Mesh3d(handle));
             if i == 2 {
                 e.insert(MeshMaterial3d(mats.water.clone()));
+            } else if LAYER_MATERIAL[i] == 1 && !traced {
+                let leaf = matches!(i, 1 | LEAF);
+                e.insert(MeshMaterial3d(mats.lit[leaf as usize].clone()));
             } else {
                 e.insert(MeshMaterial3d(mats.layers[LAYER_MATERIAL[i]].clone()));
-            }
-            if let (true, Some(w)) = (sways, &wind) {
-                e.insert(MeshMorphWeights::Reference(w.0));
             }
             match i {
                 2 => {
@@ -1806,7 +1719,7 @@ pub fn remesh(
                 3 => {
                     e.insert(crate::render::NotRaytraced);
                 }
-                TINTED => {
+                TINTED | LEAF => {
                     e.insert((bevy::light::NotShadowCaster, crate::render::NotRaytraced));
                 }
                 // the tracer doesn't see point lights, so it sees the flames'

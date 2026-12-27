@@ -4951,19 +4951,18 @@ pub struct Labels(pub Vec<(Vec3, String)>);
 /// The next goal at the top left: the first open goal not done yet, Getting
 /// started first and then the island's story (`goalweb::next`). Shown while
 /// playing, with the setting on and some goal still to do.
-pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Option<std::collections::BTreeSet<String>>, String)>) {
+pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, lib: Res<Library>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Vec<String>, Option<std::collections::BTreeSet<String>>, String)>) {
     let Ok((mut t, mut v)) = text.single_mut() else { return };
     let show = settings.next_goal && settings.survival && !me.no_hotbar() && info.in_world && !info.hides("goal") && focus.screen == Screen::Playing;
     // worked out again only when the book or what's done changes
     let generation = crate::goals::generation();
-    if seen.0 != generation || seen.1 != me.done {
+    if seen.0 != generation || seen.1 != lib.running || seen.2 != me.done {
         let done = me.done.clone().unwrap_or_default();
-        seen.2 = goalweb::next(&done).map(|l| format!("Next: {}. {}", l.goal.title, l.goal.text)).unwrap_or_default();
-        seen.0 = generation;
-        seen.1 = me.done.clone();
+        seen.3 = goalweb::next(&done, &lib).map(|l| format!("Next: {}. {}", l.goal.title, l.goal.text)).unwrap_or_default();
+        (seen.0, seen.1, seen.2) = (generation, lib.running.clone(), me.done.clone());
     }
-    if t.0 != seen.2 {
-        t.0 = seen.2.clone();
+    if t.0 != seen.3 {
+        t.0 = seen.3.clone();
     }
     let want = if show && !t.0.is_empty() { Visibility::Inherited } else { Visibility::Hidden };
     if *v != want {

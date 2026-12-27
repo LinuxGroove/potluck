@@ -5987,6 +5987,13 @@ impl Scripts {
         }
     }
 
+    /// The night's die for the northern lights (`sky::Sky::lights`).
+    pub fn set_lights(&mut self, lights: f32) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.sky.lights = lights;
+        sh.sky_changed = true;
+    }
+
     /// The sky as creations last said, for a game joining.
     pub fn sky(&self) -> crate::sky::Sky {
         self.shared.lock().unwrap().sky

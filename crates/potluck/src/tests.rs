@@ -1348,13 +1348,22 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
     let (x, z) = (world::START.x as i32, world::START.z as i32);
     let c = IVec3::new(x, w.top(x, z), z) / world::CHUNK;
     let thick = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover::default(), Detail::Near);
-    let bare = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover { density: 0.0, shadows: false, ..default() }, Detail::Near);
+    // (tall grass is a block of its own, and sways on every tier)
+    let mut mown = w;
+    let o = c * world::CHUNK;
+    for i in 0..world::CHUNK.pow(3) {
+        let p = o + IVec3::new(i % world::CHUNK, i / world::CHUNK % world::CHUNK, i / world::CHUNK / world::CHUNK);
+        if mown.get(p.x, p.y, p.z) == crate::blocks::TALLGRASS {
+            mown.set(p, crate::blocks::AIR);
+        }
+    }
+    let bare = crate::mesh::mesh_chunk(&mown, &atlas, c, crate::mesh::Cover { density: 0.0, shadows: false, ..default() }, Detail::Near);
     assert!(thick.varies);
     let cover = thick.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     let lips = bare.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     assert!(!lips.is_empty(), "grass hangs over the edges of terraces even with no tufts");
-    assert!(cover.into_mesh(false).has_morph_targets(), "tufts sway in the wind");
-    assert!(!lips.into_mesh(false).has_morph_targets(), "grass lips don't");
+    assert!(cover.sways(), "tufts sway in the wind");
+    assert!(!lips.sways(), "grass lips don't");
 }
 
 #[test]
@@ -1434,8 +1443,9 @@ fn far_chunks_keep_fewer_tufts_and_keep_still() {
         let m = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover::default(), d);
         let mut l = m.layers.into_iter();
         let opaque = l.next().unwrap().into_mesh(false).count_vertices();
-        let cover = l.nth(crate::mesh::COVER - 1).unwrap().into_mesh(false);
-        (opaque, cover.count_vertices(), cover.has_morph_targets())
+        let cover = l.nth(crate::mesh::COVER - 1).unwrap();
+        let sways = cover.sways();
+        (opaque, cover.into_mesh(false).count_vertices(), sways)
     };
     let (near, mid, far, distant) = (quads(Detail::Near), quads(Detail::Mid), quads(Detail::Far), quads(Detail::Distant));
     assert!(near.0 == distant.0, "the blocks themselves are the same at every distance");
@@ -2718,19 +2728,11 @@ fn every_base_creation_runs_and_answers_players() {
 
 #[test]
 fn clouds_cover_part_of_the_sky() {
-    let n = 512;
-    let cover: Vec<f32> = (0..n * n).map(|i| crate::render::clouds::cover((i % n) as f32 / n as f32, (i / n) as f32 / n as f32)).collect();
-    let cloudy = cover.iter().filter(|&&c| c > 0.5).count() as f32 / cover.len() as f32;
-    if let Ok(dir) = std::env::var("POTLUCK_DUMP_TEX") {
-        let px: Vec<u8> = cover.iter().map(|c| (c * 255.0) as u8).collect();
-        let mut f = format!("P5 {n} {n} 255\n").into_bytes();
-        f.extend(px);
-        std::fs::write(std::path::Path::new(&dir).join("clouds.pgm"), f).unwrap();
-    }
-    assert!((0.2..0.55).contains(&cloudy), "a third or so of the sky is cloud ({cloudy})");
-    // the pattern tiles
-    let edge = (crate::render::clouds::cover(0.0, 0.3) - crate::render::clouds::cover(1.0, 0.3)).abs();
-    assert!(edge < 1e-3, "the texture tiles ({edge})");
+    let cloudy = crate::render::clouds::share();
+    assert!((0.12..0.35).contains(&cloudy), "broken cloud with mostly sky between ({cloudy})");
+    // small enough to draw many copies of
+    let quads = crate::render::clouds::mesh(0.0).count_vertices() / 4;
+    assert!((500..12_000).contains(&quads), "{quads} quads");
 }
 
 #[test]
@@ -3640,6 +3642,7 @@ print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     app.world_mut().resource_mut::<Library>().list.insert("test".into(), c.clone());
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
         let mut herd = w.resource_mut::<Herd>();
@@ -3799,6 +3802,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default()).insert_resource(Controls::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let c = creation(code);
     app.world_mut().resource_mut::<Library>().list.insert("test".into(), c.clone());
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
@@ -4216,15 +4220,6 @@ fn write_the_sounds() {
         }
     }
     std::fs::write(dir.join("all.wav"), wav(&all)).unwrap();
-}
-
-#[test]
-fn clouds_keep_their_mesh_to_recolour() {
-    // `clouds::drift` recolours the disc as the sun moves, long after it has
-    // gone to the GPU, so its data has to stay in the main world too
-    let disc = crate::render::clouds::disc();
-    assert!(disc.asset_usage.contains(bevy::asset::RenderAssetUsages::MAIN_WORLD));
-    assert!(disc.attribute(Mesh::ATTRIBUTE_COLOR).is_some());
 }
 
 #[test]
@@ -4771,6 +4766,62 @@ end)
     let m = Msg::Health(-2.5);
     let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
     assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
+}
+
+#[test]
+fn the_view_behind_the_title_and_its_menus_stands_still() {
+    use crate::player::Me;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings::default()).insert_resource(Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<crate::ui::Toasts>();
+    let mut seen = vec![];
+    for (i, ms) in [16, 40, 9, 33, 16, 50, 12, 25].into_iter().cycle().take(80).enumerate() {
+        // the title, then Settings opened from it
+        app.world_mut().resource_mut::<Focus>().screen = if i < 40 { Screen::Title } else { Screen::Settings };
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(ms));
+        app.world_mut().run_system_once(crate::player::walk).unwrap();
+        app.world_mut().run_system_once(crate::game::title_view).unwrap();
+        let me = app.world().resource::<Me>();
+        seen.push((me.eye() - Vec3::Y * me.step_lag, me.yaw, me.pitch));
+    }
+    assert!(seen.iter().all(|s| *s == seen[0]), "{seen:?}");
+}
+
+#[test]
+fn the_storys_first_goal_waits_until_the_player_is_in_the_world() {
+    use crate::player::Me;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen, Toasts, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let story = Library::load().list.remove("luck-of-the-pot").expect("the base game has its story");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { name: "Wren".into(), ..default() }).insert_resource(Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<Toasts>();
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| s.start(&story, &mut w.resource_mut::<Herd>()).unwrap());
+    let mut play = |screen: Screen, in_world: bool| {
+        app.world_mut().resource_mut::<Focus>().screen = screen;
+        app.world_mut().resource_mut::<WorldInfo>().in_world = in_world;
+        for _ in 0..120 {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(50));
+            app.world_mut().run_system_once(crate::player::walk).unwrap();
+            app.world_mut().run_system_once(crate::game::title_view).unwrap();
+            app.world_mut().run_system_once(crate::game::host_step).unwrap();
+        }
+        app.world().resource::<Toasts>().0.iter().map(|t| t.0.clone()).collect::<Vec<_>>()
+    };
+    let title = play(Screen::Title, false);
+    assert!(!title.iter().any(|t| t.starts_with("Goal")), "{title:?}");
+    let world = play(Screen::Playing, true);
+    assert!(world.contains(&"Goal: A Letter for You".to_string()), "{world:?}");
 }
 
 #[test]
@@ -5435,6 +5486,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
         let mut herd = w.resource_mut::<Herd>();
         s.start(&creation(HEARS_BLOCKS), &mut herd).unwrap();
@@ -10278,7 +10330,7 @@ fn blocks_in_hand_are_cubes_tools_are_pictures_and_flames_glow() {
     let atlas = crate::textures::build(&mut images);
     // the chunks' own materials, as the game makes them
     let mut mats = Assets::<StandardMaterial>::default();
-    let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
+    let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
     app.insert_resource(atlas).insert_resource(images).insert_resource(blocks).insert_resource(mats).init_resource::<held::HeldLooks>().init_resource::<creatures::PartMaterials>().init_resource::<Assets<Mesh>>();
     let looks = app
         .world_mut()
@@ -11429,6 +11481,7 @@ fn everyone_in_bed_at_night_brings_the_morning() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
     app.world_mut().resource_mut::<Voxels>().place(at, crate::blocks::by_name("Blue bed").unwrap());
     let my_id = app.world().resource::<crate::net::Net>().my_id;
@@ -12174,6 +12227,7 @@ fn signs_pots_frames_and_shelves_hold_what_is_put_on_them() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
     let (pot, sign, frame) = (at, at + IVec3::Z, at - IVec3::Z);
     {

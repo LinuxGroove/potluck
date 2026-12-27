@@ -24,6 +24,7 @@ use crate::noise::{seed_of, tfbm, tnoise, Rng};
 
 mod art;
 mod dusk_plants;
+pub mod foliage;
 pub mod skins;
 
 /// How big the drawn textures are.
@@ -378,29 +379,6 @@ fn blades(cv: &mut Canvas, r: &mut Rng, n: usize, tall: (f32, f32), pal: &[u32])
     tips
 }
 
-fn tuft(name: &str, n: usize, tall: (f32, f32), flowers: usize, seeds: usize) -> Tex {
-    let mut r = Rng::new(seed_of(name));
-    let mut cv = Canvas::new();
-    let tips = blades(&mut cv, &mut r, n, tall, TUFT);
-    for tip in tips.iter().take(seeds) {
-        // a seed head: a little oval of straw at the blade's tip
-        for i in 0..5 {
-            let c = ramp(&[0xa88d4c, 0xc9b77a, 0xe0d29a], 0.3 + r.next() * 0.6);
-            cv.dot(tip.x, tip.y + i as f32 * 1.2, 1.3, c, 1.0);
-        }
-    }
-    let petals = [0xf6d24a, 0xf2efe6, 0xe88ab0, 0x9fbdf2, 0xf08a5c];
-    for tip in tips.iter().rev().take(flowers) {
-        let c = hex(petals[(r.next() * petals.len() as f32) as usize % petals.len()]);
-        for k in 0..5 {
-            let a = k as f32 * 1.2566 + r.next() * 0.3;
-            cv.dot(tip.x + a.cos() * 2.0, tip.y + a.sin() * 2.0, 1.4, shade(c, 0.9 + r.next() * 0.15), 1.0);
-        }
-        cv.dot(tip.x, tip.y, 1.0, hex(0xf0b93a), 1.0);
-    }
-    cv.tex(1.0)
-}
-
 /// A tuft in a palette of its own, with seed heads of its lighter shades
 /// on `seeds` of its blades.
 fn tuft_in(name: &str, n: usize, tall: (f32, f32), seeds: usize, pal: &[u32]) -> Tex {
@@ -414,55 +392,6 @@ fn tuft_in(name: &str, n: usize, tall: (f32, f32), seeds: usize, pal: &[u32]) ->
         }
     }
     cv.tex(1.0)
-}
-
-/// Leaves for a leaf block: little pointed leaves, each with a dark edge on
-/// its lower side, lighter towards the top, with gaps to see the leaves
-/// behind through. `n` leaves `len` px long; pine needles are thin.
-fn leaf_art(name: &str, pal: &[u32], n: usize, len: (f32, f32), thin: bool) -> Tex {
-    leaf_mix(name, &[(pal, 1.0)], n, len, thin, 0.0)
-}
-
-/// Leaves of several colours, each leaf's palette picked by its share in
-/// `pals`, with snow lying over `snow` of the tile in drifts.
-fn leaf_mix(name: &str, pals: &[(&[u32], f32)], n: usize, len: (f32, f32), thin: bool, snow: f32) -> Tex {
-    let mut r = Rng::new(seed_of(name));
-    let mut cv = Canvas::new();
-    let w = if thin { (0.9, 0.35) } else { (1.9, 1.0) };
-    let total: f32 = pals.iter().map(|p| p.1).sum();
-    for _ in 0..n {
-        let p = Vec2::new(r.next() * 64.0, r.next() * 64.0);
-        let d = Vec2::from_angle(if thin { -1.2 + r.next() * 0.6 } else { r.next() * std::f32::consts::TAU }) * (len.0 + (len.1 - len.0) * r.next()) * 0.5;
-        let bend = Vec2::new(-d.y, d.x) * (r.next() - 0.5) * 0.5;
-        let light = (0.2 + 0.65 * r.next() + (32.0 - p.y) / 160.0).clamp(0.0, 1.0);
-        let mut pick = r.next() * total;
-        let pal = pals.iter().find(|q| {
-            pick -= q.1;
-            pick <= 0.0
-        });
-        let pal = pal.unwrap_or(&pals[0]).0;
-        let off = Vec2::new(0.8, 1.0);
-        cv.stroke(p - d + off, p + bend + off, p + d + off, w, shade(ramp(pal, 0.0), 0.7), shade(ramp(pal, 0.05), 0.7));
-        cv.stroke(p - d, p + bend, p + d, w, ramp(pal, light * 0.85), ramp(pal, light));
-    }
-    if snow > 0.0 {
-        // drifts in the hollows of the canopy: soft lumps, bluer in their own shade
-        let s = seed_of(name) as i32;
-        for y in 0..ART {
-            for x in 0..ART {
-                let (fx, fy) = (x as f32, y as f32);
-                let v = 0.7 * tnoise(fx, fy, 8, s) + 0.3 * tnoise(fx, fy, 16, s + 1);
-                if v < 1.0 - snow {
-                    continue;
-                }
-                let deep = ((v - (1.0 - snow)) / snow.max(0.01)).min(1.0);
-                let lit = ramp(SNOW, 0.35 + 0.6 * deep + (r.next() - 0.5) * 0.15);
-                cv.rgba[y * ART + x] = [lit[0], lit[1], lit[2], 255.0];
-                cv.height[y * ART + x] = 0.6 + 0.4 * deep;
-            }
-        }
-    }
-    cv.tex(2.0)
 }
 
 /// Grass hanging over the top edge of a block's side, and down a little way.
@@ -685,26 +614,6 @@ fn fallen_petals() -> Tex {
     cv.tex(0.8)
 }
 
-/// A bush: a dome of small leaves, darker underneath and inside.
-fn bush() -> Tex {
-    let mut r = Rng::new(seed_of("bush"));
-    let mut cv = Canvas::new();
-    for i in 0..420 {
-        // later leaves land on top, so the outside ones come last
-        let out = (i as f32 / 420.0).sqrt();
-        let ang = r.next() * std::f32::consts::TAU;
-        let (x, y) = (32.0 + ang.cos() * 29.0 * out, 38.0 + ang.sin() * 25.0 * out);
-        if y > 63.0 {
-            continue;
-        }
-        let light = (0.25 + out * 0.45 + (38.0 - y) / 70.0 + (r.next() - 0.5) * 0.25).clamp(0.0, 1.0);
-        let dir = Vec2::from_angle(r.next() * std::f32::consts::TAU) * 3.0;
-        let p = Vec2::new(x, y);
-        cv.stroke(p - dir, p, p + dir, (1.6, 0.8), ramp(LEAF, light * 0.8), ramp(LEAF, light));
-    }
-    cv.tex(2.0)
-}
-
 /// Like [`make`], with the height taken from the colour's brightness.
 fn make_lum(name: &str, bump: f32, mut f: impl FnMut(f32, f32, &mut Rng) -> [f32; 3]) -> Tex {
     make(name, bump, |x, y, r| {
@@ -714,9 +623,6 @@ fn make_lum(name: &str, bump: f32, mut f: impl FnMut(f32, f32, &mut Rng) -> [f32
 }
 
 const GRASS: &[u32] = &[0x2a5a24, 0x376f2a, 0x4a8731, 0x5f9c39, 0x78b146];
-/// Ground cover, a little lighter than the ground so the tips catch the sun
-/// (the mesh tints each tuft, lush or dry, see `mesh::ground_cover`).
-const TUFT: &[u32] = &[0x274f20, 0x3a7429, 0x559336, 0x76b047, 0x9bc860];
 const DIRT: &[u32] = &[0x4a3020, 0x664330, 0x7d563b, 0x936948];
 const STONE: &[u32] = &[0x55595f, 0x6b7077, 0x80868c, 0x979ca1, 0xaeb2b5];
 const SAND: &[u32] = &[0xb19d6b, 0xbfac7a, 0xcab989, 0xd3c59b];
@@ -724,8 +630,6 @@ const GRAVEL: &[u32] = &[0x6c6a66, 0x86817a, 0x9e978d, 0xb8b0a3];
 const BARK: &[u32] = &[0x3b2a1c, 0x4e3824, 0x634830, 0x7a5a3c];
 const RING: &[u32] = &[0x9c7a4c, 0xb48f5a, 0xc9a46b, 0xdcb97e];
 const LEAF: &[u32] = &[0x1f4d22, 0x2b6a2b, 0x3d8a34, 0x56a63f, 0x74bd4c];
-const PINE: &[u32] = &[0x1b4430, 0x25603f, 0x317c4a, 0x44955a];
-const BIRCH: &[u32] = &[0x4d7f2e, 0x66a03a, 0x86bb48, 0xa6d15c];
 const PLANK: &[u32] = &[0x7a5230, 0x93653c, 0xa97748, 0xbd8a56];
 const MOSS: &[u32] = &[0x4f5a52, 0x606d61, 0x6f7f6a, 0x5f8a4a, 0x76a254];
 const SNOW: &[u32] = &[0xcfd9e3, 0xdee6ee, 0xeef3f8, 0xffffff];
@@ -737,11 +641,6 @@ const ORANGE: &[u32] = &[0x7a3412, 0xb0521a, 0xd97424, 0xf09a34, 0xfbbd58];
 const RED: &[u32] = &[0x5e1a12, 0x8c2618, 0xb83a20, 0xd65430, 0xea7848];
 const BROWN: &[u32] = &[0x3a2614, 0x56391c, 0x6e4c26, 0x8a6434, 0xa27c46];
 const BIRCH_GOLD: &[u32] = &[0x7a5a14, 0xa88420, 0xd2b030, 0xecd04a, 0xf8e67a];
-const WILLOW: &[u32] = &[0x3c5a1e, 0x557826, 0x6f9532, 0x8aae40, 0xa6c556];
-const PALM: &[u32] = &[0x24501c, 0x316a22, 0x418629, 0x55a031, 0x6cb63e];
-const REDWOOD: &[u32] = &[0x102b24, 0x173b2e, 0x1f4c38, 0x2a5e43];
-const MAHOGANY: &[u32] = &[0x143618, 0x1d4b20, 0x28622a, 0x367a34, 0x479240];
-const CYPRESS: &[u32] = &[0x2f4a22, 0x3f622a, 0x527b33, 0x67943d, 0x7dab49];
 const BLOSSOM: &[u32] = &[0xa84868, 0xc86686, 0xe086a2, 0xefa8bd, 0xf9cbd9];
 const BLOSSOM_WHITE: &[u32] = &[0xcbb8be, 0xe0d2d6, 0xefe6e9, 0xfbf6f7];
 const VINE: &[u32] = &[0x1c4219, 0x275a22, 0x34722c, 0x438a37, 0x56a244];
@@ -799,16 +698,6 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
         let ring = 0.5 + 0.5 * (d * 1.6 + tnoise(x, y, 4, 52) * 2.0).sin();
         px(ramp(RING, speck(r, ring * 0.8 + 0.1, 0.15)), ring)
     })));
-    for (name, pal, holes) in [("leaves", LEAF, 0.22), ("pine", PINE, 0.18), ("birch_leaves", BIRCH, 0.24)] {
-        let s = name.len() as i32;
-        t.push((name, make(name, 3.0, |x, y, r| {
-            let v = tfbm(x, y, s * 7);
-            if tnoise(x, y, 16, s * 3) < holes {
-                return NONE;
-            }
-            px(ramp(pal, speck(r, v, 0.45)), v)
-        })));
-    }
     t.push(("birch_side", make("birch_side", 2.2, |x, y, r| {
         if tnoise(x, y * 0.4, 8, 61) > 0.72 {
             return px([40.0, 38.0, 36.0], 0.2);
@@ -999,45 +888,9 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
         })));
     }
     // ground cover and undergrowth, at 64 px
-    t.push(("tuft", tuft("tuft", 34, (16.0, 46.0), 0, 0)));
-    t.push(("tuft_tall", tuft("tuft_tall", 22, (30.0, 62.0), 0, 6)));
-    t.push(("tuft_flowers", tuft("tuft_flowers", 26, (18.0, 50.0), 7, 0)));
     t.push(("grass_lip", grass_lip()));
     t.push(("fern", fern()));
-    t.push(("bush", bush()));
-    // leaves at 64 px, in place of the baked ones (see `build`)
-    t.retain(|(n, _)| !matches!(*n, "leaves" | "pine" | "birch_leaves"));
-    t.push(("leaves", leaf_art("leaves", LEAF, 330, (5.0, 8.0), false)));
-    t.push(("birch_leaves", leaf_art("birch_leaves", BIRCH, 360, (4.0, 6.0), false)));
-    t.push(("pine", leaf_art("pine", PINE, 700, (6.0, 10.0), true)));
-    // the seasons' leaves (`mesh::leaf_tile` picks them): turned in autumn,
-    // an oak's brown through winter, and snow lying on the tops
-    let oak = (330, (5.0, 8.0), false);
-    for (name, pals, snow) in [
-        ("leaves_autumn", &[(ORANGE, 0.45), (GOLD, 0.3), (RED, 0.2), (LEAF, 0.05)][..], 0.0),
-        ("leaves_gold", &[(GOLD, 0.7), (ORANGE, 0.2), (LEAF, 0.1)][..], 0.0),
-        ("leaves_red", &[(RED, 0.6), (ORANGE, 0.3), (BROWN, 0.1)][..], 0.0),
-        ("leaves_brown", &[(BROWN, 0.8), (ORANGE, 0.12), (GOLD, 0.08)][..], 0.0),
-        ("leaves_snow", &[(BROWN, 0.85), (GOLD, 0.15)][..], 0.55),
-    ] {
-        // an oak's dead leaves hang thinner than its living ones
-        let n = if pals[0].0 == BROWN { oak.0 * 2 / 3 } else { oak.0 };
-        t.push((name, leaf_mix(name, pals, n, oak.1, oak.2, snow)));
-    }
-    t.push(("birch_gold", leaf_mix("birch_gold", &[(BIRCH_GOLD, 0.85), (BIRCH, 0.15)], 360, (4.0, 6.0), false, 0.0)));
-    t.push(("birch_snow", leaf_mix("birch_snow", &[(BIRCH_GOLD, 0.7), (BROWN, 0.3)], 360, (4.0, 6.0), false, 0.55)));
-    t.push(("pine_snow", leaf_mix("pine_snow", &[(PINE, 1.0)], 700, (6.0, 10.0), true, 0.5)));
-    // the newer woods' crowns: maples red all year, willows' long pale
-    // leaves, palms' fronds and redwoods' short dark needles
-    t.push(("maple_leaves", leaf_mix("maple_leaves", &[(RED, 0.5), (ORANGE, 0.38), (GOLD, 0.12)], 330, (5.0, 8.0), false, 0.0)));
-    t.push(("willow_leaves", leaf_art("willow_leaves", WILLOW, 560, (7.0, 12.0), true)));
-    t.push(("palm_fronds", leaf_art("palm_fronds", PALM, 520, (10.0, 16.0), true)));
-    t.push(("redwood_needles", leaf_art("redwood_needles", REDWOOD, 760, (5.0, 8.0), true)));
-    // the rainforest's broad, dark mahogany leaves, a cypress's feathery
-    // ones and a plum's blossom, with a few leaves among the petals
-    t.push(("mahogany_leaves", leaf_art("mahogany_leaves", MAHOGANY, 300, (8.0, 13.0), false)));
-    t.push(("cypress_leaves", leaf_art("cypress_leaves", CYPRESS, 820, (4.0, 7.0), true)));
-    t.push(("plum_blossom", leaf_mix("plum_blossom", &[(BLOSSOM, 0.7), (BLOSSOM_WHITE, 0.14), (LEAF, 0.16)], 520, (3.0, 5.0), false, 0.0)));
+    t.extend(foliage::tiles());
     t.push(("vines", hanging("vines", VINE, 9, true)));
     t.push(("hanging_moss", hanging("hanging_moss", MOSS_HANG, 16, false)));
     t.push(("kelp", kelp()));
@@ -1074,6 +927,7 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
             None => t.push((name, tex)),
         }
     }
+    foliage::match_grass(&mut t);
     t
 }
 
