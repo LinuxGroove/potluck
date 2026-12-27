@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::morph::{MeshMorphWeights, MorphAttributes, MorphWeights};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::tasks::ComputeTaskPool;
@@ -286,42 +285,19 @@ pub struct MeshData {
     col: Vec<[f32; 4]>,
     tan: Vec<[f32; 4]>,
     idx: Vec<u32>,
-    /// How far each vertex moves in the wind (plant tips; zero elsewhere).
-    sway: Vec<Vec3>,
+    /// How far each vertex moves in the wind (plant tips), or `SURF` and the
+    /// way it faces; zero elsewhere.
+    sway: Vec<f32>,
     /// How much of the sky each vertex sees (`Sky`), 1 until worked out.
     sky: Vec<f32>,
 }
 
-/// Plants sway in a breeze. Each plant's tip has a sway (how far and which
-/// way it can move), shaped by a wave running across the island into the
-/// morph targets of its chunk's mesh; `wind` moves the wave along with time,
-/// so gusts roll over the fields without any mesh being rebuilt. All morph
-/// targets share one buffer that some cards bind 128 MiB of at most, so only
-/// chunks near the player sway (`Detail::Near`).
-const WAVE: (Vec2, f32) = (Vec2::new(0.13, 0.06), 1.3);
-/// Which way the wind blows, mostly.
-const WIND: Vec3 = Vec3::new(0.91, 0.0, 0.41);
-const WIND_TARGETS: usize = 3;
-
-/// The entity whose morph weights every swaying mesh follows.
-#[derive(Resource)]
-pub struct Wind(pub Entity);
-
-pub fn spawn_wind(commands: &mut Commands) {
-    let e = commands.spawn(MorphWeights::new(vec![0.0; WIND_TARGETS], None).unwrap()).id();
-    commands.insert_resource(Wind(e));
-}
-
-/// Moves the wave along: plants follow `cos(k . p - w t)`, leaning a little
-/// more in gusts.
-pub fn wind(time: Res<Time>, wind: Option<Res<Wind>>, mut weights: Query<&mut MorphWeights>) {
-    let Some(wind) = wind else { return };
-    let Ok(mut w) = weights.get_mut(wind.0) else { return };
-    let t = time.elapsed_secs();
-    let a = WAVE.1 * t;
-    let gust = 0.6 + 0.4 * (0.21 * t).sin() * (0.13 * t).cos();
-    w.weights_mut().copy_from_slice(&[a.cos(), a.sin(), gust]);
-}
+/// Plants sway in a breeze and the surf laps in and out, in the vertex shader
+/// (`render/leaves.wesl`), which moves each corner by how far it can go: 1 more
+/// than that, kept in its colour's alpha, or this and the way it faces
+/// (`shore_foam`) for the surf. Nothing on the processor moves with them, so
+/// swaying chunks are drawn together like any others.
+const SURF: f32 = 2.0;
 
 impl MeshData {
     /// How many triangle corners it has.
@@ -374,7 +350,7 @@ impl MeshData {
             self.uv.push(uvs[k]);
             self.col.push(tint[k]);
             self.tan.push([t.x, t.y, t.z, w]);
-            self.sway.push(Vec3::ZERO);
+            self.sway.push(0.0);
             self.sky.push(1.0);
         }
         if flip {
@@ -385,38 +361,25 @@ impl MeshData {
     }
 
     /// Lets the last quad's top edge (its last two corners) move `d` in the wind.
-    fn sway_top(&mut self, d: Vec3) {
+    fn sway_top(&mut self, d: f32) {
         let n = self.sway.len();
         self.sway[n - 2] = d;
         self.sway[n - 1] = d;
     }
 
-    /// The wind's morph targets (see `WAVES`), if anything here sways.
-    fn wind_targets(&self) -> Option<Vec<MorphAttributes>> {
-        if self.sway.iter().all(|d| *d == Vec3::ZERO) {
-            return None;
-        }
-        let mut out = Vec::with_capacity(self.pos.len() * WIND_TARGETS);
-        for t in 0..WIND_TARGETS {
-            for (p, d) in self.pos.iter().zip(&self.sway) {
-                let at = Vec2::new(p[0], p[2]);
-                let f = match t {
-                    0 => WAVE.0.dot(at).cos(),
-                    1 => WAVE.0.dot(at).sin(),
-                    _ => 1.0,
-                };
-                out.push(MorphAttributes::new(*d * f, Vec3::ZERO, Vec3::ZERO));
-            }
-        }
-        Some(out)
+    /// Whether anything here sways.
+    pub fn sways(&self) -> bool {
+        self.sway.iter().any(|&s| s != 0.0)
     }
 
     /// The mesh, with corner shading in its vertex colours and the sky each
     /// corner sees in its second UVs, unless the world is ray traced (which
     /// shades corners and finds the sky itself, and takes only position,
     /// normal, UV and tangent).
-    pub fn into_mesh(self, raytraced: bool) -> Mesh {
-        let targets = self.wind_targets();
+    pub fn into_mesh(mut self, raytraced: bool) -> Mesh {
+        for (c, s) in self.col.iter_mut().zip(&self.sway).filter(|(_, s)| **s != 0.0) {
+            c[3] = 1.0 + s;
+        }
         let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
@@ -424,9 +387,6 @@ impl MeshData {
         if !raytraced {
             m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col);
             m.insert_attribute(Mesh::ATTRIBUTE_UV_1, self.sky.iter().map(|&s| [sky_u(s), 0.5]).collect::<Vec<_>>());
-        }
-        if let Some(t) = targets {
-            m.set_morph_targets(t);
         }
         m.with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tan).with_inserted_indices(Indices::U32(self.idx))
     }
@@ -1014,9 +974,13 @@ fn shore_foam(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, 
         m.quad_uv(q, [0.0, 1.0, 0.0], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [[1.0; 4]; 4], false);
         if detail == Detail::Near {
             let n = m.sway.len();
-            for s in &mut m.sway[n - 4..] {
-                *s = d * 0.07;
-            }
+            let facing = match (dx, dz) {
+                (1, _) => 0.0,
+                (-1, _) => 1.0,
+                (_, 1) => 2.0,
+                _ => 3.0,
+            };
+            m.sway[n - 4..].fill(SURF - 1.0 + facing);
         }
     }
     // round a corner of the land that sticks out into the water, the surf
@@ -1168,9 +1132,9 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                                 let rect = if hash2(x, z * 4 + k, 82) < 0.5 { rect } else { [u1, v0, u0, v1] };
                                 let q = [a, b, [b[0], fy + tall, b[2]], [a[0], fy + tall, a[2]]];
                                 layers[3].quad(q, up, rect, shade, false);
-                                layers[3].sway_top(WIND * tall * 0.05);
+                                layers[3].sway_top(tall * 0.05);
                                 layers[3].quad([q[1], q[0], q[3], q[2]], up, rect, shade, false);
-                                layers[3].sway_top(WIND * tall * 0.05);
+                                layers[3].sway_top(tall * 0.05);
                             }
                             continue;
                         }
@@ -1178,7 +1142,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             foliage::tall_grass(&mut layers[COVER], atlas, x, y, z, &tints);
                             continue;
                         }
-                        let sway = WIND * tall * if id == BUSH { 0.035 } else if id == FERN { 0.06 } else { 0.1 };
+                        let sway = tall * if id == BUSH { 0.035 } else if id == FERN { 0.06 } else { 0.1 };
                         for k in 0..sheets {
                             let ang = a0 + k as f32 * PI / sheets as f32;
                             let (ax, az) = (ang.cos() * hw, ang.sin() * hw);
@@ -1320,7 +1284,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     }
     if detail != Detail::Near || cover.off.wind {
         for l in &mut layers {
-            l.sway.fill(Vec3::ZERO);
+            l.sway.fill(0.0);
         }
     }
     let mut sky = (!cover.off.sky && layers.iter().enumerate().any(|(i, l)| i != 2 && !l.is_empty())).then(|| Sky::new(w, o, detail));
@@ -1465,8 +1429,8 @@ pub struct ChunkEntities {
     /// The detail each chunk with grass, leaves or plants was meshed with.
     pub detail: HashMap<IVec3, Detail>,
     /// Each chunk's layers' sizes on the graphics card, for the memory
-    /// report: vertices, and bytes of vertices, indices and wind targets.
-    pub sizes: HashMap<IVec3, [[u64; 4]; LAYERS]>,
+    /// report: vertices, and bytes of vertices and indices.
+    pub sizes: HashMap<IVec3, [[u64; 3]; LAYERS]>,
     /// Which faces open space joins inside each chunk (`cull::connections`).
     pub connect: HashMap<IVec3, u64>,
     /// Counts changes to `connect`.
@@ -1480,11 +1444,11 @@ pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "wa
 
 impl ChunkEntities {
     /// Every chunk's sizes added up, by layer (see `sizes`).
-    pub fn totals(&self) -> [[u64; 4]; LAYERS] {
-        let mut out = [[0; 4]; LAYERS];
+    pub fn totals(&self) -> [[u64; 3]; LAYERS] {
+        let mut out = [[0; 3]; LAYERS];
         for layers in self.sizes.values() {
             for (o, l) in out.iter_mut().zip(layers) {
-                for k in 0..4 {
+                for k in 0..3 {
                     o[k] += l[k];
                 }
             }
@@ -1585,7 +1549,6 @@ pub fn remesh(
     mut meshes: ResMut<Assets<Mesh>>,
     rt: Res<crate::render::Raytraced>,
     cover: Res<Cover>,
-    wind: Option<Res<Wind>>,
     tag_looks: Option<Res<crate::tags::Looks>>,
     drawn: Query<&Mesh3d, With<ChunkPart>>,
 ) {
@@ -1673,7 +1636,7 @@ pub fn remesh(
             let made = crate::tags::spawn(&mut commands, &mut meshes, looks, &m.tags);
             chunks.tagged.insert(c, made);
         }
-        let mut sizes = [[0u64; 4]; LAYERS];
+        let mut sizes = [[0u64; 3]; LAYERS];
         let slot = chunks.map.entry(c).or_insert([None; LAYERS]);
         let mut rock = Some(m.rock);
         let mut lamps = Some(m.lamps);
@@ -1694,13 +1657,11 @@ pub fn remesh(
             if !traced && !cover.off.pack {
                 pack(&mut mesh);
             }
-            let sways = mesh.has_morph_targets();
             let verts = mesh.count_vertices() as u64;
             sizes[i] = [
                 verts,
                 verts * mesh.get_vertex_size(),
                 mesh.indices().map_or(0, |x| x.len() as u64 * 4),
-                mesh.morph_targets().map_or(0, |t| (t.len() * std::mem::size_of::<MorphAttributes>()) as u64),
             ];
             // a remesh keeps the chunk's entity and its mesh's id, and only
             // puts new geometry under it. Bevy works out where a swaying
@@ -1712,9 +1673,6 @@ pub fn remesh(
                 Some(e) => {
                     let mut e = commands.entity(e);
                     e.despawn_related::<Children>();
-                    if !sways {
-                        e.remove::<MeshMorphWeights>();
-                    }
                     e
                 }
                 None => commands.spawn((Transform::IDENTITY, ChunkPart)),
@@ -1739,9 +1697,6 @@ pub fn remesh(
                 e.insert((MeshMaterial3d(mats.lit[leaf as usize].clone()), bevy::light::TransmittedShadowReceiver));
             } else {
                 e.insert(MeshMaterial3d(mats.layers[LAYER_MATERIAL[i]].clone()));
-            }
-            if let (true, Some(w)) = (sways, &wind) {
-                e.insert(MeshMorphWeights::Reference(w.0));
             }
             match i {
                 2 => {

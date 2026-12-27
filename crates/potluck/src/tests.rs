@@ -1362,8 +1362,8 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
     let cover = thick.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     let lips = bare.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     assert!(!lips.is_empty(), "grass hangs over the edges of terraces even with no tufts");
-    assert!(cover.into_mesh(false).has_morph_targets(), "tufts sway in the wind");
-    assert!(!lips.into_mesh(false).has_morph_targets(), "grass lips don't");
+    assert!(cover.sways(), "tufts sway in the wind");
+    assert!(!lips.sways(), "grass lips don't");
 }
 
 #[test]
@@ -1443,8 +1443,9 @@ fn far_chunks_keep_fewer_tufts_and_keep_still() {
         let m = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover::default(), d);
         let mut l = m.layers.into_iter();
         let opaque = l.next().unwrap().into_mesh(false).count_vertices();
-        let cover = l.nth(crate::mesh::COVER - 1).unwrap().into_mesh(false);
-        (opaque, cover.count_vertices(), cover.has_morph_targets())
+        let cover = l.nth(crate::mesh::COVER - 1).unwrap();
+        let sways = cover.sways();
+        (opaque, cover.into_mesh(false).count_vertices(), sways)
     };
     let (near, mid, far, distant) = (quads(Detail::Near), quads(Detail::Mid), quads(Detail::Far), quads(Detail::Distant));
     assert!(near.0 == distant.0, "the blocks themselves are the same at every distance");

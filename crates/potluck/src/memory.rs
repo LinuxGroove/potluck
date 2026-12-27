@@ -182,16 +182,15 @@ pub fn report(device: Option<&RenderDevice>, extra: &[(&str, u64)], chunks: Opti
         let t = c.totals();
         let sum = |k: usize| t.iter().map(|l| l[k]).sum::<u64>();
         info!(
-            "Chunk meshes: {} chunks, {:.1} M vertices, {:.1} MB of vertices, {:.1} MB of indices, {:.1} MB of wind targets",
+            "Chunk meshes: {} chunks, {:.1} M vertices, {:.1} MB of vertices, {:.1} MB of indices",
             c.sizes.len(),
             sum(0) as f64 / 1e6,
             sum(1) as f64 / MB,
-            sum(2) as f64 / MB,
-            sum(3) as f64 / MB
+            sum(2) as f64 / MB
         );
         for (name, l) in crate::mesh::LAYER_NAMES.iter().zip(t) {
             if l[0] > 0 {
-                info!("Chunk meshes: {:>7.1} MB  {:.2} M vertices of {name} ({:.0} B each){}", (l[1] + l[2] + l[3]) as f64 / MB, l[0] as f64 / 1e6, l[1] as f64 / l[0] as f64, if l[3] > 0 { format!(", {:.1} MB of it wind", l[3] as f64 / MB) } else { String::new() });
+                info!("Chunk meshes: {:>7.1} MB  {:.2} M vertices of {name} ({:.0} B each)", (l[1] + l[2]) as f64 / MB, l[0] as f64 / 1e6, l[1] as f64 / l[0] as f64);
             }
         }
     }

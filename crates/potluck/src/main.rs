@@ -371,7 +371,7 @@ pub fn main() {
             Update,
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
-                (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
+                (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow).chain(),
                 ((render::sky, skins::mirror_lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, (render::rainbow::follow, render::aurora::glow), (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw, tagpass::draw_walls, story::draw),
             )
@@ -1183,7 +1183,6 @@ fn setup(
     commands.insert_resource(atlas);
     commands.insert_resource(rt);
     commands.insert_resource(mesh::Cover::of(render::Tier::of(&settings.lighting)));
-    mesh::spawn_wind(&mut commands);
     let off = offscreen.map(|o| render::Offscreen::new(&mut images, o.0));
     render::spawn_sky(&mut commands, &settings, &mut media, &mut meshes, &mut mats, rt, off.as_ref());
     render::far::spawn(&mut commands, &mut mats, &mut waters);

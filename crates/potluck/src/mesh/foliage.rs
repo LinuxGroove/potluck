@@ -127,7 +127,7 @@ fn clump(m: &mut MeshData, atlas: &BlockAtlas, c: &Clump, sheets: i32, calm: f32
         let rect = if flowers && j > 0 { BlockAtlas::uv(atlas.tile("turf_0")) } else { rect };
         let rect = if r(20 + j) < 0.5 { rect } else { mirrored(rect) };
         m.quad_tinted([foot - w, foot + w, foot + w + top, foot - w + top].map(|p| p.into()), [0.0, 1.0, 0.0], rect, [root, root, tip, tip], false);
-        m.sway_top(WIND * size * 0.1);
+        m.sway_top(size * 0.1);
     }
 }
 

@@ -360,8 +360,8 @@ impl bevy::pbr::MaterialExtension for Rim {
 /// Grass, plants and leaves: the standard material, brighter and yellower
 /// the more nearly the sun is behind them (`leaves.wesl`), as light comes
 /// through a leaf. Bindless as `Rim` is. How much comes through is the
-/// material's `diffuse_transmission`. Ray traced, blocks are drawn deferred
-/// and never reach this shader.
+/// material's `diffuse_transmission`. The wind is here too, in the vertex
+/// shader. Ray traced, blocks are drawn deferred, so only the wind applies.
 pub type LeafMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, LeafLight>;
 
 const LEAF_LIGHT: Handle<Shader> = bevy::asset::uuid_handle!("7d1c52b8-0f3e-4a6d-8b27-94c1e6a5f013");
@@ -371,7 +371,20 @@ const LEAF_LIGHT: Handle<Shader> = bevy::asset::uuid_handle!("7d1c52b8-0f3e-4a6d
 pub struct LeafLight {}
 
 impl bevy::pbr::MaterialExtension for LeafLight {
+    fn vertex_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+
     fn fragment_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+
+    // shadows and depth sway with the picture
+    fn prepass_vertex_shader() -> bevy::shader::ShaderRef {
+        LEAF_LIGHT.into()
+    }
+
+    fn deferred_vertex_shader() -> bevy::shader::ShaderRef {
         LEAF_LIGHT.into()
     }
 }
