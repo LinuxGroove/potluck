@@ -436,7 +436,9 @@ impl Node {
                     let folders = shared.lock().unwrap().folders.clone();
                     for (id, all_ages) in worlds {
                         if let Some(folder) = folders.get(&id) {
-                            if let Err(e) = self.send_map(&id, folder, all_ages).and_then(|_| self.send_markers(&id, folder)).and_then(|_| self.send_dots(&id, folder)) {
+                            // each on its own: markers and dots must not wait on tiles that fail
+                            let sent = [self.send_map(&id, folder, all_ages).map(|_| ()), self.send_markers(&id, folder), self.send_dots(&id, folder)];
+                            for e in sent.into_iter().filter_map(|r| r.err()) {
                                 eprintln!("potluck-server: couldn't send {id}'s map ({e})");
                             }
                         }
