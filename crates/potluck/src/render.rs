@@ -577,6 +577,13 @@ impl bevy::core_pipeline::fullscreen_material::FullscreenMaterial for MenuBlur {
     fn fragment_shader() -> bevy::shader::ShaderRef {
         MENU_BLUR.into()
     }
+
+    /// After the bloom, always: with neither said to come first, the two
+    /// swapped places from frame to frame and the picture flickered.
+    fn schedule_configs(system: bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::BoxedSystem>) -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::BoxedSystem> {
+        use bevy::core_pipeline::{Core3dSystems, tonemapping::tonemapping};
+        system.in_set(Core3dSystems::PostProcess).after(bevy::post_process::bloom::bloom).before(tonemapping)
+    }
 }
 
 /// The menu blur's shader and pass, for the game (not the server).

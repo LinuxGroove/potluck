@@ -4767,6 +4767,31 @@ end)
 }
 
 #[test]
+fn the_view_behind_the_title_and_its_menus_stands_still() {
+    use crate::player::Me;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings::default()).insert_resource(Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<crate::ui::Toasts>();
+    let mut seen = vec![];
+    for (i, ms) in [16, 40, 9, 33, 16, 50, 12, 25].into_iter().cycle().take(80).enumerate() {
+        // the title, then Settings opened from it
+        app.world_mut().resource_mut::<Focus>().screen = if i < 40 { Screen::Title } else { Screen::Settings };
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(ms));
+        app.world_mut().run_system_once(crate::player::walk).unwrap();
+        app.world_mut().run_system_once(crate::game::title_view).unwrap();
+        let me = app.world().resource::<Me>();
+        seen.push((me.eye() - Vec3::Y * me.step_lag, me.yaw, me.pitch));
+    }
+    assert!(seen.iter().all(|s| *s == seen[0]), "{seen:?}");
+}
+
+#[test]
 fn gloomlings_come_out_at_night_nip_and_keep_away_from_light() {
     home();
     let gloomlings = Library::load().list.remove("gloomlings").expect("the base game has the gloomlings");

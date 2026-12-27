@@ -356,13 +356,12 @@ pub fn main() {
                     ui::draw::cursor_stack,
                     ui::draw::picker::draw,
                     (photos::take, discover::ask, discover::covers, streamer::keep).chain(),
-                    game::title_view,
                     skins::mirror,
                     painter::paint,
                     painter::mark_box,
                 )
                     .chain(),
-                (player::look, player::walk, game::interact, player::build, player::settle_plants, player::settle_torches, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
+                (player::look, player::walk, game::title_view, game::interact, player::build, player::settle_plants, player::settle_torches, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
             )
                 .chain()
                 .before(Sim),
