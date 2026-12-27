@@ -9335,6 +9335,40 @@ fn lands_to_look_at() {
     }
 }
 
+/// How far from open water the nearest land is, far from the island
+/// (`cargo test -- sea_crossings --nocapture`).
+#[test]
+fn sea_crossings() {
+    for seed in [26u32, 1234, 99999, 777] {
+        let mut gaps = vec![];
+        for k in 0..300u32 {
+            let r = 2500.0 + crate::noise::hash2(k as i32, 1, 5) * 12000.0;
+            let a = crate::noise::hash2(k as i32, 2, 5) * std::f32::consts::TAU;
+            let (x, z) = (192.0 + a.cos() * r, 192.0 + a.sin() * r);
+            if crate::world::wild::height(seed, x, z) >= crate::world::SEA as f32 {
+                continue;
+            }
+            let mut best = 3000.0f32;
+            for dir in 0..16 {
+                let t = dir as f32 / 16.0 * std::f32::consts::TAU;
+                let mut d = 40.0;
+                while d < best {
+                    if crate::world::wild::height(seed, x + t.cos() * d, z + t.sin() * d) >= crate::world::SEA as f32 {
+                        best = d;
+                        break;
+                    }
+                    d += 40.0;
+                }
+            }
+            gaps.push(best);
+        }
+        gaps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let q = |f: f32| gaps[((gaps.len() - 1) as f32 * f) as usize];
+        assert!(q(1.0) < 700.0, "seed {seed}: land is never more than 700 blocks from far water");
+        println!("SEA seed {seed}: water {} of 300, land within median {:.0}, 90% {:.0}, 99% {:.0}, worst {:.0}", gaps.len(), q(0.5), q(0.9), q(0.99), q(1.0));
+    }
+}
+
 #[test]
 fn underground_is_the_same_wherever_and_whenever_it_is_worked_out() {
     use crate::blocks::*;
