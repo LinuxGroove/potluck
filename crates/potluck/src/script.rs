@@ -802,6 +802,9 @@ pub struct Panel {
     pub find: bool,
     #[serde(default)]
     pub places: Vec<String>,
+    /// A sign or notice board, shown as a wooden board (ui 0.7).
+    #[serde(default)]
+    pub readable: bool,
 }
 
 /// How many finds a search panel lists.
@@ -3163,6 +3166,7 @@ impl Vm {
                         let mut places: Vec<String> = vec![];
                         // a search (ui 0.6): what was found and where
                         let find = spec.get::<Option<bool>>("find")?.unwrap_or(false);
+                        let readable = spec.get::<Option<bool>>("readable")?.unwrap_or(false);
                         if find {
                             if let Some(list) = spec.get::<Option<Table>>("things")? {
                                 for t in list.sequence_values::<Table>() {
@@ -3222,7 +3226,7 @@ impl Vm {
                         if quiet || q.len() >= MAX_PANELS {
                             w.answers.push((ask, pid, None));
                         } else {
-                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices, things, slots: if find { 0 } else { slots as u32 }, find, places });
+                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices, things, slots: if find { 0 } else { slots as u32 }, find, places, readable });
                             if q.len() == 1 {
                                 ui.panels_changed.insert(pid);
                             }

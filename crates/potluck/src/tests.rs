@@ -455,7 +455,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         assert!(labels.contains(&"Back"));
     }
     // the title island's gardeners asked something while the menu was up
-    app.world_mut().resource_mut::<crate::player::Me>().panel = Some(crate::script::Panel { creation: "gnome".into(), ask: 1, title: "Welcome to the Green".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: false, places: vec![] });
+    app.world_mut().resource_mut::<crate::player::Me>().panel = Some(crate::script::Panel { creation: "gnome".into(), ask: 1, title: "Welcome to the Green".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: false, places: vec![], readable: false });
     act(&mut app, Act::PlayWorld(id.clone(), false));
     {
         let w = app.world();
@@ -3791,7 +3791,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     assert_eq!(shown(&ch, 8, "you"), Some(None));
 
     // what goes between devices
-    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0, find: false, places: vec![] };
+    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0, find: false, places: vec![], readable: false };
     for m in [Msg::Panel(Some(p.clone())), Msg::Piece { creation: "test".into(), id: "you".into(), piece: piece("Hi", "bottom") }, Msg::Act(Action::Answer { ask: 3, choice: Some(0) })] {
         let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
@@ -13350,7 +13350,7 @@ fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
     pockets.give(planks, 30);
     pockets.give(stone, 5);
     app.world_mut().resource_mut::<crate::player::Me>().pockets = pockets;
-    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12, find: false, places: vec![] };
+    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12, find: false, places: vec![], readable: false };
     {
         let mut f = app.world_mut().resource_mut::<Focus>();
         f.panel = Some(panel);
@@ -13643,6 +13643,7 @@ fn the_search_screen_lists_finds_narrows_them_and_answers() {
         slots: 0,
         find: true,
         places: vec!["Chest, 3 blocks east".into(), "Crate, 5 blocks north, 2 up".into(), "Barrel, right here".into()],
+        readable: false,
     };
     {
         let mut f = app.world_mut().resource_mut::<Focus>();

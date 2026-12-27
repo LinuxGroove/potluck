@@ -315,6 +315,7 @@ function Poster:used(p: world.Player)
 	table.insert(choices, "Never mind")
 	ui.ask(p, {
 		title = "The Posted Board",
+		readable = true,
 		text = "The guild's errands, in chalk. Pay on delivery; coins in the meter.",
 		choices = choices,
 	}, function(_q, choice)

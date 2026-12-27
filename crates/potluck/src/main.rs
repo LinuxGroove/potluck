@@ -1058,19 +1058,19 @@ fn shot(
                 let things = list.iter().map(|(n, c, _)| (n.to_string(), *c)).collect();
                 let places = list.iter().map(|(_, _, d)| format!("Chest, {d} blocks east, 1 up")).collect();
                 let choices = ["Planks", "Stone", "Lantern", "Coal"].iter().map(|c| c.to_string()).collect();
-                me.panel = Some(potluck::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places });
+                me.panel = Some(potluck::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places, readable: false });
                 focus.panel = me.panel.clone();
                 focus.sel = 0;
             }
             if sc == "chest" {
                 let things = [("Planks", 120), ("Stone", 37), ("Lantern", 4), ("Coal", 17), ("Wheat", 12)].iter().map(|(n, c)| (n.to_string(), *c)).collect();
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12, find: false, places: vec![] });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12, find: false, places: vec![], readable: false });
                 focus.panel = me.panel.clone();
                 focus.sel = 3;
             }
             if sc == "question" {
                 // as a creation asks: through Me, which keeps it open
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![] });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![], readable: false });
                 focus.panel = me.panel.clone();
             }
             if sc == "share" {

@@ -48,11 +48,21 @@ pub enum Look {
     Chat,
 }
 
+/// Signs, and a creation's question that says it's a notice board, are drawn
+/// as wooden boards.
+pub fn board_of(focus: &Focus) -> bool {
+    match &focus.screen {
+        Screen::Sign(_) => true,
+        Screen::Panel => focus.panel.as_ref().is_some_and(|p| p.readable),
+        _ => false,
+    }
+}
+
 pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) | Screen::Panel | Screen::Sign(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) | Screen::Sign(_) => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -461,7 +471,7 @@ pub fn draw_menu(
         }),
         _ => None,
     };
-    let look = look(&focus.screen);
+    let look = if board_of(&focus) { Look::Sheet } else { look(&focus.screen) };
     let win = windows.single().map(|w| Vec2::new(w.width(), w.height())).unwrap_or(Vec2::new(1280.0, 720.0));
     let s = scale(win.y);
     let logo_aspect = images.get(&fonts.logo).map(|i| i.width() as f32 / i.height().max(1) as f32).unwrap_or(4.0);
@@ -629,7 +639,7 @@ pub fn draw_menu(
             Look::Chat => win.y - (80.0 + 52.0 + 26.0 + 60.0) * s,
             Look::Sheet if matches!(focus.screen, Screen::GamePage(_)) => win.y - (2.0 * 24.0 + 22.0 + 18.0 + 50.0 + 14.0 + 44.0) * s,
             Look::Sheet if side.is_some() => win.y - (2.0 * 24.0 + 22.0 + 18.0 + head + 16.0 + 26.0) * s,
-            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0 + if matches!(focus.screen, Screen::Panel | Screen::Sign(_)) { 18.0 + 60.0 } else { 0.0 }) * s,
+            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0 + if board_of(&focus) { 18.0 + 60.0 } else { 0.0 }) * s,
             Look::Air if strip.is_some() => win.y - (AIR_TOP + under + head + shelf.strip_height()) * s,
             Look::Air => win.y - (AIR_TOP + under + head) * s,
         }
@@ -1327,7 +1337,7 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
     let (lib, photos, atlas) = (pics.lib, pics.photos, pics.atlas);
     let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_));
     // a sign or a creation's board is a wooden board in the world, not a menu
-    let board = matches!(focus.screen, Screen::Panel | Screen::Sign(_));
+    let board = board_of(focus);
     let mut r = root(commands);
     r.insert((BackgroundColor(slate(if board { 0.16 } else { 0.32 })), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
