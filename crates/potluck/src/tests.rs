@@ -9014,8 +9014,9 @@ fn the_island_is_made_as_it_always_was() {
     // they change only what's under the ground and cave mouths inland
     // then the tag wall by the start, and its move to the side (the
     // island's only changes since)
-    assert_eq!(island_print(&world::generate(26)), 0x313b1015a93fd219);
-    assert_eq!(island_print(&world::generate(7)), 0x54e0d3571ae131c0);
+    // then coal grew common (GEN 9): it shows in the island's stone above y = 0
+    assert_eq!(island_print(&world::generate(26)), 5088554579247952862u64);
+    assert_eq!(island_print(&world::generate(7)), 8169257628311806313u64);
 }
 
 #[test]
@@ -12322,7 +12323,7 @@ fn a_server_can_keep_its_ores_to_itself() {
     assert_eq!(ores_in(&none), 0, "a guest's game makes no ores");
     let mut same = 0;
     plain.each(is_ore, |x, y, z, b| same += (keyed.get(x, y, z) == b) as i32);
-    assert!(same < ores_in(&plain) / 4, "the key moves them");
+    assert!(same < ores_in(&plain) / 4, "the key moves them: {same} of {} stayed", ores_in(&plain));
     // dig into the rock beside ores, and send the world as a guest gets it
     let mut w = crate::world::generate_with(crate::SEED, Some(0x5eed));
     assert!(w.secret_ores());
