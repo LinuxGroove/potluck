@@ -91,11 +91,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(pbr_input.material.flags, pbr_input.material.alpha_cutoff, pbr_input.material.base_color);
     var out: FragmentOutput;
-    out.color = apply_pbr_lighting(pbr_input);
     let sun = view_bindings::lights.directional_lights[0].direction_to_light.xyz;
+    // the share of the light that comes through from behind. The sun is only
+    // ever on one side, so where that's the back, the normal is turned to
+    // take that share of it from the front: the standard material would light
+    // each leaf twice, shadows and all, for the same picture
+    let through = pbr_input.material.thickness;
+    if through > 0.0 {
+        let facing = dot(pbr_input.N, sun);
+        if facing < 0.0 {
+            pbr_input.N = normalize(pbr_input.N - sun * facing * (1.0 + through / (1.0 - through)));
+            pbr_input.world_normal = -pbr_input.world_normal;
+        }
+        pbr_input.material.base_color = vec4(pbr_input.material.base_color.rgb * (1.0 - through), pbr_input.material.base_color.a);
+        // the sky's light comes from both sides
+        pbr_input.diffuse_occlusion *= 1.0 + 0.8 * through / (1.0 - through);
+    }
+    out.color = apply_pbr_lighting(pbr_input);
     let toward = saturate(dot(-pbr_input.V, sun));
     // grass takes less than leaves, or it leaves the ground it grows from
-    let much = 0.18 + 3.0 * pbr_input.material.diffuse_transmission;
+    let much = 0.18 + 3.0 * through;
     out.color = vec4(out.color.rgb * (vec3(1.0) + vec3(1.05, 1.0, 0.2) * much * toward * toward * toward), out.color.a);
     // now and then a leaf seen edge on lights as no number at all, and bloom
     // would spread that over the whole picture

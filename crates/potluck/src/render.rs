@@ -360,7 +360,7 @@ impl bevy::pbr::MaterialExtension for Rim {
 /// Grass, plants and leaves: the standard material, brighter and yellower
 /// the more nearly the sun is behind them (`leaves.wesl`), as light comes
 /// through a leaf. Bindless as `Rim` is. How much comes through is the
-/// material's `diffuse_transmission`. The wind is here too, in the vertex
+/// material's `thickness`, which nothing else reads. The wind is here too, in the vertex
 /// shader. Ray traced, blocks are drawn deferred, so only the wind applies.
 pub type LeafMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, LeafLight>;
 
@@ -456,7 +456,7 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     let cutout = StandardMaterial { alpha_mode: AlphaMode::Mask(0.5), double_sided: rt.0, cull_mode: None, ..solid.clone() };
     // (alpha to coverage smooths their edges on Low and Medium, but no eye
     // or count of flickering dots could tell, and it cost 4 ms at 1440p)
-    let lit = [0.0, 0.25].map(|through| leaves.add(LeafMaterial { base: StandardMaterial { diffuse_transmission: through, ..cutout.clone() }, extension: LeafLight {} }));
+    let lit = [0.0, 0.25].map(|through| leaves.add(LeafMaterial { base: StandardMaterial { thickness: through, ..cutout.clone() }, extension: LeafLight {} }));
     // water reflects about 2% straight on (reflectance 0.35); its colour and
     // how see-through it is come from its depth (`mesh::water_tint`), and the
     // water tile's bumps ripple the reflections

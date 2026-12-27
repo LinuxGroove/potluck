@@ -1697,7 +1697,7 @@ pub fn remesh(
                 e.insert(MeshMaterial3d(mats.water.clone()));
             } else if LAYER_MATERIAL[i] == 1 && !traced {
                 let leaf = matches!(i, 1 | LEAF);
-                e.insert((MeshMaterial3d(mats.lit[leaf as usize].clone()), bevy::light::TransmittedShadowReceiver));
+                e.insert(MeshMaterial3d(mats.lit[leaf as usize].clone()));
             } else {
                 e.insert(MeshMaterial3d(mats.layers[LAYER_MATERIAL[i]].clone()));
             }
