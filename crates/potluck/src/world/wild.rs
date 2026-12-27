@@ -154,7 +154,11 @@ pub fn climate(seed: u32, x: f32, z: f32) -> Climate {
 fn wild_height(x: f32, z: f32, s: i32, d: f32) -> f32 {
     let sea = SEA as f32;
     // continents and oceans; land is likelier within sight of the island
-    let cont = fbm(x / 1200.0, z / 1200.0, s + 101, 4) + 0.12 * smooth(900.0, 200.0, d);
+    let mut cont = fbm(x / 1200.0, z / 1200.0, s + 101, 4) + 0.12 * smooth(900.0, 200.0, d);
+    // islands scattered over the far oceans, so open water never runs for
+    // thousands of blocks; none within 1,400 of the island, where players
+    // have already been and built
+    cont += 0.38 * smooth(1400.0, 2400.0, d) * smooth(0.58, 0.7, fbm(x / 240.0, z / 240.0, s + 170, 3));
     let land = smooth(0.42, 0.54, cont);
     let hills = fbm(x / 230.0, z / 230.0, s + 102, 5);
     let detail = fbm(x / 36.0, z / 36.0, s + 108, 4);
