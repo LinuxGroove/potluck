@@ -923,7 +923,8 @@ fn shot(
                 "creations" => ui::Screen::Library,
                 "blocks" => ui::Screen::Blocks,
                 "market" => ui::Screen::Link,
-                "question" => ui::Screen::Panel,
+                "question" | "board" => ui::Screen::Panel,
+                "sign" => ui::Screen::Sign([0, 0, 0]),
                 "share" => ui::Screen::ShareWorld,
                 "friends" => ui::Screen::Friends,
                 "friendsmade" => ui::Screen::FriendsMade,
@@ -1072,6 +1073,14 @@ fn shot(
                 // as a creation asks: through Me, which keeps it open
                 me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![], readable: false });
                 focus.panel = me.panel.clone();
+            }
+            if sc == "board" {
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 7, title: "The Posted Board".into(), text: "The guild's errands, in chalk. Pay on delivery; coins in the meter.".into(), choices: vec!["Herb needs a hatchet".into(), "Tansy's inkcaps".into(), "Soup night".into(), "Never mind".into()], things: vec![], slots: 0, find: false, places: vec![], readable: true });
+                focus.panel = me.panel.clone();
+            }
+            if sc == "sign" {
+                focus.fields.insert("sign1".into(), "Ken's farm".into());
+                focus.fields.insert("sign2".into(), "Eggs for sale".into());
             }
             if sc == "share" {
                 // shared for real, with no relay and no market, so it stays shared
