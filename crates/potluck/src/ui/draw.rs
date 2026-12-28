@@ -639,7 +639,7 @@ pub fn draw_menu(
             Look::Chat => win.y - (80.0 + 52.0 + 26.0 + 60.0) * s,
             Look::Sheet if matches!(focus.screen, Screen::GamePage(_)) => win.y - (2.0 * 24.0 + 22.0 + 18.0 + 50.0 + 14.0 + 44.0) * s,
             Look::Sheet if side.is_some() => win.y - (2.0 * 24.0 + 22.0 + 18.0 + head + 16.0 + 26.0) * s,
-            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0 + if board_of(&focus) { 18.0 + 60.0 } else { 0.0 }) * s,
+            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0) * s,
             Look::Air if strip.is_some() => win.y - (AIR_TOP + under + head + shelf.strip_height()) * s,
             Look::Air => win.y - (AIR_TOP + under + head) * s,
         }
@@ -701,6 +701,7 @@ pub fn draw_menu(
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom, back, under, y: focus.touch.y };
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, strip.map(|_| (&shelf, &pics))),
+        Look::Sheet if board_of(&focus) => board(&mut commands, &ctx, &m, &focus),
         Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &pics, side, &grid, &cards, tiles.then_some(&shelf)),
         Look::Map | Look::Chat => panel(&mut commands, &ctx, &m, look),
     }
@@ -1331,26 +1332,161 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
     });
 }
 
+/// Wood and ink for signs and notice boards.
+const PLANK: (f32, f32, f32) = (0.71, 0.54, 0.32);
+const FRAME: Color = Color::srgb(0.27, 0.17, 0.08);
+const SIGN_INK: Color = Color::srgb(0.14, 0.08, 0.035);
+
+/// A tiny steady hash, so every board's planks and grain come out the same.
+fn grain(n: u32) -> f32 {
+    let x = n.wrapping_mul(2654435761).rotate_left(13).wrapping_mul(40503);
+    (x >> 8 & 0xffff) as f32 / 65535.0
+}
+
+/// A board's planks: rows of wood, each a shade of its own, with seams and
+/// a few lines of grain, behind whatever is written on it.
+fn planks(b: &mut ChildSpawnerCommands, ctx: &Ctx, rows: u32) {
+    b.spawn(Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() }).with_children(|p| {
+        for r in 0..rows {
+            let shade = 0.9 + 0.2 * grain(r * 7 + 1);
+            p.spawn((
+                Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), border: UiRect::bottom(ctx.u(if r + 1 < rows { 2.5 } else { 0.0 })), position_type: PositionType::Relative, ..default() },
+                BackgroundColor(Color::srgb(PLANK.0 * shade, PLANK.1 * shade, PLANK.2 * shade)),
+                BorderColor::all(Color::srgba(0.18, 0.1, 0.04, 0.75)),
+            ))
+            .with_children(|row| {
+                for g in 0..4 {
+                    let at = 12.0 + 76.0 * grain(r * 31 + g * 5 + 3);
+                    let from = 40.0 * grain(r * 17 + g * 11 + 9);
+                    let len = 25.0 + 50.0 * grain(r * 13 + g * 3 + 5);
+                    row.spawn((
+                        Node { position_type: PositionType::Absolute, top: percent(at), left: percent(from), width: percent(len), height: ctx.u(1.5), ..default() },
+                        BackgroundColor(Color::srgba(0.3, 0.17, 0.07, 0.22)),
+                    ));
+                }
+            });
+        }
+    });
+}
+
+/// A small pill under a board: Done or Close.
+fn board_button(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, label: &str, picked: bool) {
+    p.spawn((
+        Interaction::default(),
+        MenuButton(i),
+        Node { padding: UiRect::axes(ctx.u(26.0), ctx.u(if ctx.touch { 15.0 } else { 7.0 })), border_radius: BorderRadius::all(ctx.u(18.0)), border: UiRect::all(ctx.u(2.0)), margin: UiRect::top(ctx.u(14.0)), ..default() },
+        BackgroundColor(white(if picked { 0.2 } else { 0.1 })),
+        BorderColor::all(if picked { Color::srgb(0.96, 0.84, 0.55) } else { Color::NONE }),
+    ))
+    .with_child((Text::new(label.to_string()), ctx.round(18.0, 600), TextColor(if picked { WHITE } else { SOFT })));
+}
+
+/// A sign, or a creation's notice board: a board of planks over the world,
+/// with the words on its face. A sign's lines are typed straight onto it; a
+/// board's choices are notes pinned to it.
+fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
+    let sign = matches!(focus.screen, Screen::Sign(_));
+    let mut r = root(commands);
+    r.insert((BackgroundColor(slate(0.2)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
+    r.with_children(|root| {
+        let wide = if sign { 560.0 } else { 780.0 };
+        let node = Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            width: px((wide * ctx.s).min(ctx.wide - 60.0 * ctx.s)),
+            max_height: percent(80),
+            padding: UiRect::axes(ctx.u(40.0), ctx.u(if sign { 34.0 } else { 30.0 })),
+            border: UiRect::all(ctx.u(9.0)),
+            border_radius: BorderRadius::all(ctx.u(6.0)),
+            overflow: Overflow::clip(),
+            position_type: PositionType::Relative,
+            ..default()
+        };
+        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BorderColor::all(FRAME), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.5), x_offset: px(0), y_offset: ctx.u(16.0), spread_radius: px(0), blur_radius: ctx.u(40.0) }]))).with_children(|b| {
+            planks(b, ctx, if sign { 5 } else { 7 });
+            if sign {
+                // the four lines, typed where they'll stand; read, they're only the words
+                let editing = focus.fields.contains_key("sign_edit");
+                let lines: Vec<(usize, String)> = if editing {
+                    m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect()
+                } else {
+                    (1..=crate::holders::LINES).map(|n| (usize::MAX, focus.fields.get(&format!("sign{n}")).cloned().unwrap_or_default())).collect()
+                };
+                for (i, value) in lines {
+                    let picked = editing && i == m.sel;
+                    let mut line = b.spawn((
+                        Node { width: percent(100), min_height: ctx.u(60.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
+                        BorderColor::all(if picked { Color::srgba(0.14, 0.08, 0.035, 0.45) } else { Color::NONE }),
+                    ));
+                    if editing {
+                        line.insert((Interaction::default(), MenuButton(i)));
+                    }
+                    line.with_child((Text::new(value), ctx.round(40.0, 700), TextColor(SIGN_INK), TextLayout::no_wrap())).with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(40.0, 700), TextColor(Color::srgb(0.55, 0.2, 0.08))));
+                }
+            } else {
+                if let Some(k) = &m.kicker {
+                    b.spawn((Text::new(k.to_uppercase()), ctx.kicker(12.0, 1.4), TextColor(Color::srgba(0.14, 0.08, 0.035, 0.7)), Node { margin: UiRect::bottom(ctx.u(4.0)), ..default() }));
+                }
+                if !m.title.is_empty() {
+                    b.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(SIGN_INK), TextLayout::new_with_justify(Justify::Center)));
+                }
+                if let Some(sub) = &m.sub {
+                    b.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(Color::srgb(0.2, 0.12, 0.06)), TextLayout::new_with_justify(Justify::Center), Node { margin: UiRect::new(px(0), px(0), ctx.u(8.0), ctx.u(18.0)), ..default() }));
+                }
+                // each choice is a paper note pinned on, the chosen one lifted
+                b.spawn(Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, column_gap: ctx.u(22.0), row_gap: ctx.u(22.0), padding: UiRect::vertical(ctx.u(8.0)), ..default() }).with_children(|notes| {
+                    for (i, it) in m.items.iter().enumerate().skip(m.skip) {
+                        if !matches!(it.kind, Kind::Button(_)) || matches!(it.kind, Kind::Button(Act::Answer(None))) {
+                            continue;
+                        }
+                        let picked = i == m.sel;
+                        let tilt = (grain(i as u32 * 5 + 2) - 0.5) * 4.0;
+                        notes.spawn((
+                            Interaction::default(),
+                            MenuButton(i),
+                            Node { width: ctx.u(196.0), min_height: ctx.u(92.0), padding: UiRect::new(ctx.u(14.0), ctx.u(14.0), ctx.u(24.0), ctx.u(14.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(2.0)), ..default() },
+                            BackgroundColor(if picked { Color::srgb(1.0, 0.96, 0.82) } else { Color::srgb(0.9, 0.85, 0.71) }),
+                            UiTransform { translation: Val2::px(0.0, if picked { -7.0 * ctx.s } else { 0.0 }), rotation: Rot2::degrees(tilt), scale: Vec2::splat(if picked { 1.05 } else { 1.0 }) },
+                            BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, if picked { 0.5 } else { 0.32 }), x_offset: ctx.u(2.0), y_offset: ctx.u(if picked { 12.0 } else { 4.0 }), spread_radius: px(0), blur_radius: ctx.u(if picked { 16.0 } else { 6.0 }) }]),
+                        ))
+                        .with_children(|n| {
+                            // the pin
+                            n.spawn((Node { position_type: PositionType::Absolute, top: ctx.u(7.0), left: percent(50), margin: UiRect::left(ctx.u(-5.0)), width: ctx.u(10.0), height: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(5.0)), ..default() }, BackgroundColor(Color::srgb(0.72, 0.14, 0.1))));
+                            n.spawn((Text::new(it.label.clone()), ctx.round(18.0, 600), TextColor(Color::srgb(0.17, 0.1, 0.05)), TextLayout::new_with_justify(Justify::Center)));
+                        });
+                    }
+                });
+            }
+        });
+        // what's left of the menu sits under the board
+        for (i, it) in m.items.iter().enumerate() {
+            match &it.kind {
+                Kind::Note if sign && !it.label.is_empty() => {
+                    root.spawn((Text::new(it.label.clone()), ctx.plain(14.0), TextColor(SOFT), Node { margin: UiRect::top(ctx.u(12.0)), ..default() }));
+                }
+                Kind::Button(_) if sign || matches!(it.kind, Kind::Button(Act::Answer(None))) => board_button(root, ctx, i, &it.label, i == m.sel),
+                _ => {}
+            }
+        }
+        prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
+    });
+}
+
 /// The sheet: a near-solid card over the softened world.
 #[allow(clippy::too_many_arguments)]
 fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, pics: &shelves::Pictures, side: Option<Side>, grid: &Grid, cards: &[usize], shelf: Option<&shelves::Shelves>) {
     let (lib, photos, atlas) = (pics.lib, pics.photos, pics.atlas);
     let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_));
-    // a sign or a creation's board is a wooden board in the world, not a menu
-    let board = board_of(focus);
     let mut r = root(commands);
-    r.insert((BackgroundColor(slate(if board { 0.16 } else { 0.32 })), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
+    r.insert((BackgroundColor(slate(0.32)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
         let mut node = Node {
             flex_direction: FlexDirection::Column,
             padding: UiRect::new(ctx.u(30.0), ctx.u(30.0), ctx.u(26.0), ctx.u(22.0)),
-            border_radius: BorderRadius::all(ctx.u(if board { 8.0 } else { 22.0 })),
+            border_radius: BorderRadius::all(ctx.u(22.0)),
             overflow: Overflow::clip(),
             ..default()
         };
-        if board {
-            node.border = UiRect::all(ctx.u(9.0));
-        }
         if full {
             node.position_type = PositionType::Absolute;
             node.left = ctx.u(40.0);
@@ -1359,11 +1495,10 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
             node.bottom = ctx.u(24.0);
             node.padding = UiRect::new(ctx.u(30.0), ctx.u(30.0), ctx.u(22.0), ctx.u(18.0));
         } else {
-            node.width = px(m.width + (60.0 + if board { 18.0 } else { 0.0 }) * ctx.s);
+            node.width = px(m.width + 60.0 * ctx.s);
             node.max_height = percent(94);
         }
-        let (face, frame) = if board { (Color::srgb(0.2, 0.145, 0.095), Color::srgb(0.47, 0.33, 0.19)) } else { (slate(0.965), Color::NONE) };
-        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BackgroundColor(face), BorderColor::all(frame), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
+        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BackgroundColor(slate(0.965)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
             if focus.screen == Screen::Goals {
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {

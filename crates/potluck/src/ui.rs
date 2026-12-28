@@ -447,6 +447,8 @@ pub enum Act {
     RenameWaypoint(u32, String),
     /// The sign being written on says what its lines say now.
     WriteSign,
+    /// Start typing on the sign that's open.
+    EditSign,
     RecolourWaypoint(u32),
     /// Show a waypoint on the minimap and over the world, or not.
     ShowWaypoint(u32),
@@ -1961,6 +1963,10 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
         }
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => focus.made.clone(),
         Screen::Sign(_) => {
+            // read first; Edit starts typing on the board
+            if !focus.fields.contains_key("sign_edit") {
+                return ("Sign".into(), vec![button("Edit", Act::EditSign), button("Close", Act::Resume)]);
+            }
             let mut v: Vec<Item> = (1..=crate::holders::LINES).map(|i| {
                 let key = format!("sign{i}");
                 field(format!("Line {i}"), &key, focus.fields.get(&key).cloned().unwrap_or_default())

@@ -2916,7 +2916,12 @@ pub fn do_acts(
                 }
                 exit.write(AppExit::Success);
             }
+            Act::EditSign => {
+                focus.fields.insert("sign_edit".into(), "1".into());
+                focus.sel = 0;
+            }
             Act::WriteSign => {
+                focus.fields.remove("sign_edit");
                 if let Screen::Sign(at) = focus.screen {
                     let lines: Vec<String> = (1..=crate::holders::LINES).map(|i| focus.fields.remove(&format!("sign{i}")).unwrap_or_default()).collect();
                     actions.0.push((net.my_id, Action::Write { at, lines }));
@@ -2960,6 +2965,11 @@ fn open_sign(focus: &mut Focus, voxels: &Voxels, settings: &Settings, toasts: &m
     let lines = voxels.notes.get(&at).map(|n| n.lines.clone()).unwrap_or_default();
     for i in 0..crate::holders::LINES {
         focus.fields.insert(format!("sign{}", i + 1), lines.get(i).cloned().unwrap_or_default());
+    }
+    // a sign with nothing on it opens ready to write; one with words opens to read
+    focus.fields.remove("sign_edit");
+    if lines.iter().all(|l| l.trim().is_empty()) {
+        focus.fields.insert("sign_edit".into(), "1".into());
     }
     focus.go(Screen::Sign(at.to_array()));
 }
