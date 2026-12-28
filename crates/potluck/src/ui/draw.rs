@@ -1363,7 +1363,7 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
             node.max_height = percent(94);
         }
         let (face, frame) = if board { (Color::srgb(0.2, 0.145, 0.095), Color::srgb(0.47, 0.33, 0.19)) } else { (slate(0.965), Color::NONE) };
-        root.spawn((node, BackgroundColor(face), BorderColor::all(frame), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
+        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BackgroundColor(face), BorderColor::all(frame), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
             if focus.screen == Screen::Goals {
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {

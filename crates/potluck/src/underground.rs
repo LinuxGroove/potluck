@@ -195,13 +195,17 @@ struct Vein {
     most: f32,
 }
 
-const VEINS: [Vein; 6] = [
-    Vein { ore: blocks::COAL_ORE, from: -16, to: 96, cell: 12, chance: 0.6, least: 1.8, most: 3.0 },
+const VEINS: [Vein; 8] = [
+    Vein { ore: blocks::COAL_ORE, from: -64, to: 120, cell: 16, chance: 1.0, least: 1.8, most: 3.0 },
     Vein { ore: blocks::COPPER_ORE, from: -48, to: 64, cell: 13, chance: 0.5, least: 1.6, most: 2.6 },
     Vein { ore: blocks::IRON_ORE, from: -80, to: 32, cell: 13, chance: 0.5, least: 1.4, most: 2.3 },
     Vein { ore: blocks::GOLD_ORE, from: -112, to: -24, cell: 15, chance: 0.4, least: 1.2, most: 1.9 },
     Vein { ore: blocks::CRYSTAL_ORE, from: -120, to: -56, cell: 17, chance: 0.35, least: 1.0, most: 1.6 },
     Vein { ore: blocks::MOONSILVER_ORE, from: -124, to: -88, cell: 21, chance: 0.3, least: 0.9, most: 1.4 },
+    // more grids of coal, so it's the commonest ore by far; one cell too
+    // small for its veins would pin them to a lattice the seed can't move
+    Vein { ore: blocks::COAL_ORE, from: -64, to: 120, cell: 18, chance: 1.0, least: 2.0, most: 3.4 },
+    Vein { ore: blocks::COAL_ORE, from: -64, to: 120, cell: 20, chance: 1.0, least: 2.0, most: 3.4 },
 ];
 
 /// Whether a block is one of the ores veins are made of, which a listed
@@ -223,7 +227,7 @@ type VeinAt = Option<(i32, i32, i32, f32)>;
 thread_local! {
     /// Each ore's vein in the last cell asked about: (seed, cell, vein),
     /// for the same reason as `Column`.
-    static VEIN_CELLS: std::cell::RefCell<[(u32, i32, i32, i32, VeinAt); 6]> = const { std::cell::RefCell::new([(u32::MAX, i32::MIN, 0, 0, None); 6]) };
+    static VEIN_CELLS: std::cell::RefCell<[(u32, i32, i32, i32, VeinAt); 8]> = const { std::cell::RefCell::new([(u32::MAX, i32::MIN, 0, 0, None); 8]) };
 }
 
 /// The vein of ore `k` in a cell, if it has one.

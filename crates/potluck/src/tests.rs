@@ -5685,9 +5685,9 @@ fn every_workbench_recipe_is_made_by_laying_it_out_on_the_grid() {
     }
     assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
     assert!(made > 250 && shaped > 100, "{made} made ({shaped} shaped) and {skipped} left out");
-    // a layout that fits two recipes shows one and lets the player step to the other: not many do
+    // no layout may fit two recipes: the same laying out must never make two different things
     eprintln!("{made} recipes made from their layouts, {shaped} of them shaped, {skipped} skipped; ambiguous: {also:?}");
-    assert!(also.len() < 40, "too many layouts fit more than one recipe: {also:?}");
+        assert!(also.is_empty(), "layouts that fit more than one recipe: {also:?}");
     for color in ["Red", "Light blue", "Black"] {
         for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
             let found = crate::recipes::find(&format!("{color} {give}"), false);
@@ -6313,6 +6313,58 @@ end)
     }
     let b = &herd.bodies[&fish];
     assert!(creatures::in_water(&voxels, b.pos, b.half) && b.pos.y + b.half.y + 0.4 >= (ground + 1) as f32, "ridden at {}", b.pos);
+}
+
+/// world 0.56: a paddler (a duck) rides low on the water's top without
+/// bobbing and walks out onto the bank; a wader (a crab) stays on the bottom.
+#[test]
+fn paddlers_ride_the_top_and_waders_stay_on_the_bottom() {
+    home();
+    let mut voxels = world();
+    let (mid, ground) = pad(&mut voxels);
+    for x in mid.x - 6..=mid.x + 6 {
+        for z in mid.z - 6..=mid.z + 6 {
+            for y in ground - 3..=ground {
+                voxels.set(IVec3::new(x, y, z), crate::blocks::WATER);
+            }
+        }
+    }
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    let code = format!(
+        r#"
+local world = require("@potluck/world@0.56")
+local Duck = world.creature {{ name = "Duck", count = 0, paddles = true, speed = 2, body = {{ {{ "body", size = {{ 0.5, 0.9, 0.7 }} }} }} }}
+local Crab = world.creature {{ name = "Crab", count = 0, wades = true, speed = 2, body = {{ {{ "body", size = {{ 0.7, 0.5, 0.5 }} }} }} }}
+world.after(0.1, function()
+	world.spawn(Duck, vector.create({x}, {y}, {z}))
+	world.spawn(Crab, vector.create({x} + 1, {y}, {z}))
+end)
+"#,
+        x = mid.x as f32 + 0.5,
+        y = ground as f32 + 2.0,
+        z = mid.z as f32 + 0.5,
+    );
+    scripts.start(&creation(&code), &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    let mut ids: Vec<u64> = herd.bodies.keys().copied().collect();
+    ids.sort_by(|a, b| herd.bodies[a].pos.x.total_cmp(&herd.bodies[b].pos.x));
+    let (duck, crab) = (ids[0], ids[1]);
+    assert!(herd.bodies[&duck].paddles && herd.bodies[&crab].wades);
+    let mut rng = Rng::new(5);
+    for i in 0..1200 {
+        creatures::step(&mut herd, &voxels, 0.05, &mut rng);
+        let (d, c) = (&herd.bodies[&duck], &herd.bodies[&crab]);
+        if i > 100 && d.pos.x.abs() < 1.0e6 && (d.pos.x - mid.x as f32).abs() < 5.5 && (d.pos.z - mid.z as f32).abs() < 5.5 {
+            // low in the water, its belly under the top, never sunk or lifted clear
+            let level = (ground + 1) as f32 - 0.35 * d.half.y;
+            assert!((d.pos.y - level).abs() < 0.15, "duck at {} not {level}", d.pos.y);
+            assert!(d.vel.y.abs() < 1.0, "no bob: {}", d.vel.y);
+        }
+        if i > 100 && (c.pos.x - mid.x as f32).abs() < 5.5 && (c.pos.z - mid.z as f32).abs() < 5.5 {
+            assert!(c.pos.y < (ground - 2) as f32, "crab floated to {}", c.pos.y);
+        }
+    }
 }
 
 /// world 0.9: fliers float with no gravity and ease into the climb they're
@@ -9014,8 +9066,9 @@ fn the_island_is_made_as_it_always_was() {
     // they change only what's under the ground and cave mouths inland
     // then the tag wall by the start, and its move to the side (the
     // island's only changes since)
-    assert_eq!(island_print(&world::generate(26)), 0x313b1015a93fd219);
-    assert_eq!(island_print(&world::generate(7)), 0x54e0d3571ae131c0);
+    // then coal grew common (GEN 9): it shows in the island's stone above y = 0
+    assert_eq!(island_print(&world::generate(26)), 5088554579247952862u64);
+    assert_eq!(island_print(&world::generate(7)), 8169257628311806313u64);
 }
 
 #[test]
@@ -9417,7 +9470,7 @@ fn caves_ores_hollows_and_old_workings_are_found_at_their_depths() {
     println!("{all} blocks in {took:?}: {:.0} ns a block", took.as_nanos() as f64 / all as f64);
     let open = air as f32 / all as f32;
     assert!((0.02..0.14).contains(&open), "caves open {:.1}% of the ground", open * 100.0);
-    for (b, from, to) in [(COAL_ORE, -16, 96), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
+    for (b, from, to) in [(COAL_ORE, -64, 120), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
         let at = found.get(&b).cloned().unwrap_or_default();
         assert!(at.len() > 20, "{}: {}", block(b).name, at.len());
         assert!(at.iter().all(|y| (from..=to).contains(y)), "{} outside {from} to {to}", block(b).name);
@@ -12322,7 +12375,7 @@ fn a_server_can_keep_its_ores_to_itself() {
     assert_eq!(ores_in(&none), 0, "a guest's game makes no ores");
     let mut same = 0;
     plain.each(is_ore, |x, y, z, b| same += (keyed.get(x, y, z) == b) as i32);
-    assert!(same < ores_in(&plain) / 4, "the key moves them");
+    assert!(same < ores_in(&plain) / 4, "the key moves them: {same} of {} stayed", ores_in(&plain));
     // dig into the rock beside ores, and send the world as a guest gets it
     let mut w = crate::world::generate_with(crate::SEED, Some(0x5eed));
     assert!(w.secret_ores());
@@ -13534,6 +13587,40 @@ fn the_pockets_are_not_reported_while_the_cursor_holds_something() {
     assert_eq!(reports(&mut app), 1, "and a change is reported again");
 }
 
+/// Laying part of a held stack in the crafting grid shows it only there:
+/// the rest goes where it's put, and nothing of it shows in the slots.
+#[test]
+fn grid_reserve_is_only_shown_in_the_grid() {
+    use crate::game::{pick_up, put_down};
+    use crate::items::{self, Slot, HOTBAR};
+    use crate::ui::Spot;
+    let t = items::of_block(crate::blocks::by_name("Planks").unwrap());
+    let (a, b) = (HOTBAR + 2, HOTBAR + 5);
+    for (a, b) in [(a, b), (b, a)] {
+        let mut me = crate::player::Me::default();
+        me.pockets.0[a] = Slot { thing: t, count: 10 };
+        let mut focus = crate::ui::Focus::default();
+        focus.craft_size = 2;
+        let total = |me: &crate::player::Me| me.pockets.count(t) + me.cursor.map_or(0, |c| c.1);
+        pick_up(&mut me, &mut focus, Spot::Slot(a), false);
+        for _ in 0..3 {
+            put_down(&mut me, &mut focus, Spot::Cell(0), true);
+            assert_eq!(total(&me), 10);
+        }
+        put_down(&mut me, &mut focus, Spot::Slot(b), false);
+        focus.pockets = me.pockets;
+        let shown = focus.shown();
+        assert_eq!(me.cursor, None);
+        assert_eq!(focus.cells[focus.cell_of(0)], (t, 3));
+        assert_eq!(shown.0[b].count, 7, "the rest is where it was put");
+        assert!(shown.0.iter().enumerate().all(|(i, s)| i == b || s.empty()), "nothing else shows it");
+        assert_eq!(total(&me), 10);
+        // closing the screen without crafting gives the grid back
+        focus.shut_grid();
+        assert_eq!(focus.shown().0.iter().map(|s| s.count).sum::<u32>(), 10);
+    }
+}
+
 /// Dragging with a button held: the right button leaves one in each square it
 /// passes, the left shares the stack out when it's let go. The pad's A and X
 /// do the same held down.
@@ -13754,6 +13841,30 @@ fn breaking_under_or_beside_water_lets_it_in() {
     v.set(IVec3::new(9, 12, 9), SAND);
     v.place(IVec3::new(9, 12, 9), AIR);
     assert!(v.flood_after_break(IVec3::new(9, 12, 9)).is_empty());
+}
+
+#[test]
+fn sand_and_gravel_fall_when_the_block_under_them_goes() {
+    use crate::blocks::{AIR, GRAVEL, SAND, STONE};
+    let mut v = Voxels::empty(1);
+    let c = |y| IVec3::new(5, y, 5);
+    for y in 10..=16 {
+        v.set(c(y), AIR);
+    }
+    v.set(c(10), STONE);
+    v.set(c(11), STONE);
+    v.set(c(12), SAND);
+    v.set(c(13), GRAVEL);
+    v.place(c(11), AIR);
+    let done = v.settle_falling(c(11));
+    assert!(!done.is_empty());
+    assert_eq!((v.at(c(11)), v.at(c(12)), v.at(c(13))), (SAND, GRAVEL, AIR));
+    // nothing more to drop
+    assert!(v.settle_falling(c(11)).is_empty());
+    // sand put down over a gap falls too
+    v.set(c(15), SAND);
+    v.settle_falling(c(15));
+    assert_eq!((v.at(c(15)), v.at(c(13))), (AIR, SAND));
 }
 
 #[test]
@@ -15130,4 +15241,30 @@ fn morning_mist_gathers_in_woods_and_burns_off() {
     assert_eq!(mist_in(0.6, 1.0), 0.0);
     assert_eq!(mist_in(0.0, 1.0), 0.0);
     assert!(mist_in(0.3, 1.0) > mist_in(0.5, 1.0));
+}
+
+/// Prints each ore's share of the stone, by seed and for the first few
+/// blocks under the ground: `cargo test -p potluck --lib ore_shares -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn ore_shares() {
+    use crate::blocks::*;
+    use crate::underground::carve;
+    let ores = [COAL_ORE, COPPER_ORE, IRON_ORE, GOLD_ORE, CRYSTAL_ORE, MOONSILVER_ORE];
+    for seed in [1u32, 26, 77, 1234] {
+        for (label, lo, hi) in [("shallow -10..40", -10, 40), ("all -127..60", -127, 60)] {
+            let mut n = [0u32; 6];
+            let mut stone = 0u32;
+            for z in 0..192 {
+                for x in 0..192 {
+                    for y in lo..=hi {
+                        let b = carve(seed, x, y, z, 64, STONE);
+                        if b == STONE { stone += 1; }
+                        if let Some(i) = ores.iter().position(|o| *o == b) { n[i] += 1; stone += 1; }
+                    }
+                }
+            }
+            println!("seed {seed} {label}: stone {stone} coal {} copper {} iron {} gold {} crystal {} moonsilver {}", n[0], n[1], n[2], n[3], n[4], n[5]);
+        }
+    }
 }

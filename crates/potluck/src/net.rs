@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 92;
+pub const PROTOCOL: u32 = 93;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -1605,6 +1605,10 @@ pub fn host_net(
                                 // a break under or beside water lets it in
                                 if b == crate::blocks::AIR {
                                     voxels.flood_after_break(p);
+                                }
+                                for (c, was, now) in voxels.settle_falling(p) {
+                                    net.note_built(id, c, now);
+                                    scripts.player_block(id, c, was, now);
                                 }
                                 net.note_built(id, p, b);
                                 scripts.player_block(id, p, old, b);
@@ -3445,6 +3449,8 @@ fn blank_body(id: u64) -> Body {
         flies: false,
         swims: false,
         floats: false,
+        paddles: false,
+        wades: false,
         climb: 0.0,
         says: None,
         on_ground: true,

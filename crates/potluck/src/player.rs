@@ -1612,6 +1612,8 @@ fn put(voxels: &mut Voxels, me: &mut Me, at: IVec3, id: BlockId) -> bool {
     if id == AIR {
         done.extend(voxels.flood_after_break(at));
     }
+    // sand and gravel with nothing under them drop
+    done.extend(voxels.settle_falling(at));
     // wall torches left with nothing to hang on come away too
     let mut fell = vec![];
     for &(p, _, now) in &done {

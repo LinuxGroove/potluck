@@ -4588,15 +4588,22 @@ pub struct TouchList {
 #[derive(Component)]
 pub struct MenuTab(pub usize);
 
+/// The sheet menus sit on: a click inside it is never outside the menu.
+#[derive(Component)]
+pub struct Panel;
+
 /// A click on nothing, while a stack is held in the backpack or a chest,
 /// throws it away.
 pub fn drop_outside(
     mouse: Res<ButtonInput<MouseButton>>,
     focus: Res<Focus>,
     buttons: Query<&Interaction>,
+    panels: Query<&bevy::ui::RelativeCursorPosition, With<Panel>>,
     mut acts: ResMut<Acts>,
 ) {
-    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && buttons.iter().all(|i| *i == Interaction::None) {
+    // the gaps between squares are inside the sheet, so they don't throw it
+    let inside = panels.iter().any(|p| p.cursor_over());
+    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && !inside && buttons.iter().all(|i| *i == Interaction::None) {
         acts.0.push(Act::DropCursor);
     }
 }
