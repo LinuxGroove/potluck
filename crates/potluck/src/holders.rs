@@ -228,6 +228,24 @@ pub fn writing_image_in(lines: &[String], pale: bool, mark: Option<usize>) -> Im
             x += scaled.h_advance(id) * squeeze;
         }
     }
+    // the font's overlapping contours leave hairline gaps inside some letters; close them
+    {
+        let src = px.clone();
+        let solid = |x: i32, y: i32| x >= 0 && y >= 0 && x < w as i32 && y < h as i32 && src[(y as usize * w + x as usize) * 4 + 3] >= 200;
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                let i = (y as usize * w + x as usize) * 4;
+                if src[i + 3] >= 200 {
+                    continue;
+                }
+                let across = |dx: i32, dy: i32| [(1, 1), (1, 2), (2, 1)].iter().any(|(a, b)| solid(x - dx * a, y - dy * a) && solid(x + dx * b, y + dy * b));
+                if across(1, 0) || across(0, 1) {
+                    px[i..i + 3].copy_from_slice(&ink);
+                    px[i + 3] = 255;
+                }
+            }
+        }
+    }
     // an edge round the letters, so they read on any board
     let src = px.clone();
     for y in 0..h as i32 {
