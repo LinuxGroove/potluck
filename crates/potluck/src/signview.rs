@@ -39,7 +39,8 @@ fn goal(voxels: &Voxels, at: IVec3) -> Option<Goal> {
         }
         s += 0.1;
     }
-    let from = mid + normal * d;
+    // a little above, so the grass in front stays below the writing
+    let from = mid + normal * d + Vec3::Y * 0.4;
     Some(Goal { at: from, turn: Transform::from_translation(from).looking_at(mid, Vec3::Y).rotation, tan_h: size.x / (2.0 * d * SHARE) })
 }
 

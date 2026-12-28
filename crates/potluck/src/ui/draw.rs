@@ -1371,40 +1371,45 @@ fn board_button(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, label: &str, 
 fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus) {
     let editing = focus.fields.contains_key("sign_edit");
     let mut r = root(commands);
-    r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, align_items: AlignItems::Center, padding: UiRect::bottom(ctx.u(46.0)), ..default() });
+    r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() });
     r.with_children(|root| {
         if editing {
-            // the writing's place on the screen: half the width, twice as wide as high
-            let w = win.x * crate::signview::SHARE;
-            let h = w / 2.0;
+            // the writing's place on the screen: half the width, twice as wide as high, in the middle
+            let h = win.x * crate::signview::SHARE / 2.0;
             let lines: Vec<(usize, String)> = m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect();
-            root.spawn(Node { position_type: PositionType::Absolute, left: px((win.x - w) / 2.0), top: px((win.y - h) / 2.0), width: px(w), height: px(h), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
-                face.spawn(Node { height: px(h * 4.0 / 128.0), flex_shrink: 0.0, ..default() });
-                for (i, value) in lines {
-                    let picked = i == m.sel;
-                    let size = h * 27.0 / 128.0 / ctx.s;
-                    let mut line = face.spawn((
-                        Interaction::default(),
-                        MenuButton(i),
-                        Node { width: percent(100), height: px(h * 30.5 / 128.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
-                        BorderColor::all(if picked { Color::srgba(0.17, 0.11, 0.07, 0.5) } else { Color::NONE }),
-                    ));
-                    line.with_child((Text::new(value), ctx.round(size, 600), TextColor(Color::srgb(0.17, 0.11, 0.07)), TextLayout::no_wrap()))
-                        .with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(size, 600), TextColor(Color::srgb(0.17, 0.11, 0.07))));
-                }
+            root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(|mid| {
+                mid.spawn(Node { width: percent(crate::signview::SHARE * 100.0), aspect_ratio: Some(2.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
+                    face.spawn(Node { height: percent(4.0 / 128.0 * 100.0), flex_shrink: 0.0, ..default() });
+                    for (i, value) in lines {
+                        let picked = i == m.sel;
+                        let size = h * 27.0 / 128.0 / ctx.s;
+                        let ink = Color::srgb(0.1, 0.06, 0.03);
+                        let mut line = face.spawn((
+                            Interaction::default(),
+                            MenuButton(i),
+                            Node { width: percent(100), height: percent(30.5 / 128.0 * 100.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
+                            BorderColor::all(if picked { Color::srgba(0.94, 0.86, 0.69, 0.8) } else { Color::NONE }),
+                        ));
+                        let halo = TextShadow { offset: Vec2::splat(2.0 * ctx.s), color: Color::srgba(0.94, 0.86, 0.69, 0.85) };
+                        line.with_child((Text::new(value), ctx.round(size, 600), TextColor(ink), halo, TextLayout::no_wrap()))
+                            .with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(size, 600), TextColor(ink)));
+                    }
+                });
             });
         }
-        for it in m.items.iter() {
-            if let Kind::Note = &it.kind {
-                root.spawn((Text::new(it.label.clone()), ctx.plain(16.0), TextColor(WHITE), ctx.shadow(1.0, 0.7), Node { margin: UiRect::bottom(ctx.u(12.0)), ..default() }));
-            }
-        }
-        root.spawn(Node { column_gap: ctx.u(14.0), ..default() }).with_children(|row| {
-            for (i, it) in m.items.iter().enumerate() {
-                if matches!(it.kind, Kind::Button(_)) {
-                    board_button(row, ctx, i, &it.label, i == m.sel);
+        root.spawn(Node { position_type: PositionType::Absolute, left: px(0), bottom: ctx.u(46.0), width: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|low| {
+            for it in m.items.iter() {
+                if let Kind::Note = &it.kind {
+                    low.spawn((Text::new(it.label.clone()), ctx.plain(16.0), TextColor(WHITE), ctx.shadow(1.0, 0.7), Node { margin: UiRect::bottom(ctx.u(12.0)), ..default() }));
                 }
             }
+            low.spawn(Node { column_gap: ctx.u(14.0), ..default() }).with_children(|row| {
+                for (i, it) in m.items.iter().enumerate() {
+                    if matches!(it.kind, Kind::Button(_)) {
+                        board_button(row, ctx, i, &it.label, i == m.sel);
+                    }
+                }
+            });
         });
         prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
     });

@@ -196,7 +196,7 @@ pub fn writing_image(lines: &[String]) -> Image {
     };
     let size = 27.0;
     let scaled = font.as_scaled(PxScale::from(size));
-    let ink = [0x2b, 0x1d, 0x12];
+    let ink = [0x1a, 0x10, 0x08];
     for (i, line) in lines.iter().take(LINES).enumerate() {
         let width: f32 = line.chars().map(|c| scaled.h_advance(font.glyph_id(c))).sum();
         let squeeze = if width > w as f32 - 12.0 { (w as f32 - 12.0) / width } else { 1.0 };
@@ -218,6 +218,23 @@ pub fn writing_image(lines: &[String]) -> Image {
                 });
             }
             x += scaled.h_advance(id) * squeeze;
+        }
+    }
+    // a pale edge round the letters, so they read on dark boards too
+    let src = px.clone();
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let i = (y as usize * w + x as usize) * 4;
+            if src[i + 3] >= 100 {
+                continue;
+            }
+            let near = (-2i32..=2).any(|dy| (-2i32..=2).any(|dx| {
+                let (nx, ny) = (x + dx, y + dy);
+                nx >= 0 && ny >= 0 && nx < w as i32 && ny < h as i32 && src[(ny as usize * w + nx as usize) * 4 + 3] >= 200
+            }));
+            if near {
+                px[i..i + 4].copy_from_slice(&[0xf0, 0xdc, 0xb0, 150]);
+            }
         }
     }
     Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
