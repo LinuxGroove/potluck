@@ -1080,6 +1080,7 @@ fn shot(
             }
             if sc == "sign" || sc == "signedit" {
                 if sc == "signedit" {
+                    focus.sel = 0;
                     focus.fields.insert("sign_edit".into(), "1".into());
                 }
                 focus.fields.insert("sign1".into(), "Ken's farm".into());

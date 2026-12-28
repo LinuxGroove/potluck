@@ -1343,40 +1343,15 @@ fn grain(n: u32) -> f32 {
     (x >> 8 & 0xffff) as f32 / 65535.0
 }
 
-/// A board's planks: rows of wood, each a shade of its own, with seams and
-/// a few lines of grain, behind whatever is written on it.
-fn planks(b: &mut ChildSpawnerCommands, ctx: &Ctx, rows: u32) {
-    b.spawn(Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() }).with_children(|p| {
-        for r in 0..rows {
-            let shade = 0.9 + 0.2 * grain(r * 7 + 1);
-            p.spawn((
-                Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), border: UiRect::bottom(ctx.u(if r + 1 < rows { 1.5 } else { 0.0 })), position_type: PositionType::Relative, ..default() },
-                BackgroundColor(Color::srgb(PLANK.0 * shade, PLANK.1 * shade, PLANK.2 * shade)),
-                BorderColor::all(Color::srgba(0.18, 0.1, 0.04, 0.3)),
-            ))
-            .with_children(|row| {
-                for g in 0..4 {
-                    let at = 12.0 + 76.0 * grain(r * 31 + g * 5 + 3);
-                    let from = 40.0 * grain(r * 17 + g * 11 + 9);
-                    let len = 25.0 + 50.0 * grain(r * 13 + g * 3 + 5);
-                    row.spawn((
-                        Node { position_type: PositionType::Absolute, top: percent(at), left: percent(from), width: percent(len), height: ctx.u(1.5), ..default() },
-                        BackgroundColor(Color::srgba(0.3, 0.17, 0.07, 0.22)),
-                    ));
-                }
-            });
-        }
-    });
-}
-
 /// A small pill under a board: Done or Close.
 fn board_button(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, label: &str, picked: bool) {
     p.spawn((
         Interaction::default(),
         MenuButton(i),
-        Node { padding: UiRect::axes(ctx.u(26.0), ctx.u(if ctx.touch { 15.0 } else { 7.0 })), border_radius: BorderRadius::all(ctx.u(18.0)), border: UiRect::all(ctx.u(2.0)), ..default() },
-        BackgroundColor(Color::srgb(0.27, 0.17, 0.08)),
-        BorderColor::all(if picked { Color::srgb(0.98, 0.86, 0.52) } else { Color::srgb(0.16, 0.09, 0.04) }),
+        Node { padding: UiRect::axes(ctx.u(26.0), ctx.u(if ctx.touch { 15.0 } else { 7.0 })), border: UiRect::all(ctx.u(3.0)), ..default() },
+        ImageNode::new(ctx.fonts.dark.clone()).with_mode(NodeImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 3.0 * ctx.s }),
+        BorderColor::all(if picked { Color::srgb(0.98, 0.86, 0.52) } else { Color::srgb(0.14, 0.08, 0.03) }),
+        BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: ctx.u(3.0), y_offset: ctx.u(3.0), spread_radius: px(0), blur_radius: px(0) }]),
     ))
     .with_child((Text::new(label.to_string()), ctx.round(18.0, 700), TextColor(if picked { Color::srgb(1.0, 0.95, 0.8) } else { Color::srgb(0.85, 0.74, 0.55) })));
 }
@@ -1387,7 +1362,7 @@ fn board_button(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, label: &str, 
 fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
     let sign = matches!(focus.screen, Screen::Sign(_));
     let mut r = root(commands);
-    r.insert((BackgroundColor(slate(0.2)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
+    r.insert((BackgroundColor(slate(0.2)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::bottom(ctx.u(90.0)), ..default() }));
     r.with_children(|root| {
         let wide = if sign { 560.0 } else { 780.0 };
         let node = Node {
@@ -1395,15 +1370,18 @@ fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
             align_items: AlignItems::Center,
             width: px((wide * ctx.s).min(ctx.wide - 60.0 * ctx.s)),
             max_height: percent(80),
-            padding: UiRect::axes(ctx.u(40.0), ctx.u(if sign { 34.0 } else { 30.0 })),
-            border: UiRect::all(ctx.u(13.0)),
-            border_radius: BorderRadius::all(ctx.u(6.0)),
+            padding: UiRect::all(ctx.u(15.0)),
             overflow: Overflow::clip(),
             position_type: PositionType::Relative,
             ..default()
         };
-        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BorderColor::all(FRAME), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.5), x_offset: px(0), y_offset: ctx.u(16.0), spread_radius: px(0), blur_radius: ctx.u(40.0) }]))).with_children(|b| {
-            planks(b, ctx, if sign { 1 } else { 7 });
+        // a frame of dark boards round a face of planks, all square, in whole dots to a texel
+        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), ImageNode::new(ctx.fonts.dark.clone()).with_mode(NodeImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 3.0 * ctx.s }), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.5), x_offset: ctx.u(8.0), y_offset: ctx.u(8.0), spread_radius: px(0), blur_radius: px(0) }]))).with_children(|frame| {
+          frame.spawn((
+            Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, width: percent(100), padding: UiRect::axes(ctx.u(36.0), ctx.u(if sign { 30.0 } else { 26.0 })), border: UiRect::all(ctx.u(3.0)), ..default() },
+            ImageNode::new(ctx.fonts.planks.clone()).with_mode(NodeImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 4.0 * ctx.s }),
+            BorderColor::all(Color::srgb(0.16, 0.09, 0.04)),
+          )).with_children(|b| {
             if sign {
                 // the four lines, typed where they'll stand; read, they're only the words
                 let editing = focus.fields.contains_key("sign_edit");
@@ -1425,15 +1403,15 @@ fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
                 }
             } else {
                 // the title is painted on a strip, so no seam runs through it
-                b.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::axes(ctx.u(30.0), ctx.u(12.0)), margin: UiRect::bottom(ctx.u(18.0)), border_radius: BorderRadius::all(ctx.u(4.0)), ..default() }, BackgroundColor(Color::srgb(0.84, 0.68, 0.44)))).with_children(|h| {
+                b.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::axes(ctx.u(30.0), ctx.u(12.0)), margin: UiRect::bottom(ctx.u(18.0)), border: UiRect::all(ctx.u(3.0)), ..default() }, ImageNode::new(ctx.fonts.dark.clone()).with_mode(NodeImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 3.0 * ctx.s }), BorderColor::all(Color::srgb(0.14, 0.08, 0.03)))).with_children(|h| {
                     if let Some(k) = &m.kicker {
-                        h.spawn((Text::new(k.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(Color::srgb(0.3, 0.18, 0.08)), Node { margin: UiRect::bottom(ctx.u(6.0)), ..default() }));
+                        h.spawn((Text::new(k.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(Color::srgb(0.85, 0.7, 0.45)), Node { margin: UiRect::bottom(ctx.u(6.0)), ..default() }));
                     }
                     if !m.title.is_empty() {
-                        h.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(SIGN_INK), TextLayout::justify(Justify::Center)));
+                        h.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(Color::srgb(1.0, 0.93, 0.74)), TextLayout::justify(Justify::Center)));
                     }
                     if let Some(sub) = &m.sub {
-                        h.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(Color::srgb(0.2, 0.12, 0.06)), TextLayout::justify(Justify::Center), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
+                        h.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(Color::srgb(0.95, 0.86, 0.68)), TextLayout::justify(Justify::Center), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
                     }
                 });
                 // each choice is a paper note pinned on, the chosen one lifted
@@ -1443,21 +1421,20 @@ fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
                     all.spawn(Node { column_gap: ctx.u(22.0), flex_shrink: 0.0, ..default() }).with_children(|notes| {
                     for &(i, it) in chunk {
                         let picked = i == m.sel;
-                        let tilt = if picked { 0.0 } else { (grain(i as u32 * 5 + 2) - 0.5) * 6.0 };
-                        let drop = (grain(i as u32 * 9 + 4) - 0.5) * 12.0 * ctx.s;
+                        let drop = ((grain(i as u32 * 9 + 4) * 3.0).floor() - 1.0) * 5.0 * ctx.s;
                         let tint = 0.94 + 0.08 * grain(i as u32 * 3 + 7);
                         notes.spawn((
                             Interaction::default(),
                             MenuButton(i),
-                            Node { width: ctx.u(196.0), min_height: ctx.u(92.0), padding: UiRect::new(ctx.u(14.0), ctx.u(14.0), ctx.u(24.0), ctx.u(14.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(2.0)), ..default() },
+                            Node { width: ctx.u(196.0), min_height: ctx.u(92.0), padding: UiRect::new(ctx.u(14.0), ctx.u(14.0), ctx.u(24.0), ctx.u(14.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(ctx.u(3.0)), ..default() },
+                            BorderColor::all(if picked { Color::srgb(0.98, 0.8, 0.35) } else { Color::srgb(0.36, 0.25, 0.13) }),
                             BackgroundColor(if picked { Color::srgb(1.0, 0.97, 0.84) } else { Color::srgb(0.88 * tint, 0.82 * tint, 0.67 * tint) }),
-                            Outline::new(ctx.u(if picked { 3.0 } else { 0.0 }), px(0), Color::srgb(0.98, 0.8, 0.35)),
-                            UiTransform { translation: Val2::px(0.0, if picked { -9.0 * ctx.s } else { drop }), rotation: Rot2::degrees(tilt), scale: Vec2::splat(if picked { 1.08 } else { 1.0 }) },
-                            BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, if picked { 0.5 } else { 0.32 }), x_offset: ctx.u(2.0), y_offset: ctx.u(if picked { 12.0 } else { 4.0 }), spread_radius: px(0), blur_radius: ctx.u(if picked { 16.0 } else { 6.0 }) }]),
+                            UiTransform { translation: Val2::px(0.0, if picked { -10.0 * ctx.s } else { drop }), ..default() },
+                            BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, if picked { 0.5 } else { 0.32 }), x_offset: ctx.u(if picked { 8.0 } else { 4.0 }), y_offset: ctx.u(if picked { 8.0 } else { 4.0 }), spread_radius: px(0), blur_radius: px(0) }]),
                         ))
                         .with_children(|n| {
                             // the pin
-                            n.spawn((Node { position_type: PositionType::Absolute, top: ctx.u(7.0), left: percent(50), margin: UiRect::left(ctx.u(-5.0)), width: ctx.u(10.0), height: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(5.0)), ..default() }, BackgroundColor(Color::srgb(0.72, 0.14, 0.1))));
+                            n.spawn((Node { position_type: PositionType::Absolute, top: ctx.u(7.0), left: percent(50), margin: UiRect::left(ctx.u(-5.0)), width: ctx.u(10.0), height: ctx.u(10.0), border: UiRect::all(ctx.u(2.0)), ..default() }, BackgroundColor(Color::srgb(0.86, 0.22, 0.16)), BorderColor::all(Color::srgb(0.4, 0.07, 0.05))));
                             n.spawn((Text::new(it.label.clone()), ctx.round(18.0, 600), TextColor(Color::srgb(0.17, 0.1, 0.05)), TextLayout::justify(Justify::Center)));
                         });
                     }
@@ -1465,6 +1442,7 @@ fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
                   }
                 });
             }
+          });
         });
         // what's left of the menu sits under the board
         for it in m.items.iter() {

@@ -19,6 +19,7 @@ use crate::textures::BlockAtlas;
 
 pub mod goalweb;
 pub mod draw;
+mod wood;
 pub use draw::draw_menu;
 #[cfg(test)]
 pub(crate) mod fits;
@@ -1799,6 +1800,9 @@ pub struct Fonts {
     pub moods: std::collections::HashMap<&'static str, Handle<Font>>,
     /// The game's name as a picture for the title screen: the colored block letters (assets/title/potluck.png, trimmed from assets/title/source/).
     pub logo: Handle<Image>,
+    /// Pixel-art wood for signs and notice boards (`ui::wood`): light planks and dark.
+    pub planks: Handle<Image>,
+    pub dark: Handle<Image>,
 }
 
 /// Creations' fonts, all under the SIL Open Font License (`assets/fonts/hud`).
@@ -1825,7 +1829,9 @@ pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>,
         .map(|img| images.add(img))
         .unwrap_or_default();
     let moods = MOODS.iter().map(|(name, bytes)| (*name, fonts.add(Font::from_bytes(bytes.to_vec())))).collect();
-    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo });
+    let planks = images.add(wood::planks());
+    let dark = images.add(wood::dark());
+    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo, planks, dark });
 }
 
 /// What the world shows in the top corner and the title.
