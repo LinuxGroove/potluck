@@ -7,7 +7,7 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-/// Boards of oak: `rows` boards stacked, each 8 texels tall, 64 wide.
+/// Boards of oak, each `board_h` texels tall.
 const PLANK: [[u8; 3]; 5] = [[150, 108, 62], [166, 122, 72], [182, 137, 83], [196, 151, 94], [120, 84, 46]];
 /// Dark wood, for the frame and the buttons.
 const DARK: [[u8; 3]; 5] = [[58, 36, 18], [70, 44, 22], [84, 54, 28], [98, 64, 34], [38, 22, 10]];
@@ -20,8 +20,7 @@ fn hash(x: u32, y: u32, s: u32) -> f32 {
 
 /// A tile of boards: grain runs along each board in streaks of a few texels,
 /// a dark seam between boards, a nail at each end.
-fn boards(pal: &[[u8; 3]; 5], seed: u32, board_h: u32) -> Image {
-    let (w, h) = (64u32, board_h * 4);
+fn boards(pal: &[[u8; 3]; 5], seed: u32, w: u32, h: u32, board_h: u32) -> Image {
     let mut data = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         let (row, ry) = (y / board_h, y % board_h);
@@ -55,12 +54,22 @@ fn boards(pal: &[[u8; 3]; 5], seed: u32, board_h: u32) -> Image {
     image
 }
 
-/// The face of a sign or notice board.
+/// The face of a sign: about 3.5 dots to a texel at the sign's size.
 pub fn planks() -> Image {
-    boards(&PLANK, 11, 16)
+    boards(&PLANK, 11, 160, 96, 16)
 }
 
-/// The frame and the buttons.
+/// The face of a notice board, which is wider.
+pub fn planks_wide() -> Image {
+    boards(&PLANK, 17, 224, 128, 16)
+}
+
+/// The frame.
 pub fn dark() -> Image {
-    boards(&DARK, 23, 8)
+    boards(&DARK, 23, 160, 96, 8)
+}
+
+/// Buttons.
+pub fn dark_small() -> Image {
+    boards(&DARK, 29, 40, 14, 7)
 }

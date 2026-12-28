@@ -1802,7 +1802,9 @@ pub struct Fonts {
     pub logo: Handle<Image>,
     /// Pixel-art wood for signs and notice boards (`ui::wood`): light planks and dark.
     pub planks: Handle<Image>,
+    pub planks_wide: Handle<Image>,
     pub dark: Handle<Image>,
+    pub dark_small: Handle<Image>,
 }
 
 /// Creations' fonts, all under the SIL Open Font License (`assets/fonts/hud`).
@@ -1830,8 +1832,10 @@ pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>,
         .unwrap_or_default();
     let moods = MOODS.iter().map(|(name, bytes)| (*name, fonts.add(Font::from_bytes(bytes.to_vec())))).collect();
     let planks = images.add(wood::planks());
+    let planks_wide = images.add(wood::planks_wide());
     let dark = images.add(wood::dark());
-    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo, planks, dark });
+    let dark_small = images.add(wood::dark_small());
+    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo, planks, planks_wide, dark, dark_small });
 }
 
 /// What the world shows in the top corner and the title.
