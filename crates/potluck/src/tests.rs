@@ -5685,9 +5685,9 @@ fn every_workbench_recipe_is_made_by_laying_it_out_on_the_grid() {
     }
     assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
     assert!(made > 250 && shaped > 100, "{made} made ({shaped} shaped) and {skipped} left out");
-    // a layout that fits two recipes shows one and lets the player step to the other: not many do
+    // no layout may fit two recipes: the same laying out must never make two different things
     eprintln!("{made} recipes made from their layouts, {shaped} of them shaped, {skipped} skipped; ambiguous: {also:?}");
-    assert!(also.len() < 40, "too many layouts fit more than one recipe: {also:?}");
+        assert!(also.is_empty(), "layouts that fit more than one recipe: {also:?}");
     for color in ["Red", "Light blue", "Black"] {
         for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
             let found = crate::recipes::find(&format!("{color} {give}"), false);
