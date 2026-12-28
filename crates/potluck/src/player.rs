@@ -1711,7 +1711,9 @@ pub fn place_camera(
         crate::ui::Screen::Sign(a) => Some(IVec3::from_array(a)),
         _ => None,
     };
-    crate::signview::place(&mut sign, &voxels, at, time.delta_secs().min(0.1), &mut t);
+    // the sign itself is held up close (`signview::sign_model`), so the camera stays put
+    let _ = at;
+    crate::signview::place(&mut sign, &voxels, None, time.delta_secs().min(0.1), &mut t);
 }
 
 /// How far the camera stands from the player's eye in the third person views.

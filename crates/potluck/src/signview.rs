@@ -14,7 +14,7 @@ pub const SHARE: f32 = 0.5;
 pub const BOARD_SHARE: f32 = 0.7;
 
 /// How far above level the camera stands to look at a sign: the angle.
-const PITCH_DEG: f32 = 23.0;
+const PITCH_DEG: f32 = 0.0;
 
 /// How much shorter the writing looks, seen from above.
 pub fn squash() -> f32 {
@@ -94,7 +94,7 @@ pub fn lens(view: Res<SignView>, mut cam: Query<&mut Projection, With<crate::pla
 pub struct BoardModel;
 
 /// How far in front of the camera the board is held.
-const HELD: f32 = 1.4;
+const HELD: f32 = 0.3;
 
 /// While a notice board is open, the game's own wall sign hangs in front of
 /// the picture, as wide as `BOARD_SHARE` of it, lit by the world, and the
@@ -125,3 +125,41 @@ pub fn board_model(
     let e = commands.spawn((BoardModel, at, Visibility::Inherited, ChildOf(camera))).id();
     crate::held::draw(&mut commands, e, &look, false);
 }
+
+/// The sign being read or written, held up close the same way, so nothing
+/// in the world (grass, a trunk) can come between it and the words laid
+/// over its face (`ui::draw::sign_view`).
+pub fn sign_model(
+    mut commands: Commands,
+    focus: Res<crate::ui::Focus>,
+    voxels: Res<Voxels>,
+    mut making: crate::held::Making,
+    cam: Query<(Entity, &Projection), With<crate::player::MainCamera>>,
+    mut model: Query<(Entity, &mut Transform), With<SignModel>>,
+) {
+    let crate::ui::Screen::Sign(a) = focus.screen else {
+        for (e, _) in &model {
+            commands.entity(e).despawn();
+        }
+        return;
+    };
+    let Ok((camera, Projection::Perspective(p))) = cam.single() else { return };
+    let id = voxels.at(IVec3::from_array(a));
+    let wall = (blocks::WALL_SIGN..blocks::WALL_SIGN + 4).contains(&id);
+    // where the writing is on the block, in the block's own units
+    let (up, out) = if wall { (0.0, -0.375) } else { (11.0 / 16.0 - 0.5, 9.0 / 16.0 - 0.5) };
+    let scale = 2.0 * HELD * (p.fov / 2.0).tan() * p.aspect_ratio * SHARE / (13.0 / 16.0);
+    let at = Transform::from_xyz(0.0, -up * scale, -HELD - out * scale).with_scale(Vec3::splat(scale));
+    if let Ok((_, mut t)) = model.single_mut() {
+        *t = at;
+        return;
+    }
+    let thing = if wall { blocks::WALL_SIGN } else { blocks::SIGN };
+    let Some(look) = making.look(thing as crate::items::Thing) else { return };
+    let e = commands.spawn((SignModel, at, Visibility::Inherited, ChildOf(camera))).id();
+    crate::held::draw(&mut commands, e, &look, false);
+}
+
+/// A sign held up to the camera.
+#[derive(Component)]
+pub struct SignModel;
