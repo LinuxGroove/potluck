@@ -93,7 +93,7 @@ pub fn held_board(
     let half_h = HELD * (p.fov / 2.0).tan();
     let scale = 2.0 * half_h * p.aspect_ratio * sp.share / sp.ink_size.x;
     // tilted a little: the top and the left side show
-    let turn = Quat::from_euler(EulerRot::YXZ, 0.13, 0.17, 0.0);
+    let turn = if matches!(art, Art::Board { .. }) { Quat::from_euler(EulerRot::YXZ, 0.16, 0.2, 0.0) } else { Quat::from_euler(EulerRot::YXZ, 0.3, 0.32, 0.0) };
     let lift = if matches!(art, Art::Board { .. }) { LIFT * half_h } else { 0.0 };
     let at_t = Transform { translation: Vec3::new(0.0, lift, -HELD) - turn * (sp.ink * scale), rotation: turn, scale: Vec3::splat(scale) };
     if let Some((e, mut t, h)) = held.iter_mut().next().map(|(e, t, h)| (e, t, h)) {

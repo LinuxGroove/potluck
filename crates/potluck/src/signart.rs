@@ -152,11 +152,11 @@ pub fn board_image(kicker: Option<&str>, title: &str, sub: Option<&str>, notes: 
         // the pin
         c.framed(x + w / 2.0 - 8.0, y + 11.0, 16.0, 16.0, [220, 56, 41], [102, 18, 13], 3.0);
         let room = w - 28.0;
-        let size = 25.0;
+        let size = 23.0;
         let lines = wrap(&barlow, label, size, room);
-        let top = y + 36.0 + (h - 36.0 - lines.len() as f32 * 28.0) / 2.0;
+        let top = y + 30.0 + (h - 30.0 - lines.len() as f32 * 25.0) / 2.0;
         for (j, l) in lines.iter().enumerate() {
-            c.text(&barlow, l, fit(&barlow, l, size, room), x + w / 2.0, top + 22.0 + j as f32 * 28.0, [43, 26, 13], false);
+            c.text(&barlow, l, fit(&barlow, l, size, room), x + w / 2.0, top + 19.0 + j as f32 * 25.0, [43, 26, 13], false);
         }
     }
     Image::new(Extent3d { width: W as u32, height: H as u32, depth_or_array_layers: 1 }, TextureDimension::D2, c.px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)

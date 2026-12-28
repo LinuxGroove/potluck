@@ -241,7 +241,14 @@ pub fn writing_image_in(lines: &[String], pale: bool, mark: Option<usize>) -> Im
                 nx >= 0 && ny >= 0 && nx < w as i32 && ny < h as i32 && src[(ny as usize * w + nx as usize) * 4 + 3] >= 200
             }));
             if near {
-                px[i..i + 4].copy_from_slice(&if pale { [0x14, 0x0c, 0x06, 190] } else { [0xf0, 0xdc, 0xb0, 150] });
+                // the edge goes under what's already there, so the letters' soft sides stay whole
+                let (edge, ea): ([u8; 3], f32) = if pale { ([0x14, 0x0c, 0x06], 190.0 / 255.0) } else { ([0xf0, 0xdc, 0xb0], 150.0 / 255.0) };
+                let a = src[i + 3] as f32 / 255.0;
+                let oa = a + ea * (1.0 - a);
+                for k in 0..3 {
+                    px[i + k] = ((ink[k] as f32 * a + edge[k] as f32 * ea * (1.0 - a)) / oa) as u8;
+                }
+                px[i + 3] = (oa * 255.0) as u8;
             }
         }
     }
@@ -249,7 +256,7 @@ pub fn writing_image_in(lines: &[String], pale: bool, mark: Option<usize>) -> Im
         // typing: a line under what's written (or a stub when it's empty) and a caret after it
         let (x0, wd) = spans.get(i).copied().unwrap_or(((w as f32) / 2.0, 0.0));
         let y = 4.0 + i as f32 * 30.5 + scaled.ascent() + 6.0;
-        let (a, b) = ((x0 - 4.0).max(2.0), (x0 + wd.max(18.0) + 4.0).min(w as f32 - 2.0));
+        let (a, b) = ((x0 - 1.0).max(2.0), (x0 + wd.max(18.0) + 1.0).min(w as f32 - 2.0));
         let mut put = |x: i32, y: i32, c: [u8; 3]| {
             if x >= 0 && y >= 0 && x < w as i32 && y < h as i32 {
                 let k = (y as usize * w + x as usize) * 4;
