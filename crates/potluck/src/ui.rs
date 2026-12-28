@@ -5030,7 +5030,7 @@ pub fn update_hud(
 ) {
     // menus that cover the world hide the hotbar and the crosshair too
     // not over the mirror either, where you see yourself
-    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen) && !matches!(focus.screen, Screen::Sign(_));
+    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen) && !draw::board_of(&focus);
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
@@ -5156,7 +5156,7 @@ pub fn update_hud(
     toasts.0.retain(|t| t.1 > 0.0);
     let covered = |t: &str| if settings.streamer { crate::streamer::cover(t, &info.names) } else { t.to_string() };
     // over Potluck's menus they always show: a code or an error may be there
-    let quiet = info.hides("messages") && matches!(focus.screen, Screen::Playing | Screen::Own);
+    let quiet = (info.hides("messages") && matches!(focus.screen, Screen::Playing | Screen::Own)) || draw::board_of(&focus);
     if let Ok((mut t, mut v)) = texts.p2().single_mut() {
         t.0 = if quiet { String::new() } else { toasts.0.iter().map(|t| covered(&t.0)).collect::<Vec<_>>().join("\n") };
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };

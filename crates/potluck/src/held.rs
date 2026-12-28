@@ -818,7 +818,7 @@ pub fn mine(
         commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default(), pump: 0.0, phase: 0.0 }, Transform::default(), Visibility::Hidden));
         return;
     };
-    let show = !settings.spectator && me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen) && !matches!(focus.screen, crate::ui::Screen::Sign(_))
+    let show = !settings.spectator && me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen) && !crate::ui::draw::board_of(&focus)
         // the hand hangs off the camera, so a narrowed view would blow it up: it waits out a zoom
         && zoom.is_none_or(|z| z.0 < 0.05);
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });

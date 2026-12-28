@@ -702,7 +702,7 @@ pub fn draw_menu(
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, strip.map(|_| (&shelf, &pics))),
         Look::Sheet if matches!(focus.screen, Screen::Sign(_)) => sign_view(&mut commands, &ctx, win, &m, &focus),
-        Look::Sheet if board_of(&focus) => board(&mut commands, &ctx, &m, &focus),
+        Look::Sheet if board_of(&focus) => board(&mut commands, &ctx, win, &m, &focus),
         Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &pics, side, &grid, &cards, tiles.then_some(&shelf)),
         Look::Map | Look::Chat => panel(&mut commands, &ctx, &m, look),
     }
@@ -1375,14 +1375,14 @@ fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Fo
     r.with_children(|root| {
         {
             // the writing's place on the screen: half the width, twice as wide as high, in the middle
-            let h = win.x * crate::signview::SHARE / 2.0;
+            let h = win.x * crate::signview::SHARE / 2.0 * crate::signview::squash();
             let lines: Vec<(usize, String)> = if editing {
                 m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect()
             } else {
                 (1..=crate::holders::LINES).map(|n| (usize::MAX, focus.fields.get(&format!("sign{n}")).cloned().unwrap_or_default())).collect()
             };
             root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(|mid| {
-                mid.spawn(Node { width: percent(crate::signview::SHARE * 100.0), aspect_ratio: Some(2.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
+                mid.spawn(Node { width: percent(crate::signview::SHARE * 100.0), aspect_ratio: Some(2.0 / crate::signview::squash()), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
                     face.spawn(Node { height: percent(4.0 / 128.0 * 100.0), flex_shrink: 0.0, ..default() });
                     for (i, value) in lines {
                         let picked = editing && i == m.sel;
@@ -1420,106 +1420,61 @@ fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Fo
     });
 }
 
-/// A sign, or a creation's notice board: a board of planks over the world,
-/// with the words on its face. A sign's lines are typed straight onto it; a
-/// board's choices are notes pinned to it.
-fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
-    let sign = matches!(focus.screen, Screen::Sign(_));
+/// A creation's notice board: a real wall sign held up to the camera
+/// (`signview::board_model`), with what's on it laid over its face: the
+/// title in chalk and each choice a paper note pinned on, the chosen one
+/// lifted.
+fn board(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus) {
+    let _ = focus;
+    // sizes below are for a board 780 wide; the board is this share of the screen
+    let k = (win.x * crate::signview::BOARD_SHARE / 780.0) / ctx.s;
+    let chalk = Color::srgb(0.97, 0.93, 0.82);
     let mut r = root(commands);
-    r.insert((BackgroundColor(slate(0.2)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::bottom(ctx.u(90.0)), ..default() }));
+    r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() });
     r.with_children(|root| {
-        let wide = if sign { 560.0 } else { 780.0 };
-        let node = Node {
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            width: px((wide * ctx.s).min(ctx.wide - 60.0 * ctx.s)),
-            padding: UiRect::all(ctx.u(15.0)),
-            position_type: PositionType::Relative,
-            ..default()
-        };
-        // a frame of dark boards round a face of planks, all square, in whole dots to a texel
-        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BackgroundColor(Color::srgb(0.15, 0.09, 0.04)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.5), x_offset: ctx.u(8.0), y_offset: ctx.u(8.0), spread_radius: px(0), blur_radius: px(0) }]))).with_children(|frame| {
-          pix(frame, &ctx.fonts.dark);
-          frame.spawn((
-            Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, width: percent(100), padding: UiRect::axes(ctx.u(36.0), ctx.u(if sign { 30.0 } else { 26.0 })), border: UiRect::all(ctx.u(3.0)), ..default() },
-            BorderColor::all(Color::srgb(0.16, 0.09, 0.04)),
-          )).with_children(|b| {
-            pix(b, if sign { &ctx.fonts.planks } else { &ctx.fonts.planks_wide });
-            if sign {
-                // the four lines, typed where they'll stand; read, they're only the words
-                let editing = focus.fields.contains_key("sign_edit");
-                let lines: Vec<(usize, String)> = if editing {
-                    m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect()
-                } else {
-                    (1..=crate::holders::LINES).map(|n| (usize::MAX, focus.fields.get(&format!("sign{n}")).cloned().unwrap_or_default())).collect()
-                };
-                for (i, value) in lines {
-                    let picked = editing && i == m.sel;
-                    let mut line = b.spawn((
-                        Node { width: percent(100), min_height: ctx.u(60.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
-                        BorderColor::all(if picked { Color::srgba(0.14, 0.08, 0.035, 0.45) } else { Color::NONE }),
-                    ));
-                    if editing {
-                        line.insert((Interaction::default(), MenuButton(i)));
-                    }
-                    line.with_child((Text::new(value), ctx.round(40.0, 700), TextColor(SIGN_INK), TextLayout::no_wrap())).with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(40.0, 700), TextColor(Color::srgb(0.55, 0.2, 0.08))));
+        root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(|mid| {
+            mid.spawn(Node { width: percent(crate::signview::BOARD_SHARE * 100.0), aspect_ratio: Some(1.75), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, padding: UiRect::all(ctx.u(26.0 * k)), ..default() }).with_children(|b| {
+                if let Some(kicker) = &m.kicker {
+                    b.spawn((Text::new(kicker.to_uppercase()), ctx.kicker(12.0 * k, 1.4), TextColor(Color::srgb(0.9, 0.8, 0.6)), ctx.shadow(1.0, 0.6), Node { margin: UiRect::bottom(ctx.u(4.0 * k)), ..default() }));
                 }
-            } else {
-                // the title is painted on a strip, so no seam runs through it
-                b.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::axes(ctx.u(30.0), ctx.u(12.0)), margin: UiRect::bottom(ctx.u(18.0)), border: UiRect::all(ctx.u(3.0)), ..default() }, BorderColor::all(Color::srgb(0.14, 0.08, 0.03)))).with_children(|h| {
-                    pix(h, &ctx.fonts.dark);
-                    if let Some(k) = &m.kicker {
-                        h.spawn((Text::new(k.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(Color::srgb(0.85, 0.7, 0.45)), Node { margin: UiRect::bottom(ctx.u(6.0)), ..default() }));
-                    }
-                    if !m.title.is_empty() {
-                        h.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(Color::srgb(1.0, 0.93, 0.74)), TextLayout::justify(Justify::Center)));
-                    }
-                    if let Some(sub) = &m.sub {
-                        h.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(Color::srgb(0.95, 0.86, 0.68)), TextLayout::justify(Justify::Center), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
-                    }
-                });
-                // each choice is a paper note pinned on, the chosen one lifted
+                if !m.title.is_empty() {
+                    b.spawn((Text::new(m.title.clone()), ctx.heading(32.0 * k), TextColor(chalk), ctx.shadow(2.0, 0.6), TextLayout::justify(Justify::Center)));
+                }
+                if let Some(sub) = &m.sub {
+                    b.spawn((Text::new(sub.clone()), ctx.plain(16.0 * k), TextColor(chalk), ctx.shadow(1.0, 0.6), TextLayout::justify(Justify::Center), Node { margin: UiRect::new(px(0), px(0), ctx.u(6.0 * k), ctx.u(14.0 * k)), ..default() }));
+                }
                 let choices: Vec<(usize, &Item)> = m.items.iter().enumerate().skip(m.skip).filter(|(_, it)| matches!(it.kind, Kind::Button(_)) && !matches!(it.kind, Kind::Button(Act::Answer(None)))).collect();
-                b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: ctx.u(18.0), padding: UiRect::vertical(ctx.u(6.0)), flex_shrink: 0.0, ..default() }).with_children(|all| {
-                  for chunk in choices.chunks(3) {
-                    all.spawn(Node { column_gap: ctx.u(22.0), flex_shrink: 0.0, ..default() }).with_children(|notes| {
-                    for &(i, it) in chunk {
-                        let picked = i == m.sel;
-                        let drop = ((grain(i as u32 * 9 + 4) * 3.0).floor() - 1.0) * 5.0 * ctx.s;
-                        let tint = 0.94 + 0.08 * grain(i as u32 * 3 + 7);
-                        notes.spawn((
-                            Interaction::default(),
-                            MenuButton(i),
-                            Node { width: ctx.u(196.0), min_height: ctx.u(84.0), padding: UiRect::new(ctx.u(14.0), ctx.u(14.0), ctx.u(24.0), ctx.u(14.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(ctx.u(3.0)), ..default() },
-                            BorderColor::all(if picked { Color::srgb(0.98, 0.8, 0.35) } else { Color::srgb(0.36, 0.25, 0.13) }),
-                            BackgroundColor(if picked { Color::srgb(1.0, 0.97, 0.84) } else { Color::srgb(0.88 * tint, 0.82 * tint, 0.67 * tint) }),
-                            UiTransform { translation: Val2::px(0.0, if picked { -10.0 * ctx.s } else { drop }), ..default() },
-                            BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, if picked { 0.5 } else { 0.32 }), x_offset: ctx.u(if picked { 8.0 } else { 4.0 }), y_offset: ctx.u(if picked { 8.0 } else { 4.0 }), spread_radius: px(0), blur_radius: px(0) }]),
-                        ))
-                        .with_children(|n| {
-                            // the pin
-                            n.spawn((Node { position_type: PositionType::Absolute, top: ctx.u(7.0), left: percent(50), margin: UiRect::left(ctx.u(-5.0)), width: ctx.u(10.0), height: ctx.u(10.0), border: UiRect::all(ctx.u(2.0)), ..default() }, BackgroundColor(Color::srgb(0.86, 0.22, 0.16)), BorderColor::all(Color::srgb(0.4, 0.07, 0.05))));
-                            n.spawn((Text::new(it.label.clone()), ctx.round(18.0, 600), TextColor(Color::srgb(0.17, 0.1, 0.05)), TextLayout::justify(Justify::Center)));
+                b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: ctx.u(14.0 * k), flex_shrink: 0.0, ..default() }).with_children(|all| {
+                    for chunk in choices.chunks(3) {
+                        all.spawn(Node { column_gap: ctx.u(18.0 * k), flex_shrink: 0.0, ..default() }).with_children(|notes| {
+                            for &(i, it) in chunk {
+                                let picked = i == m.sel;
+                                let drop = ((grain(i as u32 * 9 + 4) * 3.0).floor() - 1.0) * 4.0 * k * ctx.s;
+                                let tint = 0.94 + 0.08 * grain(i as u32 * 3 + 7);
+                                notes.spawn((
+                                    Interaction::default(),
+                                    MenuButton(i),
+                                    Node { width: ctx.u(190.0 * k), min_height: ctx.u(70.0 * k), padding: UiRect::new(ctx.u(12.0 * k), ctx.u(12.0 * k), ctx.u(20.0 * k), ctx.u(10.0 * k)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(ctx.u(3.0)), ..default() },
+                                    BorderColor::all(if picked { Color::srgb(0.98, 0.8, 0.35) } else { Color::srgb(0.36, 0.25, 0.13) }),
+                                    BackgroundColor(if picked { Color::srgb(1.0, 0.97, 0.84) } else { Color::srgb(0.88 * tint, 0.82 * tint, 0.67 * tint) }),
+                                    UiTransform { translation: Val2::px(0.0, if picked { -8.0 * k * ctx.s } else { drop }), ..default() },
+                                    BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, if picked { 0.5 } else { 0.35 }), x_offset: ctx.u(if picked { 7.0 } else { 3.0 }), y_offset: ctx.u(if picked { 7.0 } else { 3.0 }), spread_radius: px(0), blur_radius: px(0) }]),
+                                ))
+                                .with_children(|n| {
+                                    // the pin
+                                    n.spawn((Node { position_type: PositionType::Absolute, top: ctx.u(6.0 * k), left: percent(50), margin: UiRect::left(ctx.u(-5.0 * k)), width: ctx.u(10.0 * k), height: ctx.u(10.0 * k), border: UiRect::all(ctx.u(2.0)), ..default() }, BackgroundColor(Color::srgb(0.86, 0.22, 0.16)), BorderColor::all(Color::srgb(0.4, 0.07, 0.05))));
+                                    n.spawn((Text::new(it.label.clone()), ctx.round(17.0 * k, 600), TextColor(Color::srgb(0.17, 0.1, 0.05)), TextLayout::justify(Justify::Center)));
+                                });
+                            }
                         });
                     }
                 });
-                  }
-                });
-            }
-          });
+            });
         });
-        // what's left of the menu sits under the board
-        for it in m.items.iter() {
-            if let Kind::Note = &it.kind {
-                if sign && !it.label.is_empty() {
-                    root.spawn((Text::new(it.label.clone()), ctx.plain(15.0), TextColor(Color::srgb(0.96, 0.9, 0.76)), ctx.shadow(1.0, 0.6), Node { margin: UiRect::top(ctx.u(12.0)), ..default() }));
-                }
-            }
-        }
-        root.spawn(Node { column_gap: ctx.u(14.0), margin: UiRect::top(ctx.u(14.0)), ..default() }).with_children(|row| {
+        root.spawn(Node { position_type: PositionType::Absolute, left: px(0), bottom: ctx.u(46.0), width: percent(100), justify_content: JustifyContent::Center, ..default() }).with_children(|low| {
             for (i, it) in m.items.iter().enumerate() {
-                if matches!(it.kind, Kind::Button(_)) && (sign || matches!(it.kind, Kind::Button(Act::Answer(None)))) {
-                    board_button(row, ctx, i, &it.label, i == m.sel);
+                if matches!(it.kind, Kind::Button(Act::Answer(None))) {
+                    board_button(low, ctx, i, &it.label, i == m.sel);
                 }
             }
         });
