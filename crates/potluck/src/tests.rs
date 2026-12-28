@@ -9066,8 +9066,9 @@ fn the_island_is_made_as_it_always_was() {
     // they change only what's under the ground and cave mouths inland
     // then the tag wall by the start, and its move to the side (the
     // island's only changes since)
-    assert_eq!(island_print(&world::generate(26)), 0x313b1015a93fd219);
-    assert_eq!(island_print(&world::generate(7)), 0x54e0d3571ae131c0);
+    // then coal grew common (GEN 9): it shows in the island's stone above y = 0
+    assert_eq!(island_print(&world::generate(26)), 5088554579247952862u64);
+    assert_eq!(island_print(&world::generate(7)), 8169257628311806313u64);
 }
 
 #[test]
@@ -9469,7 +9470,7 @@ fn caves_ores_hollows_and_old_workings_are_found_at_their_depths() {
     println!("{all} blocks in {took:?}: {:.0} ns a block", took.as_nanos() as f64 / all as f64);
     let open = air as f32 / all as f32;
     assert!((0.02..0.14).contains(&open), "caves open {:.1}% of the ground", open * 100.0);
-    for (b, from, to) in [(COAL_ORE, -16, 96), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
+    for (b, from, to) in [(COAL_ORE, -64, 120), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
         let at = found.get(&b).cloned().unwrap_or_default();
         assert!(at.len() > 20, "{}: {}", block(b).name, at.len());
         assert!(at.iter().all(|y| (from..=to).contains(y)), "{} outside {from} to {to}", block(b).name);
@@ -12374,7 +12375,7 @@ fn a_server_can_keep_its_ores_to_itself() {
     assert_eq!(ores_in(&none), 0, "a guest's game makes no ores");
     let mut same = 0;
     plain.each(is_ore, |x, y, z, b| same += (keyed.get(x, y, z) == b) as i32);
-    assert!(same < ores_in(&plain) / 4, "the key moves them");
+    assert!(same < ores_in(&plain) / 4, "the key moves them: {same} of {} stayed", ores_in(&plain));
     // dig into the rock beside ores, and send the world as a guest gets it
     let mut w = crate::world::generate_with(crate::SEED, Some(0x5eed));
     assert!(w.secret_ores());
@@ -15181,4 +15182,30 @@ fn morning_mist_gathers_in_woods_and_burns_off() {
     assert_eq!(mist_in(0.6, 1.0), 0.0);
     assert_eq!(mist_in(0.0, 1.0), 0.0);
     assert!(mist_in(0.3, 1.0) > mist_in(0.5, 1.0));
+}
+
+/// Prints each ore's share of the stone, by seed and for the first few
+/// blocks under the ground: `cargo test -p potluck --lib ore_shares -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn ore_shares() {
+    use crate::blocks::*;
+    use crate::underground::carve;
+    let ores = [COAL_ORE, COPPER_ORE, IRON_ORE, GOLD_ORE, CRYSTAL_ORE, MOONSILVER_ORE];
+    for seed in [1u32, 26, 77, 1234] {
+        for (label, lo, hi) in [("shallow -10..40", -10, 40), ("all -127..60", -127, 60)] {
+            let mut n = [0u32; 6];
+            let mut stone = 0u32;
+            for z in 0..192 {
+                for x in 0..192 {
+                    for y in lo..=hi {
+                        let b = carve(seed, x, y, z, 64, STONE);
+                        if b == STONE { stone += 1; }
+                        if let Some(i) = ores.iter().position(|o| *o == b) { n[i] += 1; stone += 1; }
+                    }
+                }
+            }
+            println!("seed {seed} {label}: stone {stone} coal {} copper {} iron {} gold {} crystal {} moonsilver {}", n[0], n[1], n[2], n[3], n[4], n[5]);
+        }
+    }
 }
