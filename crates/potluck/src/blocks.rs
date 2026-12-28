@@ -693,6 +693,11 @@ pub fn replaceable(id: BlockId) -> bool {
     id == AIR || is_water(id) || shape(id) == Shape::Cross
 }
 
+/// Whether a block drops when nothing is under it: sand and gravel.
+pub fn falls(id: BlockId) -> bool {
+    matches!(id, SAND | GRAVEL | RED_SAND)
+}
+
 /// The blocks a new player starts with in the hotbar.
 pub const STARTER_HOTBAR: [BlockId; 9] =
     [GRASS, PLANKS, COBBLE, WOOL_RED, LANTERN, HAY, LOG, GLASS, MOSSY];

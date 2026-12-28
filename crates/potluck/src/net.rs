@@ -1606,6 +1606,10 @@ pub fn host_net(
                                 if b == crate::blocks::AIR {
                                     voxels.flood_after_break(p);
                                 }
+                                for (c, was, now) in voxels.settle_falling(p) {
+                                    net.note_built(id, c, now);
+                                    scripts.player_block(id, c, was, now);
+                                }
                                 net.note_built(id, p, b);
                                 scripts.player_block(id, p, old, b);
                                 if survival

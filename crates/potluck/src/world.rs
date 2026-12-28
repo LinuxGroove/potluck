@@ -458,6 +458,52 @@ impl Voxels {
         done
     }
 
+    /// Lets sand and gravel fall after the block at `p` changed: a falling
+    /// block put down over open space, or the stack of them over a space
+    /// that was just made, drops to the first thing that holds it (water and
+    /// plants don't). Gives every cell it changed, as `place` does.
+    pub fn settle_falling(&mut self, p: IVec3) -> Vec<(IVec3, BlockId, BlockId)> {
+        let start = if blocks::falls(self.at(p)) {
+            p
+        } else if blocks::replaceable(self.at(p)) {
+            p + IVec3::Y
+        } else {
+            return vec![];
+        };
+        let mut run = vec![];
+        let mut at = start;
+        while blocks::falls(self.at(at)) && run.len() < 64 {
+            run.push(self.at(at));
+            at += IVec3::Y;
+        }
+        if run.is_empty() {
+            return vec![];
+        }
+        let mut low = start.y;
+        while low - 1 > MIN_Y && blocks::replaceable(self.at(IVec3::new(start.x, low - 1, start.z))) {
+            low -= 1;
+        }
+        if low == start.y {
+            return vec![];
+        }
+        let top = start.y + run.len() as i32 - 1;
+        let was: Vec<_> = (low..=top).map(|y| (y, self.at(IVec3::new(start.x, y, start.z)))).collect();
+        for y in start.y..=top {
+            self.set(IVec3::new(start.x, y, start.z), AIR);
+        }
+        for (i, b) in run.iter().enumerate() {
+            self.set(IVec3::new(start.x, low + i as i32, start.z), *b);
+        }
+        let mut done = vec![];
+        for (y, w) in was {
+            let c = IVec3::new(start.x, y, start.z);
+            if self.at(c) != w {
+                done.push((c, w, self.at(c)));
+            }
+        }
+        done
+    }
+
     /// Opens or shuts the door or trapdoor at `p` (both halves of a door).
     /// Says whether it changed.
     pub fn set_open(&mut self, p: IVec3, open: bool) -> bool {
