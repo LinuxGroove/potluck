@@ -54,6 +54,11 @@ fn boards(pal: &[[u8; 3]; 5], seed: u32, w: u32, h: u32, board_h: u32) -> Image 
     image
 }
 
+/// Dark wood, for the face of a held sign or board.
+pub fn dark_wide() -> Image {
+    boards(&DARK, 13, 224, 128, 16)
+}
+
 /// The face of a sign: about 3.5 dots to a texel at the sign's size.
 pub fn planks() -> Image {
     boards(&PLANK, 11, 160, 96, 16)

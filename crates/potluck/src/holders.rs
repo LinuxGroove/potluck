@@ -188,6 +188,12 @@ static FONT: &[u8] = include_bytes!("../../../assets/fonts/Barlow-SemiBold.ttf")
 /// A sign's lines drawn into a picture twice as wide as high, dark on
 /// nothing, each line in the middle and squeezed to fit.
 pub fn writing_image(lines: &[String]) -> Image {
+    writing_image_in(lines, false, None)
+}
+
+/// The same, pale with a dark edge for dark wood when `pale`, and with a
+/// line under the letters of line `mark` and a caret after them, for typing.
+pub fn writing_image_in(lines: &[String], pale: bool, mark: Option<usize>) -> Image {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
     let (w, h) = (256usize, 128usize);
     let mut px = vec![0u8; w * h * 4];
@@ -196,11 +202,13 @@ pub fn writing_image(lines: &[String]) -> Image {
     };
     let size = 27.0;
     let scaled = font.as_scaled(PxScale::from(size));
-    let ink = [0xf6, 0xea, 0xc8];
+    let ink = if pale { [0xf6, 0xea, 0xc8] } else { [0x1a, 0x10, 0x08] };
+    let mut spans: Vec<(f32, f32)> = Vec::new();
     for (i, line) in lines.iter().take(LINES).enumerate() {
         let width: f32 = line.chars().map(|c| scaled.h_advance(font.glyph_id(c))).sum();
         let squeeze = if width > w as f32 - 12.0 { (w as f32 - 12.0) / width } else { 1.0 };
         let mut x = (w as f32 - width * squeeze) / 2.0;
+        spans.push((x, width * squeeze));
         let base = 4.0 + i as f32 * 30.5 + scaled.ascent();
         for c in line.chars() {
             let id = font.glyph_id(c);
@@ -220,7 +228,7 @@ pub fn writing_image(lines: &[String]) -> Image {
             x += scaled.h_advance(id) * squeeze;
         }
     }
-    // a dark edge round the pale letters, so they read on light boards too
+    // an edge round the letters, so they read on any board
     let src = px.clone();
     for y in 0..h as i32 {
         for x in 0..w as i32 {
@@ -233,7 +241,30 @@ pub fn writing_image(lines: &[String]) -> Image {
                 nx >= 0 && ny >= 0 && nx < w as i32 && ny < h as i32 && src[(ny as usize * w + nx as usize) * 4 + 3] >= 200
             }));
             if near {
-                px[i..i + 4].copy_from_slice(&[0x14, 0x0c, 0x06, 190]);
+                px[i..i + 4].copy_from_slice(&if pale { [0x14, 0x0c, 0x06, 190] } else { [0xf0, 0xdc, 0xb0, 150] });
+            }
+        }
+    }
+    if let Some(i) = mark.filter(|i| *i < LINES) {
+        // typing: a line under what's written (or a stub when it's empty) and a caret after it
+        let (x0, wd) = spans.get(i).copied().unwrap_or(((w as f32) / 2.0, 0.0));
+        let y = 4.0 + i as f32 * 30.5 + scaled.ascent() + 6.0;
+        let (a, b) = ((x0 - 4.0).max(2.0), (x0 + wd.max(18.0) + 4.0).min(w as f32 - 2.0));
+        let mut put = |x: i32, y: i32, c: [u8; 3]| {
+            if x >= 0 && y >= 0 && x < w as i32 && y < h as i32 {
+                let k = (y as usize * w + x as usize) * 4;
+                px[k..k + 3].copy_from_slice(&c);
+                px[k + 3] = 255;
+            }
+        };
+        for x in a as i32..=b as i32 {
+            put(x, y as i32, [0xf6, 0xea, 0xc8]);
+            put(x, y as i32 + 1, [0xf6, 0xea, 0xc8]);
+        }
+        let cx = (x0 + wd + 3.0) as i32;
+        for yy in (y as i32 - 26)..(y as i32 - 1) {
+            for dx in 0..3 {
+                put(cx + dx, yy, [0xff, 0xd2, 0x5a]);
             }
         }
     }

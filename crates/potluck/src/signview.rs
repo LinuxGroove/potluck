@@ -1,165 +1,119 @@
-//! Reading and writing a sign: the camera eases in to stand in front of it,
-//! so the words are on the sign itself, in the world, as everyone else sees
-//! them.
+//! Reading and writing a sign, or a creation's notice board: the sign is
+//! held up close to the camera, tilted a little so its top and side show,
+//! with its words (or the board's notes) on its face as part of it. It's
+//! nearer than anything in the world, so nothing can come between.
 
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use crate::blocks;
 use crate::world::Voxels;
 
-/// How much of the picture's width the writing takes.
+/// How much of the picture's width a sign's writing takes.
 pub const SHARE: f32 = 0.5;
 
 /// How much of the picture's width a notice board takes.
-pub const BOARD_SHARE: f32 = 0.7;
+pub const BOARD_SHARE: f32 = 0.66;
 
-/// How far above level the camera stands to look at a sign: the angle.
-const PITCH_DEG: f32 = 0.0;
+/// How far up the board is held, as a share of half the picture's height,
+/// leaving room under it for Close.
+pub const LIFT: f32 = 0.14;
 
-/// How much shorter the writing looks, seen from above.
-pub fn squash() -> f32 {
-    PITCH_DEG.to_radians().cos()
-}
-
-/// Where the camera is for the sign being read, and how far it has got.
-#[derive(Resource, Default)]
-pub struct SignView {
-    /// 0 away, 1 in front of the sign.
-    pub k: f32,
-    last: Option<Goal>,
-}
-
-#[derive(Clone, Copy)]
-struct Goal {
-    at: Vec3,
-    turn: Quat,
-    /// Tangent of half the picture's width, which puts the writing at `SHARE`.
-    tan_h: f32,
-}
-
-/// Where to stand to face the writing of the sign at `at`, a step back from
-/// anything in the way.
-fn goal(voxels: &Voxels, at: IVec3) -> Option<Goal> {
-    let (mid, normal, size) = crate::holders::face(voxels.at(at), at)?;
-    let mut d = 2.2;
-    let mut s = 0.1;
-    while s < 2.2 {
-        if blocks::is_solid(voxels.at((mid + normal * s).floor().as_ivec3())) {
-            d = (s - 0.25).max(0.6);
-            break;
-        }
-        s += 0.1;
-    }
-    // a little above, so the grass in front stays below the writing
-    let from = mid + normal * d + Vec3::Y * d * PITCH_DEG.to_radians().tan();
-    Some(Goal { at: from, turn: Transform::from_translation(from).looking_at(mid, Vec3::Y).rotation, tan_h: size.x / (2.0 * d * SHARE) })
-}
-
-fn smooth(k: f32) -> f32 {
-    k * k * (3.0 - 2.0 * k)
-}
-
-/// Moves the camera toward the sign (or back), easing so it never cuts.
-pub fn place(view: &mut SignView, voxels: &Voxels, sign: Option<IVec3>, dt: f32, t: &mut Transform) {
-    if let Some(at) = sign {
-        if let Some(g) = goal(voxels, at) {
-            view.last = Some(g);
-        }
-    }
-    let want = sign.is_some() && view.last.is_some();
-    view.k = (view.k + if want { dt } else { -dt } / 0.45).clamp(0.0, 1.0);
-    if view.k <= 0.0 {
-        view.last = None;
-        return;
-    }
-    let Some(g) = view.last else { return };
-    let k = smooth(view.k);
-    t.translation = t.translation.lerp(g.at, k);
-    t.rotation = t.rotation.slerp(g.turn, k);
-}
-
-/// The picture's lens, narrowed so the writing fills its share, after
-/// `render::sky` sets the usual one.
-pub fn lens(view: Res<SignView>, mut cam: Query<&mut Projection, With<crate::player::MainCamera>>) {
-    let (true, Some(g)) = (view.k > 0.0, view.last) else { return };
-    let Ok(mut proj) = cam.single_mut() else { return };
-    if let Projection::Perspective(p) = &mut *proj {
-        let fov = 2.0 * (g.tan_h / p.aspect_ratio.max(0.5)).atan();
-        p.fov = p.fov + (fov - p.fov) * smooth(view.k);
-    }
-}
-
-/// A notice board's wooden board, held up in front of the camera.
-#[derive(Component)]
-pub struct BoardModel;
-
-/// How far in front of the camera the board is held.
+/// How far in front of the camera it's held.
 const HELD: f32 = 0.3;
 
-/// While a notice board is open, the game's own wall sign hangs in front of
-/// the picture, as wide as `BOARD_SHARE` of it, lit by the world, and the
-/// choices are laid over its face (`ui::draw::board`).
-pub fn board_model(
-    mut commands: Commands,
-    focus: Res<crate::ui::Focus>,
-    mut making: crate::held::Making,
-    cam: Query<(Entity, &Projection), With<crate::player::MainCamera>>,
-    mut model: Query<(Entity, &mut Transform), With<BoardModel>>,
-) {
-    let want = focus.screen == crate::ui::Screen::Panel && focus.panel.as_ref().is_some_and(|p| p.readable);
-    if !want {
-        for (e, _) in &model {
-            commands.entity(e).despawn();
-        }
-        return;
-    }
-    let Ok((camera, Projection::Perspective(p))) = cam.single() else { return };
-    // the sign's board is 14 sixteenths wide; its writing side is 6 sixteenths in front of the block's middle
-    let scale = 2.0 * HELD * (p.fov / 2.0).tan() * p.aspect_ratio * BOARD_SHARE / (14.0 / 16.0);
-    let at = Transform::from_xyz(0.0, 0.0, -HELD + 0.375 * scale).with_scale(Vec3::splat(scale));
-    if let Ok((_, mut t)) = model.single_mut() {
-        *t = at;
-        return;
-    }
-    let Some(look) = making.look(blocks::WALL_SIGN as crate::items::Thing) else { return };
-    let e = commands.spawn((BoardModel, at, Visibility::Inherited, ChildOf(camera))).id();
-    crate::held::draw(&mut commands, e, &look, false);
+/// What's on the face of what's held, kept by the screen that draws the
+/// menu (`Focus::art`) for `held_board` to put on the model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Art {
+    /// A sign's lines, and the one being typed on.
+    Sign { lines: Vec<String>, mark: Option<usize> },
+    /// A notice board.
+    Board { kicker: Option<String>, title: String, sub: Option<String>, notes: Vec<String>, picked: Option<usize> },
 }
 
-/// The sign being read or written, held up close the same way, so nothing
-/// in the world (grass, a trunk) can come between it and the words laid
-/// over its face (`ui::draw::sign_view`).
-pub fn sign_model(
+/// A sign or board held up to the camera.
+#[derive(Component)]
+pub struct Held {
+    art: Art,
+    at: Option<IVec3>,
+}
+
+/// Where the face is in the model and how big, in blocks: the wood's
+/// middle and size, and the middle of what's written on it.
+struct Spot {
+    thing: u16,
+    wood: Vec3,
+    wood_size: Vec2,
+    ink: Vec3,
+    ink_size: Vec2,
+    /// What share of the picture's width the ink takes.
+    share: f32,
+}
+
+fn spot(art: &Art, voxels: &Voxels, at: Option<IVec3>) -> Spot {
+    match art {
+        Art::Board { .. } => Spot { thing: blocks::WALL_SIGN, wood: Vec3::new(0.0, 0.0, -0.375), wood_size: Vec2::new(14.0, 8.0) / 16.0, ink: Vec3::new(0.0, 0.0, -0.375), ink_size: Vec2::new(14.0, 8.0) / 16.0, share: BOARD_SHARE },
+        Art::Sign { .. } => {
+            let wall = at.is_some_and(|a| (blocks::WALL_SIGN..blocks::WALL_SIGN + 4).contains(&voxels.at(a)));
+            if wall {
+                Spot { thing: blocks::WALL_SIGN, wood: Vec3::new(0.0, 0.0, -0.375), wood_size: Vec2::new(14.0, 8.0) / 16.0, ink: Vec3::new(0.0, 0.0, -0.375), ink_size: Vec2::new(13.0, 6.5) / 16.0, share: SHARE }
+            } else {
+                Spot { thing: blocks::SIGN, wood: Vec3::new(0.0, 11.5 / 16.0 - 0.5, 9.0 / 16.0 - 0.5), wood_size: Vec2::new(14.0, 7.0) / 16.0, ink: Vec3::new(0.0, 11.0 / 16.0 - 0.5, 9.0 / 16.0 - 0.5), ink_size: Vec2::new(13.0, 6.5) / 16.0, share: SHARE }
+            }
+        }
+    }
+}
+
+/// While a sign or notice board is open, its model hangs in front of the
+/// picture, as wide as `Spot::share` of it, tilted so its top and a side
+/// show, with a clean plank face and the words or notes on it.
+pub fn held_board(
     mut commands: Commands,
     focus: Res<crate::ui::Focus>,
     voxels: Res<Voxels>,
+    fonts: Res<crate::ui::Fonts>,
     mut making: crate::held::Making,
     cam: Query<(Entity, &Projection), With<crate::player::MainCamera>>,
-    mut model: Query<(Entity, &mut Transform), With<SignModel>>,
+    mut held: Query<(Entity, &mut Transform, &Held)>,
 ) {
-    let crate::ui::Screen::Sign(a) = focus.screen else {
-        for (e, _) in &model {
+    let at = match focus.screen {
+        crate::ui::Screen::Sign(a) => Some(IVec3::from_array(a)),
+        _ => None,
+    };
+    let art = focus.art.clone().filter(|_| crate::ui::draw::board_of(&focus));
+    let Some(art) = art else {
+        for (e, ..) in &held {
             commands.entity(e).despawn();
         }
         return;
     };
     let Ok((camera, Projection::Perspective(p))) = cam.single() else { return };
-    let id = voxels.at(IVec3::from_array(a));
-    let wall = (blocks::WALL_SIGN..blocks::WALL_SIGN + 4).contains(&id);
-    // where the writing is on the block, in the block's own units
-    let (up, out) = if wall { (0.0, -0.375) } else { (11.0 / 16.0 - 0.5, 9.0 / 16.0 - 0.5) };
-    let scale = 2.0 * HELD * (p.fov / 2.0).tan() * p.aspect_ratio * SHARE / (13.0 / 16.0);
-    let at = Transform::from_xyz(0.0, -up * scale, -HELD - out * scale).with_scale(Vec3::splat(scale));
-    if let Ok((_, mut t)) = model.single_mut() {
-        *t = at;
-        return;
+    let sp = spot(&art, &voxels, at);
+    let half_h = HELD * (p.fov / 2.0).tan();
+    let scale = 2.0 * half_h * p.aspect_ratio * sp.share / sp.ink_size.x;
+    // tilted a little: the top and the left side show
+    let turn = Quat::from_euler(EulerRot::YXZ, 0.13, 0.17, 0.0);
+    let lift = if matches!(art, Art::Board { .. }) { LIFT * half_h } else { 0.0 };
+    let at_t = Transform { translation: Vec3::new(0.0, lift, -HELD) - turn * (sp.ink * scale), rotation: turn, scale: Vec3::splat(scale) };
+    if let Some((e, mut t, h)) = held.iter_mut().next().map(|(e, t, h)| (e, t, h)) {
+        if h.art == art && h.at == at {
+            *t = at_t;
+            return;
+        }
+        commands.entity(e).despawn();
     }
-    let thing = if wall { blocks::WALL_SIGN } else { blocks::SIGN };
-    let Some(look) = making.look(thing as crate::items::Thing) else { return };
-    let e = commands.spawn((SignModel, at, Visibility::Inherited, ChildOf(camera))).id();
-    crate::held::draw(&mut commands, e, &look, false);
+    let Some(look) = making.look(sp.thing as crate::items::Thing) else { return };
+    let (meshes, mats, images) = making.assets();
+    let root = commands.spawn((Held { art: art.clone(), at }, at_t, Visibility::Inherited, ChildOf(camera))).id();
+    crate::held::draw(&mut commands, root, &look, false);
+    // a clean face of planks over the block's own texture, so no seam runs through the words
+    let wood = mats.add(StandardMaterial { base_color_texture: Some(fonts.dark_wide.clone()), unlit: true, ..default() });
+    commands.spawn((Mesh3d(meshes.add(Rectangle::new(sp.wood_size.x, sp.wood_size.y))), MeshMaterial3d(wood), Transform::from_translation(sp.wood + Vec3::Z * 0.002), NotShadowCaster, ChildOf(root)));
+    let image = match &art {
+        Art::Sign { lines, mark } => crate::holders::writing_image_in(lines, true, *mark),
+        Art::Board { kicker, title, sub, notes, picked } => crate::signart::board_image(kicker.as_deref(), title, sub.as_deref(), notes, *picked),
+    };
+    let ink = mats.add(StandardMaterial { base_color_texture: Some(images.add(image)), unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
+    commands.spawn((Mesh3d(meshes.add(Rectangle::new(sp.ink_size.x, sp.ink_size.y))), MeshMaterial3d(ink), Transform::from_translation(sp.ink + Vec3::Z * 0.004), NotShadowCaster, ChildOf(root)));
 }
-
-/// A sign held up to the camera.
-#[derive(Component)]
-pub struct SignModel;

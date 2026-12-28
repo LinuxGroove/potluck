@@ -864,6 +864,8 @@ pub struct Focus {
     pub status: String,
     pub reload_at: Option<(String, f32)>,
     sig: String,
+    /// What the sign or notice board on the screen shows, for `signview` to draw on the model.
+    pub art: Option<crate::signview::Art>,
     pub items: Vec<Item>,
     /// Suggested changes to the creation on the Suggestions screen.
     pub suggestions: Vec<crate::share::Suggestion>,
@@ -1121,6 +1123,7 @@ impl Default for Focus {
             status: String::new(),
             reload_at: None,
             sig: String::new(),
+            art: None,
             items: vec![],
             suggestions: vec![],
             link: None,
@@ -1803,6 +1806,7 @@ pub struct Fonts {
     /// Pixel-art wood for signs and notice boards (`ui::wood`): light planks and dark.
     pub planks: Handle<Image>,
     pub planks_wide: Handle<Image>,
+    pub dark_wide: Handle<Image>,
     pub dark: Handle<Image>,
     pub dark_small: Handle<Image>,
 }
@@ -1833,9 +1837,10 @@ pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>,
     let moods = MOODS.iter().map(|(name, bytes)| (*name, fonts.add(Font::from_bytes(bytes.to_vec())))).collect();
     let planks = images.add(wood::planks());
     let planks_wide = images.add(wood::planks_wide());
+    let dark_wide = images.add(wood::dark_wide());
     let dark = images.add(wood::dark());
     let dark_small = images.add(wood::dark_small());
-    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo, planks, planks_wide, dark, dark_small });
+    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo, planks, planks_wide, dark_wide, dark, dark_small });
 }
 
 /// What the world shows in the top corner and the title.
