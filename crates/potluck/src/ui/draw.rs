@@ -1387,12 +1387,12 @@ fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Fo
                     for (i, value) in lines {
                         let picked = editing && i == m.sel;
                         let size = h * 27.0 / 128.0 / ctx.s;
-                        let ink = Color::srgb(0.1, 0.06, 0.03);
+                        let ink = Color::srgb(0.96, 0.92, 0.78);
                         let mut line = face.spawn((
                             Node { width: percent(100), height: percent(30.5 / 128.0 * 100.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
                             BorderColor::all(if picked { Color::srgba(0.94, 0.86, 0.69, 0.8) } else { Color::NONE }),
                         ));
-                        let halo = TextShadow { offset: Vec2::splat(2.0 * ctx.s), color: Color::srgba(0.94, 0.86, 0.69, 0.85) };
+                        let halo = TextShadow { offset: Vec2::splat(2.0 * ctx.s), color: Color::srgba(0.06, 0.04, 0.02, 0.9) };
                         if editing {
                             line.insert((Interaction::default(), MenuButton(i)));
                         }
