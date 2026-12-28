@@ -76,7 +76,7 @@ pub fn scale(window_height: f32) -> f32 {
 /// not on the title, where the island is the picture, nor where you watch
 /// the world change (Tweak), talk over it or see yourself in it (Your look).
 pub fn blurs(s: &Screen) -> bool {
-    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Own | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker | Screen::Arrange | Screen::Shooting)
+    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Own | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker | Screen::Arrange | Screen::Shooting | Screen::Sign(_))
 }
 
 /// Rows with something to change on the right (settings) draw smaller and
@@ -701,6 +701,7 @@ pub fn draw_menu(
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom, back, under, y: focus.touch.y };
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, strip.map(|_| (&shelf, &pics))),
+        Look::Sheet if matches!(focus.screen, Screen::Sign(_)) => sign_view(&mut commands, &ctx, win, &m, &focus),
         Look::Sheet if board_of(&focus) => board(&mut commands, &ctx, &m, &focus),
         Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &pics, side, &grid, &cards, tiles.then_some(&shelf)),
         Look::Map | Look::Chat => panel(&mut commands, &ctx, &m, look),
@@ -1361,6 +1362,51 @@ fn board_button(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, label: &str, 
     .with_children(|b| {
         pix(b, &ctx.fonts.dark_small);
         b.spawn((Text::new(label.to_string()), ctx.round(18.0, 700), TextColor(if picked { Color::srgb(1.0, 0.95, 0.8) } else { Color::srgb(0.85, 0.74, 0.55) })));
+    });
+}
+
+/// A sign being read or written: the camera is in front of the sign itself
+/// (`signview`), so only what's laid over it is drawn here: the lines while
+/// they're being typed, which sit where the writing will be, and the buttons.
+fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus) {
+    let editing = focus.fields.contains_key("sign_edit");
+    let mut r = root(commands);
+    r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, align_items: AlignItems::Center, padding: UiRect::bottom(ctx.u(46.0)), ..default() });
+    r.with_children(|root| {
+        if editing {
+            // the writing's place on the screen: half the width, twice as wide as high
+            let w = win.x * crate::signview::SHARE;
+            let h = w / 2.0;
+            let lines: Vec<(usize, String)> = m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect();
+            root.spawn(Node { position_type: PositionType::Absolute, left: px((win.x - w) / 2.0), top: px((win.y - h) / 2.0), width: px(w), height: px(h), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
+                face.spawn(Node { height: px(h * 4.0 / 128.0), flex_shrink: 0.0, ..default() });
+                for (i, value) in lines {
+                    let picked = i == m.sel;
+                    let size = h * 27.0 / 128.0 / ctx.s;
+                    let mut line = face.spawn((
+                        Interaction::default(),
+                        MenuButton(i),
+                        Node { width: percent(100), height: px(h * 30.5 / 128.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
+                        BorderColor::all(if picked { Color::srgba(0.17, 0.11, 0.07, 0.5) } else { Color::NONE }),
+                    ));
+                    line.with_child((Text::new(value), ctx.round(size, 600), TextColor(Color::srgb(0.17, 0.11, 0.07)), TextLayout::no_wrap()))
+                        .with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(size, 600), TextColor(Color::srgb(0.17, 0.11, 0.07))));
+                }
+            });
+        }
+        for it in m.items.iter() {
+            if let Kind::Note = &it.kind {
+                root.spawn((Text::new(it.label.clone()), ctx.plain(16.0), TextColor(WHITE), ctx.shadow(1.0, 0.7), Node { margin: UiRect::bottom(ctx.u(12.0)), ..default() }));
+            }
+        }
+        root.spawn(Node { column_gap: ctx.u(14.0), ..default() }).with_children(|row| {
+            for (i, it) in m.items.iter().enumerate() {
+                if matches!(it.kind, Kind::Button(_)) {
+                    board_button(row, ctx, i, &it.label, i == m.sel);
+                }
+            }
+        });
+        prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
     });
 }
 

@@ -1677,6 +1677,7 @@ pub fn place_camera(
     focus: Res<crate::ui::Focus>,
     mut mirror: ResMut<crate::skins::Mirror>,
     mut blend: ResMut<crate::stage::view::Blend>,
+    mut sign: ResMut<crate::signview::SignView>,
     time: Res<Time>,
     mut cam: Query<(&mut Transform, &Projection), With<MainCamera>>,
 ) {
@@ -1705,6 +1706,12 @@ pub fn place_camera(
     let (pos, rotation) = crate::stage::view::shoot(&mut blend, me.shot.as_ref(), goal, (t.translation, t.rotation), time.delta_secs().min(0.1));
     t.translation = pos;
     t.rotation = rotation;
+    // reading or writing a sign: in front of it
+    let at = match focus.screen {
+        crate::ui::Screen::Sign(a) => Some(IVec3::from_array(a)),
+        _ => None,
+    };
+    crate::signview::place(&mut sign, &voxels, at, time.delta_secs().min(0.1), &mut t);
 }
 
 /// How far the camera stands from the player's eye in the third person views.

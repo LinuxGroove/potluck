@@ -171,6 +171,14 @@ fn writing(h: Holder) -> Option<(Vec3, Vec2)> {
     }
 }
 
+/// Where the writing of the sign `id` at `at` is in the world: its middle,
+/// the way it faces, and its size.
+pub fn face(id: u16, at: IVec3) -> Option<(Vec3, Vec3, Vec2)> {
+    let (mid, size) = writing(holder(id)?)?;
+    let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * blocks::block(id).quarter as f32);
+    Some((at.as_vec3() + Vec3::splat(0.5) + turn * mid, turn * Vec3::Z, size))
+}
+
 /// How far from the player holders' things are drawn.
 const DRAWN: f32 = 48.0;
 
@@ -230,6 +238,8 @@ pub struct Drawn {
     from: Option<IVec3>,
     /// Whether writing was shown (a parent can turn chat, and so signs, off).
     words: bool,
+    /// The sign being typed on, whose old words are left off.
+    typing: Option<IVec3>,
     /// The materials for each sign's writing, by its lines.
     inks: HashMap<Vec<String>, Handle<StandardMaterial>>,
 }
@@ -252,6 +262,7 @@ pub fn draw(
     voxels: Res<Voxels>,
     me: Option<Res<crate::player::Me>>,
     settings: Res<crate::settings::Settings>,
+    focus: Res<crate::ui::Focus>,
     mut making: crate::held::Making,
     views: Query<(Entity, &NoteView)>,
     mut drawn: Local<Drawn>,
@@ -262,15 +273,21 @@ pub fn draw(
     // lines, and a parent's chat off hides it too
     let words = settings.chat && !settings.young;
     let moved = drawn.from.is_none_or(|f| (f - here).abs().max_element() > 8);
-    if drawn.world == voxels.id && drawn.rev == voxels.notes_rev && !moved && drawn.words == words {
+    // a sign being typed on shows its words on the screen, not the old ones on the sign
+    let typing = match focus.screen {
+        crate::ui::Screen::Sign(a) if focus.fields.contains_key("sign_edit") => Some(IVec3::from_array(a)),
+        _ => None,
+    };
+    if drawn.world == voxels.id && drawn.rev == voxels.notes_rev && !moved && drawn.words == words && drawn.typing == typing {
         return;
     }
     drawn.world = voxels.id;
     drawn.rev = voxels.notes_rev;
     drawn.from = Some(here);
     drawn.words = words;
+    drawn.typing = typing;
     let near = |at: &IVec3| (at.as_vec3() + Vec3::splat(0.5)).distance(me.pos) <= DRAWN;
-    let mut want: HashMap<IVec3, u64> = voxels.notes.iter().filter(|(at, _)| near(at)).filter_map(|(at, n)| holder(voxels.at(*at)).map(|_| (*at, stamp_of(voxels.at(*at), n) ^ words as u64))).collect();
+    let mut want: HashMap<IVec3, u64> = voxels.notes.iter().filter(|(at, _)| near(at)).filter_map(|(at, n)| holder(voxels.at(*at)).map(|_| (*at, stamp_of(voxels.at(*at), n) ^ words as u64 ^ ((typing == Some(*at)) as u64) << 1))).collect();
     for (e, v) in &views {
         if want.get(&v.at) == Some(&v.stamp) {
             want.remove(&v.at);
@@ -283,7 +300,7 @@ pub fn draw(
         let (Some(h), Some(note)) = (holder(id), voxels.notes.get(&at)) else { continue };
         let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * blocks::block(id).quarter as f32);
         let root = commands.spawn((NoteView { at, stamp }, Transform::from_translation(at.as_vec3() + Vec3::splat(0.5)).with_rotation(turn), Visibility::Visible)).id();
-        if let Some((mid, size)) = writing(h).filter(|_| words && note.lines.iter().any(|l| !l.is_empty())) {
+        if let Some((mid, size)) = writing(h).filter(|_| words && typing != Some(at) && note.lines.iter().any(|l| !l.is_empty())) {
             let ink = match drawn.inks.get(&note.lines) {
                 Some(m) => m.clone(),
                 None => {

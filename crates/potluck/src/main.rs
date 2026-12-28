@@ -309,6 +309,7 @@ pub fn main() {
         .init_resource::<held::HeldLooks>()
         .init_resource::<worn::WornLooks>()
         .init_resource::<skins::Mirror>()
+        .init_resource::<signview::SignView>()
         .init_resource::<render::Wet>()
         .init_resource::<ui::Labels>()
         .insert_resource(waypoints::Waypoints::load())
@@ -371,7 +372,7 @@ pub fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow).chain(),
-                ((render::sky, skins::mirror_lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, (render::rainbow::follow, render::aurora::glow), (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                ((render::sky, skins::mirror_lens, signview::lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, (render::rainbow::follow, render::aurora::glow), (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw, tagpass::draw_walls, story::draw),
             )
                 .chain()
@@ -788,7 +789,7 @@ fn shot(
     mut focus: ResMut<ui::Focus>,
     mut info: ResMut<ui::WorldInfo>,
     mut herd: ResMut<creatures::Herd>,
-    voxels: Res<world::Voxels>,
+    mut voxels: ResMut<world::Voxels>,
     off: Option<Res<render::Offscreen>>,
     diagnostics: Option<Res<bevy::diagnostic::DiagnosticsStore>>,
     frames: Option<Res<render::timings::Shared>>,
@@ -1079,6 +1080,15 @@ fn shot(
                 focus.panel = me.panel.clone();
             }
             if sc == "sign" || sc == "signedit" {
+                // a real sign on the ground in front of the player, facing them
+                let fwd = Vec3::new(-me.yaw.sin(), 0.0, -me.yaw.cos());
+                let spot = me.pos + fwd * 3.0;
+                let (x, z) = (spot.x.floor() as i32, spot.z.floor() as i32);
+                let at = IVec3::new(x, voxels.top(x, z) + 1, z);
+                let q = ((-me.yaw / std::f32::consts::FRAC_PI_2).round() as i32).rem_euclid(4) as blocks::BlockId;
+                voxels.set(at, blocks::SIGN + q);
+                voxels.set_note(at, holders::Note { lines: vec!["Ken's farm".into(), "Eggs for sale".into()], things: vec![] });
+                focus.screen = ui::Screen::Sign(at.to_array());
                 if sc == "signedit" {
                     focus.sel = 0;
                     focus.fields.insert("sign_edit".into(), "1".into());

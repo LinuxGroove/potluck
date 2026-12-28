@@ -5030,7 +5030,7 @@ pub fn update_hud(
 ) {
     // menus that cover the world hide the hotbar and the crosshair too
     // not over the mirror either, where you see yourself
-    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen);
+    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen) && !matches!(focus.screen, Screen::Sign(_));
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
