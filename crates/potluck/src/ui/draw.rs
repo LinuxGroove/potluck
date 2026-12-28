@@ -1347,7 +1347,7 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
             node.width = px(m.width + 60.0 * ctx.s);
             node.max_height = percent(94);
         }
-        root.spawn((node, BackgroundColor(slate(0.965)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
+        root.spawn((node, super::Panel, bevy::ui::RelativeCursorPosition::default(), BackgroundColor(slate(0.965)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
             if focus.screen == Screen::Goals {
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {

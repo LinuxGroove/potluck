@@ -13587,6 +13587,40 @@ fn the_pockets_are_not_reported_while_the_cursor_holds_something() {
     assert_eq!(reports(&mut app), 1, "and a change is reported again");
 }
 
+/// Laying part of a held stack in the crafting grid shows it only there:
+/// the rest goes where it's put, and nothing of it shows in the slots.
+#[test]
+fn grid_reserve_is_only_shown_in_the_grid() {
+    use crate::game::{pick_up, put_down};
+    use crate::items::{self, Slot, HOTBAR};
+    use crate::ui::Spot;
+    let t = items::of_block(crate::blocks::by_name("Planks").unwrap());
+    let (a, b) = (HOTBAR + 2, HOTBAR + 5);
+    for (a, b) in [(a, b), (b, a)] {
+        let mut me = crate::player::Me::default();
+        me.pockets.0[a] = Slot { thing: t, count: 10 };
+        let mut focus = crate::ui::Focus::default();
+        focus.craft_size = 2;
+        let total = |me: &crate::player::Me| me.pockets.count(t) + me.cursor.map_or(0, |c| c.1);
+        pick_up(&mut me, &mut focus, Spot::Slot(a), false);
+        for _ in 0..3 {
+            put_down(&mut me, &mut focus, Spot::Cell(0), true);
+            assert_eq!(total(&me), 10);
+        }
+        put_down(&mut me, &mut focus, Spot::Slot(b), false);
+        focus.pockets = me.pockets;
+        let shown = focus.shown();
+        assert_eq!(me.cursor, None);
+        assert_eq!(focus.cells[focus.cell_of(0)], (t, 3));
+        assert_eq!(shown.0[b].count, 7, "the rest is where it was put");
+        assert!(shown.0.iter().enumerate().all(|(i, s)| i == b || s.empty()), "nothing else shows it");
+        assert_eq!(total(&me), 10);
+        // closing the screen without crafting gives the grid back
+        focus.shut_grid();
+        assert_eq!(focus.shown().0.iter().map(|s| s.count).sum::<u32>(), 10);
+    }
+}
+
 /// Dragging with a button held: the right button leaves one in each square it
 /// passes, the left shares the stack out when it's let go. The pad's A and X
 /// do the same held down.
