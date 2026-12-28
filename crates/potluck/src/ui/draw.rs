@@ -48,11 +48,21 @@ pub enum Look {
     Chat,
 }
 
+/// Signs, and a creation's question that says it's a notice board, are drawn
+/// as wooden boards.
+pub fn board_of(focus: &Focus) -> bool {
+    match &focus.screen {
+        Screen::Sign(_) => true,
+        Screen::Panel => focus.panel.as_ref().is_some_and(|p| p.readable),
+        _ => false,
+    }
+}
+
 pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) | Screen::Sign(_) => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -66,7 +76,7 @@ pub fn scale(window_height: f32) -> f32 {
 /// not on the title, where the island is the picture, nor where you watch
 /// the world change (Tweak), talk over it or see yourself in it (Your look).
 pub fn blurs(s: &Screen) -> bool {
-    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Own | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker | Screen::Arrange | Screen::Shooting)
+    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Own | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker | Screen::Arrange | Screen::Shooting | Screen::Sign(_))
 }
 
 /// Rows with something to change on the right (settings) draw smaller and
@@ -461,7 +471,7 @@ pub fn draw_menu(
         }),
         _ => None,
     };
-    let look = look(&focus.screen);
+    let look = if board_of(&focus) { Look::Sheet } else { look(&focus.screen) };
     let win = windows.single().map(|w| Vec2::new(w.width(), w.height())).unwrap_or(Vec2::new(1280.0, 720.0));
     let s = scale(win.y);
     let logo_aspect = images.get(&fonts.logo).map(|i| i.width() as f32 / i.height().max(1) as f32).unwrap_or(4.0);
@@ -689,8 +699,11 @@ pub fn draw_menu(
     let pics = shelves::Pictures { lib: &lib, photos: &photos, covers: &covers, atlas: atlas.as_deref() };
     let sel = focus.sel;
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom, back, under, y: focus.touch.y };
+    focus.art = art_of(&focus, &m);
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, strip.map(|_| (&shelf, &pics))),
+        Look::Sheet if matches!(focus.screen, Screen::Sign(_)) => sign_view(&mut commands, &ctx, win, &m, &focus),
+        Look::Sheet if board_of(&focus) => board(&mut commands, &ctx, win, &m, &focus),
         Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &pics, side, &grid, &cards, tiles.then_some(&shelf)),
         Look::Map | Look::Chat => panel(&mut commands, &ctx, &m, look),
     }
@@ -1318,6 +1331,126 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
                 b.spawn((Text::new(*label), ctx.round(16.0, 600), TextColor(SOFT), ctx.shadow(1.0, 0.4)));
             });
         }
+    });
+}
+
+/// Wood and ink for signs and notice boards.
+const PLANK: (f32, f32, f32) = (0.71, 0.54, 0.32);
+const FRAME: Color = Color::srgb(0.27, 0.17, 0.08);
+const SIGN_INK: Color = Color::srgb(0.14, 0.08, 0.035);
+
+/// A tiny steady hash, so every board's planks and grain come out the same.
+fn grain(n: u32) -> f32 {
+    let x = n.wrapping_mul(2654435761).rotate_left(13).wrapping_mul(40503);
+    (x >> 8 & 0xffff) as f32 / 65535.0
+}
+
+/// Pixel wood behind a node's contents, stretched to its size (an `ImageNode`
+/// on the node itself would size it by the picture).
+fn pix(p: &mut ChildSpawnerCommands, image: &Handle<Image>) {
+    p.spawn((Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }, ImageNode::new(image.clone())));
+}
+
+/// A small pill under a board: Done or Close.
+fn board_button(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, label: &str, picked: bool) {
+    p.spawn((
+        Interaction::default(),
+        MenuButton(i),
+        Node { padding: UiRect::axes(ctx.u(26.0), ctx.u(if ctx.touch { 15.0 } else { 7.0 })), border: UiRect::all(ctx.u(3.0)), ..default() },
+        BorderColor::all(if picked { Color::srgb(0.98, 0.86, 0.52) } else { Color::srgb(0.14, 0.08, 0.03) }),
+        BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: ctx.u(3.0), y_offset: ctx.u(3.0), spread_radius: px(0), blur_radius: px(0) }]),
+    ))
+    .with_children(|b| {
+        pix(b, &ctx.fonts.dark_small);
+        b.spawn((Text::new(label.to_string()), ctx.round(18.0, 700), TextColor(if picked { Color::srgb(1.0, 0.95, 0.8) } else { Color::srgb(0.85, 0.74, 0.55) })));
+    });
+}
+
+/// A sign being read or written: the sign itself is held up in front of the
+/// picture with its words on it (`signview`), so what's here is only what
+/// can be pressed: a place over each line while typing, and the buttons.
+fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus) {
+    let editing = focus.fields.contains_key("sign_edit");
+    let mut r = root(commands);
+    r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() });
+    r.with_children(|root| {
+        if editing {
+            // the writing's place on the screen: half the width, twice as wide as high, in the middle
+            let lines: Vec<usize> = m.items.iter().enumerate().filter_map(|(i, it)| matches!(it.kind, Kind::Field { .. }).then_some(i)).collect();
+            root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(|mid| {
+                mid.spawn(Node { width: percent(crate::signview::SHARE * 100.0), aspect_ratio: Some(2.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
+                    face.spawn(Node { height: percent(4.0 / 128.0 * 100.0), flex_shrink: 0.0, ..default() });
+                    for i in lines {
+                        face.spawn((Interaction::default(), MenuButton(i), Node { width: percent(100), height: percent(30.5 / 128.0 * 100.0), flex_shrink: 0.0, ..default() }));
+                    }
+                });
+            });
+        }
+        let _ = win;
+        root.spawn(Node { position_type: PositionType::Absolute, left: px(0), bottom: ctx.u(46.0), width: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|low| {
+            for it in m.items.iter() {
+                if let Kind::Note = &it.kind {
+                    low.spawn((Text::new(it.label.clone()), ctx.plain(16.0), TextColor(WHITE), ctx.shadow(1.0, 0.7), Node { margin: UiRect::bottom(ctx.u(12.0)), ..default() }));
+                }
+            }
+            low.spawn(Node { column_gap: ctx.u(14.0), ..default() }).with_children(|row| {
+                for (i, it) in m.items.iter().enumerate() {
+                    if matches!(it.kind, Kind::Button(_)) {
+                        board_button(row, ctx, i, &it.label, i == m.sel);
+                    }
+                }
+            });
+        });
+        prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
+    });
+}
+
+/// What the held sign or board shows for the menu `m`, for `signview`.
+fn art_of(focus: &Focus, m: &Menu) -> Option<crate::signview::Art> {
+    use crate::signview::Art;
+    match &focus.screen {
+        Screen::Sign(_) => {
+            let editing = focus.fields.contains_key("sign_edit");
+            let fields: Vec<(usize, String)> = m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect();
+            let (lines, mark) = if editing {
+                (fields.iter().map(|f| f.1.clone()).collect(), fields.iter().position(|f| f.0 == m.sel))
+            } else {
+                ((1..=crate::holders::LINES).map(|n| focus.fields.get(&format!("sign{n}")).cloned().unwrap_or_default()).collect(), None)
+            };
+            Some(Art::Sign { lines, mark })
+        }
+        _ if board_of(focus) => {
+            let choices: Vec<(usize, &Item)> = m.items.iter().enumerate().skip(m.skip).filter(|(_, it)| matches!(it.kind, Kind::Button(_)) && !matches!(it.kind, Kind::Button(Act::Answer(None)))).collect();
+            Some(Art::Board { kicker: m.kicker.clone(), title: m.title.clone(), sub: m.sub.clone(), notes: choices.iter().map(|c| c.1.label.clone()).collect(), picked: choices.iter().position(|c| c.0 == m.sel) })
+        }
+        _ => None,
+    }
+}
+
+/// A creation's notice board: held up in front of the picture with its
+/// title and notes painted on it (`signview`, `signart`), so what's here is
+/// only what can be pressed: a place over each note, and Close.
+fn board(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus) {
+    let _ = focus;
+    let mut r = root(commands);
+    r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() });
+    r.with_children(|root| {
+        let choices: Vec<usize> = m.items.iter().enumerate().skip(m.skip).filter(|(_, it)| matches!(it.kind, Kind::Button(_)) && !matches!(it.kind, Kind::Button(Act::Answer(None)))).map(|(i, _)| i).collect();
+        root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::bottom(px(win.y * crate::signview::LIFT)), ..default() }).with_children(|mid| {
+            mid.spawn(Node { width: percent(crate::signview::BOARD_SHARE * 100.0), aspect_ratio: Some(1.75), ..default() }).with_children(|face| {
+                for (cell, i) in crate::signart::cells(choices.len()).iter().zip(&choices) {
+                    face.spawn((Interaction::default(), MenuButton(*i), Node { position_type: PositionType::Absolute, left: percent(cell[0] * 100.0), top: percent(cell[1] * 100.0), width: percent(cell[2] * 100.0), height: percent(cell[3] * 100.0), ..default() }));
+                }
+            });
+        });
+        root.spawn(Node { position_type: PositionType::Absolute, left: px(0), bottom: ctx.u(46.0), width: percent(100), justify_content: JustifyContent::Center, ..default() }).with_children(|low| {
+            for (i, it) in m.items.iter().enumerate() {
+                if matches!(it.kind, Kind::Button(Act::Answer(None))) {
+                    board_button(low, ctx, i, &it.label, i == m.sel);
+                }
+            }
+        });
+        prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
     });
 }
 

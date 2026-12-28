@@ -83,6 +83,8 @@ pub mod story;
 pub mod shots;
 pub mod painter;
 pub mod pieces;
+pub mod signart;
+pub mod signview;
 pub mod skins;
 pub mod music;
 pub mod sky;
