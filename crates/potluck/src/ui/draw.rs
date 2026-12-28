@@ -1428,17 +1428,17 @@ fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
                     b.spawn((Text::new(k.to_uppercase()), ctx.kicker(12.0, 1.4), TextColor(Color::srgba(0.14, 0.08, 0.035, 0.7)), Node { margin: UiRect::bottom(ctx.u(4.0)), ..default() }));
                 }
                 if !m.title.is_empty() {
-                    b.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(SIGN_INK), TextLayout::new_with_justify(Justify::Center)));
+                    b.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(SIGN_INK), TextLayout::justify(Justify::Center)));
                 }
                 if let Some(sub) = &m.sub {
-                    b.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(Color::srgb(0.2, 0.12, 0.06)), TextLayout::new_with_justify(Justify::Center), Node { margin: UiRect::new(px(0), px(0), ctx.u(8.0), ctx.u(18.0)), ..default() }));
+                    b.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(Color::srgb(0.2, 0.12, 0.06)), TextLayout::justify(Justify::Center), Node { margin: UiRect::new(px(0), px(0), ctx.u(8.0), ctx.u(18.0)), ..default() }));
                 }
                 // each choice is a paper note pinned on, the chosen one lifted
-                b.spawn(Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, column_gap: ctx.u(22.0), row_gap: ctx.u(22.0), padding: UiRect::vertical(ctx.u(8.0)), ..default() }).with_children(|notes| {
-                    for (i, it) in m.items.iter().enumerate().skip(m.skip) {
-                        if !matches!(it.kind, Kind::Button(_)) || matches!(it.kind, Kind::Button(Act::Answer(None))) {
-                            continue;
-                        }
+                let choices: Vec<(usize, &Item)> = m.items.iter().enumerate().skip(m.skip).filter(|(_, it)| matches!(it.kind, Kind::Button(_)) && !matches!(it.kind, Kind::Button(Act::Answer(None)))).collect();
+                b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: ctx.u(24.0), padding: UiRect::vertical(ctx.u(10.0)), flex_shrink: 0.0, ..default() }).with_children(|all| {
+                  for chunk in choices.chunks(3) {
+                    all.spawn(Node { column_gap: ctx.u(22.0), flex_shrink: 0.0, ..default() }).with_children(|notes| {
+                    for &(i, it) in chunk {
                         let picked = i == m.sel;
                         let tilt = (grain(i as u32 * 5 + 2) - 0.5) * 4.0;
                         notes.spawn((
@@ -1452,9 +1452,11 @@ fn board(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus) {
                         .with_children(|n| {
                             // the pin
                             n.spawn((Node { position_type: PositionType::Absolute, top: ctx.u(7.0), left: percent(50), margin: UiRect::left(ctx.u(-5.0)), width: ctx.u(10.0), height: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(5.0)), ..default() }, BackgroundColor(Color::srgb(0.72, 0.14, 0.1))));
-                            n.spawn((Text::new(it.label.clone()), ctx.round(18.0, 600), TextColor(Color::srgb(0.17, 0.1, 0.05)), TextLayout::new_with_justify(Justify::Center)));
+                            n.spawn((Text::new(it.label.clone()), ctx.round(18.0, 600), TextColor(Color::srgb(0.17, 0.1, 0.05)), TextLayout::justify(Justify::Center)));
                         });
                     }
+                });
+                  }
                 });
             }
         });

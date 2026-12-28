@@ -924,7 +924,7 @@ fn shot(
                 "blocks" => ui::Screen::Blocks,
                 "market" => ui::Screen::Link,
                 "question" | "board" => ui::Screen::Panel,
-                "sign" => ui::Screen::Sign([0, 0, 0]),
+                "sign" | "signedit" => ui::Screen::Sign([0, 0, 0]),
                 "share" => ui::Screen::ShareWorld,
                 "friends" => ui::Screen::Friends,
                 "friendsmade" => ui::Screen::FriendsMade,
@@ -1075,10 +1075,13 @@ fn shot(
                 focus.panel = me.panel.clone();
             }
             if sc == "board" {
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 7, title: "The Posted Board".into(), text: "The guild's errands, in chalk. Pay on delivery; coins in the meter.".into(), choices: vec!["Herb needs a hatchet".into(), "Tansy's inkcaps".into(), "Soup night".into(), "Never mind".into()], things: vec![], slots: 0, find: false, places: vec![], readable: true });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 7, title: "The Posted Board".into(), text: "The guild's errands, in chalk. Pay on delivery; coins in the meter.".into(), choices: vec!["Herb needs a hatchet".into(), "Tansy's inkcaps".into(), "Soup night".into(), "Stone for the oven".into(), "Wool for winter".into(), "Never mind".into()], things: vec![], slots: 0, find: false, places: vec![], readable: true });
                 focus.panel = me.panel.clone();
             }
-            if sc == "sign" {
+            if sc == "sign" || sc == "signedit" {
+                if sc == "signedit" {
+                    focus.fields.insert("sign_edit".into(), "1".into());
+                }
                 focus.fields.insert("sign1".into(), "Ken's farm".into());
                 focus.fields.insert("sign2".into(), "Eggs for sale".into());
             }
