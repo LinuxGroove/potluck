@@ -30,7 +30,7 @@ struct Goal {
 /// anything in the way.
 fn goal(voxels: &Voxels, at: IVec3) -> Option<Goal> {
     let (mid, normal, size) = crate::holders::face(voxels.at(at), at)?;
-    let mut d = 1.5;
+    let mut d = 1.4;
     let mut s = 0.1;
     while s < 1.5 {
         if blocks::is_solid(voxels.at((mid + normal * s).floor().as_ivec3())) {
@@ -40,7 +40,7 @@ fn goal(voxels: &Voxels, at: IVec3) -> Option<Goal> {
         s += 0.1;
     }
     // a little above, so the grass in front stays below the writing
-    let from = mid + normal * d + Vec3::Y * 0.4;
+    let from = mid + normal * d + Vec3::Y * 0.7;
     Some(Goal { at: from, turn: Transform::from_translation(from).looking_at(mid, Vec3::Y).rotation, tan_h: size.x / (2.0 * d * SHARE) })
 }
 

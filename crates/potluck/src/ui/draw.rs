@@ -1373,26 +1373,31 @@ fn sign_view(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Fo
     let mut r = root(commands);
     r.insert(Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, ..default() });
     r.with_children(|root| {
-        if editing {
+        {
             // the writing's place on the screen: half the width, twice as wide as high, in the middle
             let h = win.x * crate::signview::SHARE / 2.0;
-            let lines: Vec<(usize, String)> = m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect();
+            let lines: Vec<(usize, String)> = if editing {
+                m.items.iter().enumerate().filter_map(|(i, it)| if let Kind::Field { value, .. } = &it.kind { Some((i, value.clone())) } else { None }).collect()
+            } else {
+                (1..=crate::holders::LINES).map(|n| (usize::MAX, focus.fields.get(&format!("sign{n}")).cloned().unwrap_or_default())).collect()
+            };
             root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(|mid| {
                 mid.spawn(Node { width: percent(crate::signview::SHARE * 100.0), aspect_ratio: Some(2.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|face| {
                     face.spawn(Node { height: percent(4.0 / 128.0 * 100.0), flex_shrink: 0.0, ..default() });
                     for (i, value) in lines {
-                        let picked = i == m.sel;
+                        let picked = editing && i == m.sel;
                         let size = h * 27.0 / 128.0 / ctx.s;
                         let ink = Color::srgb(0.1, 0.06, 0.03);
                         let mut line = face.spawn((
-                            Interaction::default(),
-                            MenuButton(i),
                             Node { width: percent(100), height: percent(30.5 / 128.0 * 100.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(ctx.u(2.0)), ..default() },
                             BorderColor::all(if picked { Color::srgba(0.94, 0.86, 0.69, 0.8) } else { Color::NONE }),
                         ));
                         let halo = TextShadow { offset: Vec2::splat(2.0 * ctx.s), color: Color::srgba(0.94, 0.86, 0.69, 0.85) };
+                        if editing {
+                            line.insert((Interaction::default(), MenuButton(i)));
+                        }
                         line.with_child((Text::new(value), ctx.round(size, 600), TextColor(ink), halo, TextLayout::no_wrap()))
-                            .with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(size, 600), TextColor(ink)));
+                            .with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.round(size, 600), TextColor(Color::srgb(1.0, 0.9, 0.6))));
                     }
                 });
             });

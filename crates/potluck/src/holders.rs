@@ -290,9 +290,9 @@ pub fn draw(
     // lines, and a parent's chat off hides it too
     let words = settings.chat && !settings.young;
     let moved = drawn.from.is_none_or(|f| (f - here).abs().max_element() > 8);
-    // a sign being typed on shows its words on the screen, not the old ones on the sign
+    // a sign being read or typed on shows its words on the screen, laid over it, not on the sign itself
     let typing = match focus.screen {
-        crate::ui::Screen::Sign(a) if focus.fields.contains_key("sign_edit") => Some(IVec3::from_array(a)),
+        crate::ui::Screen::Sign(a) => Some(IVec3::from_array(a)),
         _ => None,
     };
     if drawn.world == voxels.id && drawn.rev == voxels.notes_rev && !moved && drawn.words == words && drawn.typing == typing {
