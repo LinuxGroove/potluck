@@ -10,10 +10,12 @@
 
 mod args;
 mod read;
+mod select;
 mod suggest;
 
 pub use args::{Args, Coord, Kind, Value, ticks};
 pub use read::{Failure, Read, Why};
+pub use select::{Base, Is, Range, Selector, Sort};
 pub use suggest::{Tab, candidates, picked, tab};
 
 /// Who may use a part of the tree.
@@ -22,8 +24,10 @@ pub enum Gate {
     /// Everyone.
     #[default]
     Everyone,
-    /// Whoever runs this world.
+    /// Whoever runs this world: its ops.
     World,
+    /// The one whose world it is.
+    Owner,
 }
 
 /// What reading a line needs to know of the world it's typed in.
@@ -162,7 +166,9 @@ impl<R> Node<R> {
     /// of its own.
     fn ways(&self, env: &dyn Env, all: bool) -> Vec<String> {
         let mut out: Vec<String> = vec![];
-        let listed = |n: &Node<R>| n.offered(env) && (all || !n.gated());
+        let shown = |n: &Node<R>| n.offered(env) && (all || !n.gated());
+        // one that ends nowhere this player may go isn't a way on
+        let listed = |n: &Node<R>| shown(n) && (n.run.is_some() || n.next.iter().any(shown));
         let next: Vec<&Node<R>> = self.next.iter().filter(|n| listed(n)).collect();
         // short words side by side: on|off
         let (plain, longer): (Vec<_>, Vec<_>) = next.into_iter().partition(|n| n.next.iter().all(|m| !listed(m)) && !n.label().contains(' '));

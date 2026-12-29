@@ -1,7 +1,7 @@
 //! The kinds of argument, and the values they're read as.
 
-use crate::Env;
 use crate::read::Why;
+use crate::{Env, Gate, Selector};
 
 /// What an argument may be.
 #[derive(Clone, Debug, PartialEq)]
@@ -12,8 +12,10 @@ pub enum Kind {
     Choice(&'static [(&'static str, &'static [&'static str])]),
     /// The rest of the line.
     Text,
-    /// Someone here.
+    /// Someone here: a name, or for ops a selector that picks one.
     Player,
+    /// Someone here, or for ops as many as a selector finds.
+    Players,
     /// An item or a block, by its name.
     Item,
     /// Three coordinates, or two with none for the height.
@@ -72,6 +74,8 @@ pub enum Value {
     Text(String),
     /// Someone's name.
     Player(String),
+    /// Whoever this finds, once somebody asks the world.
+    Select(Selector),
     /// Coordinates, the height left out for a column.
     Spot(Coord, Option<Coord>, Coord),
     Ticks(f32),
@@ -98,6 +102,16 @@ impl Args {
     /// Everyone the line names.
     pub fn players(&self) -> impl Iterator<Item = &str> {
         self.0.iter().filter_map(|(_, v)| if let Value::Player(p) = v { Some(p.as_str()) } else { None })
+    }
+
+    /// The first selector in the line, and its label.
+    pub fn selector(&self) -> Option<(&'static str, &Selector)> {
+        self.0.iter().find_map(|(l, v)| if let Value::Select(s) = v { Some((*l, s)) } else { None })
+    }
+
+    /// The same line with a name where `label` was.
+    pub fn with(&self, label: &str, name: &str) -> Args {
+        Args(self.0.iter().map(|(l, v)| (*l, if *l == label { Value::Player(name.to_string()) } else { v.clone() })).collect())
     }
 
     pub fn choice(&self, label: &str) -> Option<&'static str> {
@@ -226,7 +240,21 @@ impl Kind {
                 }
                 Ok(vec![(Value::Spot(c[0], (n == 3).then(|| c[1]), c[n - 1]), at)])
             }
-            Kind::Player => {
+            Kind::Player | Kind::Players if rest.starts_with('@') => {
+                // who's here and where isn't everyone's to ask
+                if !env.may(Gate::World) {
+                    return Err(Why::NotAllowed(Gate::World));
+                }
+                let (s, len) = Selector::read(rest).map_err(Why::Selector)?;
+                if !rest[len..].is_empty() && !rest[len..].starts_with(char::is_whitespace) {
+                    return Err(Why::Selector("A selector ends at its ].".into()));
+                }
+                if *self == Kind::Player && !s.one() {
+                    return Err(Why::Selector("That takes one player: add limit=1, or name them.".into()));
+                }
+                Ok(vec![(Value::Select(s), len)])
+            }
+            Kind::Player | Kind::Players => {
                 let (name, only) = match quoted(rest) {
                     Some((n, end)) => (n, Some(end)),
                     None => (rest, None),
@@ -277,7 +305,7 @@ impl Kind {
             Kind::Choice(all) => either(&all.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>()),
             Kind::Text => "some words".into(),
             Kind::Filters(all) => either(&all.iter().map(|(w, takes)| if *takes { format!("{w}=...") } else { w.to_string() }).collect::<Vec<_>>()),
-            Kind::Player => "someone here".into(),
+            Kind::Player | Kind::Players => "someone here".into(),
             Kind::Item => "an item".into(),
             Kind::Spot => "a place (X Y Z)".into(),
             Kind::Column => "a place (X Z)".into(),
@@ -293,7 +321,8 @@ impl Kind {
         match self {
             Kind::Whole { offer, .. } => offer.iter().filter(|o| begins(o)).map(|o| o.to_string()).collect(),
             Kind::Choice(all) => all.iter().filter(|(n, _)| begins(n)).map(|(n, _)| n.to_string()).collect(),
-            Kind::Player => env.players().into_iter().filter(|p| begins(p)).collect(),
+            Kind::Player | Kind::Players if t.starts_with('@') => if env.may(Gate::World) { crate::select::offers(typed.trim_start()) } else { vec![] },
+            Kind::Player | Kind::Players => env.players().into_iter().filter(|p| begins(p)).collect(),
             Kind::Item => env.items(typed),
             _ => vec![],
         }

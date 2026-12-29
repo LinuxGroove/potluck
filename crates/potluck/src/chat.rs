@@ -297,6 +297,8 @@ pub struct Chat {
     /// tab completion (kept up to date by `run`).
     pub names: Vec<String>,
     pub op: bool,
+    /// It's this player's own world.
+    pub owner: bool,
     pub cheats: bool,
     /// The next number for a line only this game shows (`note`).
     local: u64,
@@ -345,6 +347,7 @@ impl Default for Chat {
             found: vec![],
             names: vec![],
             op: false,
+            owner: false,
             cheats: true,
             local: 1 << 62,
             console: vec![],
@@ -356,6 +359,7 @@ impl Default for Chat {
 }
 
 /// Who's speaking, as the host knows them.
+#[derive(Clone, Copy)]
 pub struct Speaker<'a> {
     pub id: u32,
     pub name: &'a str,
@@ -437,7 +441,7 @@ impl Chat {
 
     /// What Tab goes by for this game's player.
     pub fn command_words(&self) -> crate::commands::Words<'_> {
-        crate::commands::Words { players: &self.names, op: self.op, cheats: self.cheats, everyone: false }
+        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, cheats: self.cheats, everyone: false }
     }
 
     /// Keeps a line seen here.
@@ -536,7 +540,7 @@ pub fn run(
     let name = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     // who tab completion offers
     chat.names = net.remote_players().iter().map(|p| p.name.clone()).chain(me.as_ref().map(|_| name.chars().take(20).collect())).filter(|n: &String| !n.trim().is_empty()).collect();
-    (chat.op, chat.cheats) = (net.op(), net.cheats_here());
+    (chat.op, chat.owner, chat.cheats) = (net.op(), net.owns(), net.cheats_here());
     let before = chat.lines.back().map(|(l, _)| l.id);
     match &net.role {
         Role::Client(_) => {
@@ -607,10 +611,10 @@ pub fn run(
                     }
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, log: &log, here: &here, owner, now };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, log: &log, here: &here, owner, quiet: None, now };
                 match said {
-                    Ok((answers, entry)) => {
-                        let done = hands.carry(answers);
+                    Ok((lines, failed, entry)) => {
+                        let done = hands.each(pid, lines, failed);
                         entry.end(&log, done);
                     }
                     Err(why) if why.is_empty() => {}
@@ -706,8 +710,9 @@ impl Entry {
 }
 
 /// Reads and decides a command, with the log written before anything is
-/// done: what to do and what to tell the log after, or why not.
-fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<crate::commands::Answer>, Entry), String> {
+/// done: what to do for each player it's about, how many of them were
+/// refused, and what to tell the log after; or why not.
+fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<Vec<crate::commands::Answer>>, usize, Entry), String> {
     use crate::cmdlog::{Sent, Went};
     use crate::commands::{Answer, Done};
     let line = ask.text;
@@ -720,48 +725,47 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
     let me = ask.here.iter().find(|p| p.id == ask.who.id);
     let via = if ask.who.id == CONSOLE { "console" } else if me.is_some_and(|p| p.ai.is_some()) { "ai" } else { "chat" };
     let pos = me.filter(|p| p.id != CONSOLE).map(|p| p.pos);
-    let mut to: Vec<_> = heard.names.iter().filter_map(|n| ask.here.iter().find(|p| p.name.trim() == n)).map(|p| person(p.id)).collect();
+    let mut to: Vec<_> = heard.about.iter().map(|id| person(*id)).collect();
     let sent = |to| Sent { by: person(ask.who.id), via, command: heard.name, gated: heard.gated, line, pos, to };
     // it can't change anything the log doesn't know of
     let unwritten = |e: std::io::Error| format!("The command log can't be written ({e}), so this waits until it can.");
-    let cmd = match heard.what {
-        Ok(cmd) => cmd,
+    let cmds = match heard.what {
+        Ok(cmds) => cmds,
         Err(why) => {
-            let why = why.to_string();
             if let Err(e) = log.whole(&sent(to), Went { ok: false, count: 0, why: Some(why.clone()) }) {
                 warn!("The command log can't be written: {e}");
             }
             return Err(why);
         }
     };
-    if heard.gated {
-        let id = log.start(&sent(to)).map_err(unwritten)?;
-        return match crate::commands::decide(chat, ask, cmd) {
-            Ok(answers) => Ok((answers, Entry::Started(id))),
-            Err(why) => {
-                log.finish(id, Went { ok: false, count: 0, why: Some(why.clone()) });
-                Err(why)
+    let id = if heard.gated { Some(log.start(&sent(to.clone())).map_err(unwritten)?) } else { None };
+    let (mut lines, mut refused) = (vec![], vec![]);
+    for cmd in cmds {
+        match crate::commands::decide(chat, ask, cmd) {
+            Ok(answers) => lines.push(answers),
+            Err(why) => refused.push(why),
+        }
+    }
+    // who /r went to
+    for a in lines.iter().flatten() {
+        if let Answer::Private(Line { to: Some(t), .. }) = a {
+            let t = person(t.id);
+            if !to.contains(&t) {
+                to.push(t);
             }
-        };
+        }
     }
     let by = person(ask.who.id);
-    match crate::commands::decide(chat, ask, cmd) {
-        Ok(answers) => {
-            // who /r went to
-            for a in &answers {
-                if let Answer::Private(Line { to: Some(t), .. }) = a {
-                    let t = person(t.id);
-                    if !to.contains(&t) {
-                        to.push(t);
-                    }
-                }
+    match refused.first().filter(|_| lines.is_empty()) {
+        // nothing came of it: the first reason will do
+        Some(why) => {
+            match id {
+                Some(id) => log.finish(id, Went { ok: false, count: 0, why: Some(why.clone()) }),
+                None => Entry::Public { by, via, name: heard.name, to }.end(log, Done::not()),
             }
-            Ok((answers, Entry::Public { by, via, name: heard.name, to }))
+            Err(why.clone())
         }
-        Err(why) => {
-            Entry::Public { by, via, name: heard.name, to }.end(log, Done::not());
-            Err(why)
-        }
+        None => Ok((lines, refused.len(), id.map_or(Entry::Public { by, via, name: heard.name, to }, Entry::Started))),
     }
 }
 
@@ -776,13 +780,13 @@ fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::pla
             let (op, kept) = (net.op_of(p.id), net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
             let fly = op || net.fly_of(p.id).unwrap_or(!survival);
-            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, trips: net.trips_of(p.id, survival) }
+            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();
     if let Some((me, name, settings)) = me {
         let survival = settings.is_some_and(|s| s.survival);
         let young = settings.is_some_and(|s| s.young);
-        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), trips: net.trip_rules(survival) });
+        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival) });
     }
     if console {
         all.push(Player { id: CONSOLE, name: "Console".into(), op: true, ..Default::default() });

@@ -2318,6 +2318,11 @@ impl Net {
         }
     }
 
+    /// Whether it's this game's own world, not one it joined.
+    pub fn owns(&self) -> bool {
+        !matches!(self.role, Role::Client(_))
+    }
+
     /// Whether the host's own cheats apply to this game's player: always in
     /// someone else's world (the host's commands decide what they may do).
     pub fn cheats_here(&self) -> bool {

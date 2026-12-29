@@ -7256,7 +7256,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
 fn slash_commands_read_what_players_type() {
     use crate::commands::{Command, Coord};
     let names: Vec<String> = ["Ken", "Ken V", "Kaden", "Bo", "bo"].map(String::from).to_vec();
-    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, cheats: true, everyone });
+    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, cheats: true, everyone });
     let ok = |t: &str| parse(t, false).unwrap().unwrap();
     let err = |t: &str| parse(t, true).unwrap().unwrap_err().to_string();
     assert!(parse("hello / goodbye", false).is_none(), "a line, not a command");
@@ -7476,7 +7476,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     run(&mut app, "/help");
     let chat = app.world().resource::<crate::chat::Chat>();
     let shown: Vec<String> = chat.seen().map(|(l, _)| l.who_for(chat.me)).collect();
-    assert_eq!(shown.len(), crate::commands::help(true).len(), "alone, it's your world");
+    assert_eq!(shown.len(), crate::commands::help(true, true).len(), "alone, it's your world");
     assert!(shown[0].starts_with("/msg"), "{shown:?}");
     assert!(chat.history(false).is_empty(), "nobody else gets it");
     run(&mut app, "/gamemod creative");
@@ -7599,7 +7599,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     say(&drew, "/op Kaden");
     say(&drew, "/tp Kaden Cy");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].toasts.len() >= 2);
-    assert!(drew.toasts.iter().all(|t| t == "Only ops can do that here."), "{:?}", drew.toasts);
+    assert_eq!(drew.toasts, ["Only whoever owns this world can do that.", "Only ops can do that here."]);
     drew.toasts.clear();
     // Ken makes Drew one
     ken_says(&mut app, "/op Drew");
@@ -7618,17 +7618,32 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     assert!(said.iter().any(|t| t == "Drew keeps you in creative.") && said.iter().any(|t| t == "Drew brought you to them."), "{said:?}");
     assert!(drew.toasts.iter().any(|t| t == "Kaden is in creative now.") && drew.toasts.iter().any(|t| t == "Sent Kaden to Drew."), "{:?}", drew.toasts);
     drew.toasts.clear();
+    // several at once: each hears it, Drew once how it went, and the log says who
+    say(&drew, "/gamemode survival @a[name=!Ken]");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| survival(k) && !g[0].toasts.is_empty());
+    assert_eq!(drew.toasts, ["Done for 1 of 3 players."], "Drew and Cy are kept in it already");
+    drew.toasts.clear();
+    assert!(survival(&kaden));
+    say(&drew, "/gamemode creative Kaden");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| !survival(k));
+    toasts(&mut kaden);
+    drew.toasts.clear();
     // but younger players go to and are sent to nobody but by the host, and the host stays an op
     say(&drew, "/tp Kaden Cy");
     say(&drew, "/tp Cy Kaden");
     say(&drew, "/deop Ken");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].toasts.len() >= 3);
-    assert_eq!(drew.toasts, ["You can't teleport to Cy.", "You can't teleport Cy.", "Ken is the world's host, and always an op."]);
+    assert_eq!(drew.toasts, ["You can't teleport to Cy.", "You can't teleport Cy.", "Only whoever owns this world can do that."]);
     ken_says(&mut app, "/tp Cy Drew");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| !g[1].found.is_empty());
     assert_eq!(cy.found, [("Drew".to_string(), [40.5, 32.0, -12.5], Some("Ken".to_string()))]);
-    // an op kept in a mode switches it, and goes anywhere even in survival
+    // an op doesn't make more of them
+    drew.toasts.clear();
     say(&drew, "/op Kaden");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| !g[0].toasts.is_empty());
+    assert_eq!(drew.toasts, ["Only whoever owns this world can do that."]);
+    // an op kept in a mode switches it, and goes anywhere even in survival
+    ken_says(&mut app, "/op Kaden");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| k.world().resource::<net::Net>().op());
     assert!(toasts(&mut kaden).iter().any(|t| t.starts_with("You're an op here")));
     kaden_says(&mut kaden, "/gamemode survival");
@@ -7642,14 +7657,13 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     kaden_says(&mut kaden, "/help");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| k.world().resource::<crate::chat::Chat>().seen().count() > before);
     let chat = kaden.world().resource::<crate::chat::Chat>();
-    assert_eq!(chat.seen().count() - before, crate::commands::help(true).len(), "ops' /help lists theirs too");
+    assert_eq!(chat.seen().count() - before, crate::commands::help(true, false).len(), "ops' /help lists theirs too");
     // and stops being one
-    say(&drew, "/deop Drew");
+    ken_says(&mut app, "/deop Drew");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].powers.len() >= 3);
     assert_eq!(drew.powers[2], (false, Some(true)));
-    assert_eq!(drew.toasts.last().map(|t| t.as_str()), Some("Kaden is an op until they leave."));
     let before = drew.toasts.len();
-    say(&drew, "/op Cy");
+    say(&drew, "/heal Cy");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].toasts.len() > before);
     assert_eq!(drew.toasts.last().map(|t| t.as_str()), Some("Only ops can do that here."));
     // leaving, Kaden's game goes back to their own choice
@@ -12549,15 +12563,15 @@ fn base_goals_chain_up_without_loops() {
 fn give_and_fly_parse_complete_and_check_who_may() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, host, picked, read, tab, Answer, Command, Player, Tab, Words};
-    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, cheats: true, everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, cheats: true, everyone: true });
     assert_eq!(parse("/give ken Stone 5"), Some(Ok(Command::Give { to: "Ken".into(), item: "Stone".into(), n: 5 })));
     assert!(matches!(parse("/give"), Some(Err(_))));
     assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
     assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "Drew".into(), on: Some(false) })));
     assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
     let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
-    let ops = Words { players: &names, op: true, cheats: true, everyone: true };
-    let plain = Words { players: &names, op: false, cheats: true, everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, cheats: true, everyone: true };
     // tab: one way finishes, many open the selector, ops' commands stay hidden
     assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
     assert_eq!(tab("/gi", &plain), Tab::Nothing);
@@ -12605,7 +12619,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, clock_of, host, read, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
     use crate::sky::{Kind, Season};
-    let parse = |t: &str| read(t, &Words { players: &[], op: true, cheats: true, everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, cheats: true, everyone: true });
     assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
     assert!(matches!(parse("/time"), Some(Err(_))));
     assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather { .. }))));
@@ -12644,8 +12658,8 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert!(ask(2, "Drew", "/season query").is_err());
     // tab
     let names = vec!["Ken".to_string()];
-    let ops = Words { players: &names, op: true, cheats: true, everyone: true };
-    let plain = Words { players: &names, op: false, cheats: true, everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, cheats: true, everyone: true };
     assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
     assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
     assert_eq!(candidates("/season set w", &ops).1, ["winter"]);
@@ -15195,6 +15209,54 @@ fn every_command_has_words_for_the_field_guide() {
     for c in &list {
         assert!(c.lines.iter().all(|l| !l.what.is_empty()), "/{} says nothing about what it does", c.name);
     }
+}
+
+/// Ops name players by a question in place of a name, answered by the host
+/// from where whoever asks stands, and never by anyone else.
+#[test]
+fn selectors_find_players_by_what_the_host_knows() {
+    use crate::chat::{Chat, Speaker, CONSOLE};
+    use crate::commands::{host, Answer, Player};
+    let at = |id: u32, name: &str, x: f32, survival: bool, level: u32| Player { id, name: name.into(), op: id == 1 || id == CONSOLE, pos: Vec3::new(x, 10.0, 0.0), survival, level, ..Default::default() };
+    // two players share a name
+    let here = [at(1, "Ken", 0.0, true, 3), at(2, "Drew", 5.0, true, 10), at(3, "Drew", 50.0, false, 0), Player { young: true, ..at(4, "Cy", 20.0, true, 1) }, at(CONSOLE, "Console", 0.0, false, 0)];
+    let mut chat = Chat::default();
+    let mut ask = |id: u32, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name: "Somebody", young: false }, text, here: &here, owner: Some(CONSOLE), cheats: true, chat: true, now: 0.0 });
+    let mut healed = |id: u32, who: &str| -> Result<Vec<u32>, String> {
+        Ok(ask(id, &format!("/heal {who}"))?.into_iter().map(|a| if let Answer::Vital { to, .. } = a { to } else { panic!("{a:?}") }).collect())
+    };
+    for (who, found) in [
+        ("@a", vec![1, 2, 3, 4]),
+        ("@s", vec![1]),
+        ("@p", vec![1]),
+        ("@p[name=!Ken]", vec![2]),
+        ("@a[distance=..20]", vec![1, 2, 4]),
+        ("@a[distance=1..20,sort=furthest]", vec![4, 2]),
+        ("@a[name=drew]", vec![2, 3]),
+        ("@a[name=drew,name=cy]", vec![2, 3, 4]),
+        ("@a[name=!drew,name=!cy]", vec![1]),
+        ("@a[gamemode=creative]", vec![3]),
+        ("@a[gamemode=!creative,level=3..]", vec![1, 2]),
+        ("@a[x=48,distance=..3]", vec![3]),
+        ("@a[x=4,dx=20,y=10,dy=0,z=0]", vec![2, 4]),
+        ("@a[sort=nearest,limit=2]", vec![1, 2]),
+    ] {
+        assert_eq!(healed(1, who), Ok(found), "{who}");
+    }
+    assert_eq!(healed(1, "@r").unwrap().len(), 1);
+    assert_eq!(healed(1, "@a[level=99]"), Err("That finds nobody here.".into()));
+    assert!(healed(2, "@a").is_err() && healed(2, "@s").is_err(), "not an op");
+    // the console is nobody and nowhere
+    assert_eq!(healed(CONSOLE, "@a"), Ok(vec![1, 2, 3, 4]));
+    assert!(healed(CONSOLE, "@s").is_err() && healed(CONSOLE, "@p").unwrap_err().contains("nowhere") && healed(CONSOLE, "").is_err());
+    assert_eq!(healed(CONSOLE, "@p[x=49,y=10,z=0]"), Ok(vec![3]));
+    // younger players are kept from being sent about however they're found
+    assert!(ask(1, "/tp @a[name=Cy] Ken").unwrap_err().contains("can't teleport"));
+    assert!(matches!(ask(1, "/tp @a[name=drew,distance=..9] @s").unwrap().as_slice(), [Answer::Go { who: 2, .. }, Answer::Tell { who: 1, .. }]));
+    // an op can't make ops
+    assert_eq!(ask(1, "/op Drew").unwrap_err(), "Only whoever owns this world can do that.");
+    // the way a found player is named inside isn't one anybody can type
+    assert!(ask(1, "/heal \u{1}2").is_err());
 }
 
 /// Every way to type every command that isn't for everyone, from the tree
