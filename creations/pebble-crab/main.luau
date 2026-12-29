@@ -16,6 +16,7 @@ local Crab = world.creature {
 	speed = 2.6,
 	count = 5,
 	home = "creek",
+	wades = true,
 	body = {
 		{ "shell", size = { 0.7, 0.26, 0.5 }, at = { 0, 0.3, 0 }, color = knobs.shell },
 		{ "shell_top", size = { 0.5, 0.1, 0.36 }, at = { 0, 0.47, 0 }, color = knobs.shell },

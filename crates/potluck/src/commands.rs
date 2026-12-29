@@ -325,9 +325,9 @@ pub enum Do {
     Fly { on: Option<bool> },
     /// Lines in the chat box only this player sees: (from, words).
     Lines(Vec<(String, String)>),
-    /// Words an op puts in this player's chat: who, and what (PROTOCOL 92).
+    /// Words an op puts in this player's chat: who, and what (PROTOCOL 94).
     Told { by: String, words: String },
-    /// Words an op puts across this player's screen (PROTOCOL 92).
+    /// Words an op puts across this player's screen (PROTOCOL 94).
     Title(String),
 }
 

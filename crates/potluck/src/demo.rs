@@ -237,7 +237,10 @@ impl Recorder {
             let child = Command::new("ffmpeg")
                 .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
                 .arg(format!("{}x{}", self.size.x, self.size.y))
-                .args(["-r", &fps().to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+                .args(["-r", &fps().to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium"])
+                // POTLUCK_FILM_LOSSLESS=1: every frame exactly, for comparing neighbours
+                .args(if std::env::var_os("POTLUCK_FILM_LOSSLESS").is_some() { ["-crf", "0", "-pix_fmt", "yuv444p"] } else { ["-crf", "20", "-pix_fmt", "yuv420p"] })
+                .args(["-movflags", "+faststart"])
                 .arg(&video)
                 .stdin(Stdio::piped())
                 .spawn();

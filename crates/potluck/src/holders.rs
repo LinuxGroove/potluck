@@ -171,6 +171,14 @@ fn writing(h: Holder) -> Option<(Vec3, Vec2)> {
     }
 }
 
+/// Where the writing of the sign `id` at `at` is in the world: its middle,
+/// the way it faces, and its size.
+pub fn face(id: u16, at: IVec3) -> Option<(Vec3, Vec3, Vec2)> {
+    let (mid, size) = writing(holder(id)?)?;
+    let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * blocks::block(id).quarter as f32);
+    Some((at.as_vec3() + Vec3::splat(0.5) + turn * mid, turn * Vec3::Z, size))
+}
+
 /// How far from the player holders' things are drawn.
 const DRAWN: f32 = 48.0;
 
@@ -180,6 +188,12 @@ static FONT: &[u8] = include_bytes!("../../../assets/fonts/Barlow-SemiBold.ttf")
 /// A sign's lines drawn into a picture twice as wide as high, dark on
 /// nothing, each line in the middle and squeezed to fit.
 pub fn writing_image(lines: &[String]) -> Image {
+    writing_image_in(lines, false, None)
+}
+
+/// The same, pale with a dark edge for dark wood when `pale`, and with a
+/// line under the letters of line `mark` and a caret after them, for typing.
+pub fn writing_image_in(lines: &[String], pale: bool, mark: Option<usize>) -> Image {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
     let (w, h) = (256usize, 128usize);
     let mut px = vec![0u8; w * h * 4];
@@ -188,11 +202,13 @@ pub fn writing_image(lines: &[String]) -> Image {
     };
     let size = 27.0;
     let scaled = font.as_scaled(PxScale::from(size));
-    let ink = [0x2b, 0x1d, 0x12];
+    let ink = if pale { [0xf6, 0xea, 0xc8] } else { [0x1a, 0x10, 0x08] };
+    let mut spans: Vec<(f32, f32)> = Vec::new();
     for (i, line) in lines.iter().take(LINES).enumerate() {
         let width: f32 = line.chars().map(|c| scaled.h_advance(font.glyph_id(c))).sum();
         let squeeze = if width > w as f32 - 12.0 { (w as f32 - 12.0) / width } else { 1.0 };
         let mut x = (w as f32 - width * squeeze) / 2.0;
+        spans.push((x, width * squeeze));
         let base = 4.0 + i as f32 * 30.5 + scaled.ascent();
         for c in line.chars() {
             let id = font.glyph_id(c);
@@ -210,6 +226,71 @@ pub fn writing_image(lines: &[String]) -> Image {
                 });
             }
             x += scaled.h_advance(id) * squeeze;
+        }
+    }
+    // the font's overlapping contours leave hairline gaps inside some letters; close them
+    {
+        let src = px.clone();
+        let solid = |x: i32, y: i32| x >= 0 && y >= 0 && x < w as i32 && y < h as i32 && src[(y as usize * w + x as usize) * 4 + 3] >= 200;
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                let i = (y as usize * w + x as usize) * 4;
+                if src[i + 3] >= 200 {
+                    continue;
+                }
+                let across = |dx: i32, dy: i32| [(1, 1), (1, 2), (2, 1)].iter().any(|(a, b)| solid(x - dx * a, y - dy * a) && solid(x + dx * b, y + dy * b));
+                if across(1, 0) || across(0, 1) {
+                    px[i..i + 3].copy_from_slice(&ink);
+                    px[i + 3] = 255;
+                }
+            }
+        }
+    }
+    // an edge round the letters, so they read on any board
+    let src = px.clone();
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let i = (y as usize * w + x as usize) * 4;
+            if src[i + 3] >= 100 {
+                continue;
+            }
+            let near = (-2i32..=2).any(|dy| (-2i32..=2).any(|dx| {
+                let (nx, ny) = (x + dx, y + dy);
+                nx >= 0 && ny >= 0 && nx < w as i32 && ny < h as i32 && src[(ny as usize * w + nx as usize) * 4 + 3] >= 200
+            }));
+            if near {
+                // the edge goes under what's already there, so the letters' soft sides stay whole
+                let (edge, ea): ([u8; 3], f32) = if pale { ([0x14, 0x0c, 0x06], 190.0 / 255.0) } else { ([0xf0, 0xdc, 0xb0], 150.0 / 255.0) };
+                let a = src[i + 3] as f32 / 255.0;
+                let oa = a + ea * (1.0 - a);
+                for k in 0..3 {
+                    px[i + k] = ((ink[k] as f32 * a + edge[k] as f32 * ea * (1.0 - a)) / oa) as u8;
+                }
+                px[i + 3] = (oa * 255.0) as u8;
+            }
+        }
+    }
+    if let Some(i) = mark.filter(|i| *i < LINES) {
+        // typing: a line under what's written (or a stub when it's empty) and a caret after it
+        let (x0, wd) = spans.get(i).copied().unwrap_or(((w as f32) / 2.0, 0.0));
+        let y = 4.0 + i as f32 * 30.5 + scaled.ascent() + 6.0;
+        let (a, b) = ((x0 - 1.0).max(2.0), (x0 + wd.max(18.0) + 1.0).min(w as f32 - 2.0));
+        let mut put = |x: i32, y: i32, c: [u8; 3]| {
+            if x >= 0 && y >= 0 && x < w as i32 && y < h as i32 {
+                let k = (y as usize * w + x as usize) * 4;
+                px[k..k + 3].copy_from_slice(&c);
+                px[k + 3] = 255;
+            }
+        };
+        for x in a as i32..=b as i32 {
+            put(x, y as i32, [0xf6, 0xea, 0xc8]);
+            put(x, y as i32 + 1, [0xf6, 0xea, 0xc8]);
+        }
+        let cx = (x0 + wd + 3.0) as i32;
+        for yy in (y as i32 - 26)..(y as i32 - 1) {
+            for dx in 0..3 {
+                put(cx + dx, yy, [0xff, 0xd2, 0x5a]);
+            }
         }
     }
     Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
@@ -230,6 +311,8 @@ pub struct Drawn {
     from: Option<IVec3>,
     /// Whether writing was shown (a parent can turn chat, and so signs, off).
     words: bool,
+    /// The sign being typed on, whose old words are left off.
+    typing: Option<IVec3>,
     /// The materials for each sign's writing, by its lines.
     inks: HashMap<Vec<String>, Handle<StandardMaterial>>,
 }
@@ -252,6 +335,7 @@ pub fn draw(
     voxels: Res<Voxels>,
     me: Option<Res<crate::player::Me>>,
     settings: Res<crate::settings::Settings>,
+    focus: Res<crate::ui::Focus>,
     mut making: crate::held::Making,
     views: Query<(Entity, &NoteView)>,
     mut drawn: Local<Drawn>,
@@ -262,15 +346,21 @@ pub fn draw(
     // lines, and a parent's chat off hides it too
     let words = settings.chat && !settings.young;
     let moved = drawn.from.is_none_or(|f| (f - here).abs().max_element() > 8);
-    if drawn.world == voxels.id && drawn.rev == voxels.notes_rev && !moved && drawn.words == words {
+    // a sign being read or typed on shows its words on the screen, laid over it, not on the sign itself
+    let typing = match focus.screen {
+        crate::ui::Screen::Sign(a) => Some(IVec3::from_array(a)),
+        _ => None,
+    };
+    if drawn.world == voxels.id && drawn.rev == voxels.notes_rev && !moved && drawn.words == words && drawn.typing == typing {
         return;
     }
     drawn.world = voxels.id;
     drawn.rev = voxels.notes_rev;
     drawn.from = Some(here);
     drawn.words = words;
+    drawn.typing = typing;
     let near = |at: &IVec3| (at.as_vec3() + Vec3::splat(0.5)).distance(me.pos) <= DRAWN;
-    let mut want: HashMap<IVec3, u64> = voxels.notes.iter().filter(|(at, _)| near(at)).filter_map(|(at, n)| holder(voxels.at(*at)).map(|_| (*at, stamp_of(voxels.at(*at), n) ^ words as u64))).collect();
+    let mut want: HashMap<IVec3, u64> = voxels.notes.iter().filter(|(at, _)| near(at)).filter_map(|(at, n)| holder(voxels.at(*at)).map(|_| (*at, stamp_of(voxels.at(*at), n) ^ words as u64 ^ ((typing == Some(*at)) as u64) << 1))).collect();
     for (e, v) in &views {
         if want.get(&v.at) == Some(&v.stamp) {
             want.remove(&v.at);
@@ -283,7 +373,7 @@ pub fn draw(
         let (Some(h), Some(note)) = (holder(id), voxels.notes.get(&at)) else { continue };
         let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * blocks::block(id).quarter as f32);
         let root = commands.spawn((NoteView { at, stamp }, Transform::from_translation(at.as_vec3() + Vec3::splat(0.5)).with_rotation(turn), Visibility::Visible)).id();
-        if let Some((mid, size)) = writing(h).filter(|_| words && note.lines.iter().any(|l| !l.is_empty())) {
+        if let Some((mid, size)) = writing(h).filter(|_| words && typing != Some(at) && note.lines.iter().any(|l| !l.is_empty())) {
             let ink = match drawn.inks.get(&note.lines) {
                 Some(m) => m.clone(),
                 None => {

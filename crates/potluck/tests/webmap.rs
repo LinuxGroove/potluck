@@ -161,13 +161,13 @@ fn the_map_marks_what_is_built_and_found_and_nothing_else() {
 }
 
 #[test]
-fn players_show_five_minutes_late_rounded_and_only_while_here() {
+fn players_show_a_minute_late_rounded_and_only_while_here() {
     use potluck::webmap::{Dots, DOT_DELAY, DOT_GRID};
     let mut d = Dots::default();
     let at = |x: f32| vec![("ann".to_string(), x, -13.0)];
     assert!(d.step(0.0, at(100.0)).is_empty(), "nothing shows at once");
-    assert!(d.step(100.0, at(200.0)).is_empty());
-    // five minutes on, the first place is shown, not the newest, and roughly
+    assert!(d.step(20.0, at(200.0)).is_empty());
+    // a minute on, the first place is shown, not the newest, and roughly
     let shown = d.step(DOT_DELAY, at(300.0));
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].kind, "player");
@@ -185,4 +185,31 @@ fn a_younger_players_dot_has_no_name() {
     let shown = d.step(DOT_DELAY, here());
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].name, "");
+}
+
+#[test]
+fn tiles_drawn_with_the_old_snow_are_repainted_once_when_opened() {
+    let dir = std::env::temp_dir().join(format!("potluck-webmap-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("0/0")).unwrap();
+    // a tile of the old flat white snow, and a pixel of grass, in an index with no look
+    let mut img = image::RgbaImage::new(TILE as u32, TILE as u32);
+    for (i, p) in img.pixels_mut().enumerate() {
+        *p = if i == 0 { image::Rgba([60, 140, 60, 255]) } else { image::Rgba([255, 255, 255, 255]) };
+    }
+    img.save(dir.join("0/0/0.png")).unwrap();
+    std::fs::write(dir.join("index.json"), r#"{"rev":5,"tile":256,"max_zoom":4,"bounds":[0,0,256,256],"tiles":{"0/0/0":5}}"#).unwrap();
+    let _k = potluck::webmap::Keeper::open(&dir);
+    let done = index(&dir);
+    assert_eq!(done["look"], potluck::webmap::LOOK);
+    assert_eq!(done["rev"], 6, "the node sends the repainted tile again");
+    assert_eq!(done["tiles"]["0/0/0"], 6);
+    let out = image::open(dir.join("0/0/0.png")).unwrap().to_rgba8();
+    assert_eq!(out.get_pixel(0, 0).0, [60, 140, 60, 255], "grass is left alone");
+    let snow = out.get_pixel(5, 5).0;
+    assert!(snow[0] < 235 && snow[2] > snow[0], "snow is bluer and darker: {snow:?}");
+    // opened again: nothing more to do
+    let _again = potluck::webmap::Keeper::open(&dir);
+    assert_eq!(index(&dir)["rev"], 6);
+    let _ = std::fs::remove_dir_all(&dir);
 }

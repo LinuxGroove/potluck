@@ -86,6 +86,10 @@ pub struct Body {
     pub swims: bool,
     /// Rides the water's surface (a kind's `floats`, world 0.35).
     pub floats: bool,
+    /// Walks on land, paddles on the water's top (a kind's `paddles`, world 0.53).
+    pub paddles: bool,
+    /// Walks on the bottom under water (a kind's `wades`, world 0.53).
+    pub wades: bool,
     /// How fast a flier or swimmer wants to rise (or sink, below 0), in
     /// blocks a second.
     pub climb: f32,
@@ -173,6 +177,8 @@ impl Body {
         self.flies = k.flies;
         self.swims = k.swims;
         self.floats = k.floats;
+        self.paddles = k.paddles;
+        self.wades = k.wades;
         self.steer = k.steer;
         self.doors = k.doors;
         self.hitch_front = k.hitch_front;
@@ -319,6 +325,8 @@ impl Herd {
             flies: k.flies,
             swims: k.swims,
             floats: k.floats,
+            paddles: k.paddles,
+            wades: k.wades,
             climb: 0.0,
             says: None,
             act: None,
@@ -932,6 +940,18 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             // out of the water it can't get about: it only flops
             want = Vec3::ZERO;
         }
+        // a paddler on the water rides it low, like a duck, and walks out
+        // onto the bank (world 0.53)
+        let paddling = b.paddles && !b.flies && !swimming && crate::blocks::is_water(voxels.at(feet));
+        if paddling {
+            let mut top = feet;
+            let mut n = 0;
+            while n < 8 && crate::blocks::is_water(voxels.at(top)) {
+                top.y += 1;
+                n += 1;
+            }
+            want.y = ((top.y as f32 - 0.35 * b.half.y - b.pos.y) * 0.9).clamp(-1.5, 1.5);
+        }
         if swimming && b.floats {
             // a boat rides the top: it settles to where its middle is just
             // under the surface, gently and never with a bob
@@ -965,6 +985,9 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             // the way it's going, up or down
             let to = if b.rider.is_some() || b.floats || b.climb == 0.0 { want.y } else { b.climb };
             b.vel.y += (to - b.vel.y) * (dt * SWIM_GRIP).min(1.0);
+        } else if paddling {
+            // no gravity and no bob: it settles to its place on the water
+            b.vel.y += (want.y - b.vel.y) * (dt * SWIM_GRIP).min(1.0);
         } else if b.swims && wet {
             // half out at the top: it slips back under
             b.vel.y = (b.vel.y - 10.0 * dt).max(-2.0);
@@ -977,6 +1000,9 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             if wet {
                 b.vel.y = b.vel.y.max(0.0); // it floats
             }
+        } else if wet && b.wades {
+            // it walks on the bottom: slowly down, never floating up
+            b.vel.y = (b.vel.y - 12.0 * dt).max(-2.5);
         } else if wet {
             b.vel.y = (b.vel.y + 14.0 * dt).min(2.0);
         } else {

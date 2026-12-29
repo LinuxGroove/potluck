@@ -208,7 +208,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 1 }, give = "Breaker", n = 1 },
 		{ want = { ["Iron ingot"] = 1, Glass = 2, ["Copper ingot"] = 1 }, give = "Solar panel", n = 1 },
 		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 2, Glass = 1 }, give = "Tracker mast", n = 1 },
-		{ want = { ["Iron ingot"] = 1, Glass = 1, Torch = 1 }, give = "Wall lantern", n = 2 },
+		{ want = { ["Iron ingot"] = 1, Glass = 2, Torch = 1 }, give = "Wall lantern", n = 2 },
 		{ want = { ["Iron ingot"] = 2, Glass = 2, ["Copper ingot"] = 1, Torch = 2 }, give = "Floodlight", n = 1 },
 		{ want = { Glass = 2, ["Copper ingot"] = 1, ["Red dye"] = 1 }, give = "Red neon tube", n = 2 },
 		{ want = { Glass = 2, ["Copper ingot"] = 1, ["Green dye"] = 1 }, give = "Green neon tube", n = 2 },
@@ -453,7 +453,7 @@ local CUT_SHAPES: { [string]: { string } } = {
 -- ("P", any planks) or a named thing each other letter is
 local OWN: { [string]: { rows: { string }, key: { [string]: string } } } = {
 	Table = { rows = { "PP", "PP" }, key = { P = "Planks" } },
-	Stool = { rows = { "P", "P" }, key = { P = "Planks" } },
+	Stool = { rows = { "P ", " P" }, key = { P = "Planks" } },
 	Barrel = { rows = { "P P", "P P", "P P" }, key = { P = "Planks" } },
 	Crate = { rows = { "P P", "   ", "P P" }, key = { P = "Planks" } },
 	Bookshelf = { rows = { "PPP", "   ", "PPP" }, key = { P = "Planks" } },
@@ -464,6 +464,11 @@ local OWN: { [string]: { rows: { string }, key: { [string]: string } } } = {
 	["Pressure plate"] = { rows = { "PP" }, key = { P = "Planks" } },
 	Button = { rows = { "P" }, key = { P = "Planks" } },
 	Stick = { rows = { "P", "P" }, key = { P = "Planks" } },
+	["Evensteel pickaxe"] = { rows = { "XXX", " P ", " P " }, key = { X = "Evensteel ingot", P = "Duskwood planks" } },
+	["Evensteel axe"] = { rows = { "XX ", "XP ", " P " }, key = { X = "Evensteel ingot", P = "Duskwood planks" } },
+	["Evensteel leggings"] = { rows = { "XXX", "XSX", "X S" }, key = { X = "Evensteel ingot", S = "Hush silk" } },
+	["Evensteel boots"] = { rows = { "X X", "S X" }, key = { X = "Evensteel ingot", S = "Hush silk" } },
+	Sickle = { rows = { " X", "X ", "S " }, key = { X = "Copper ingot", S = "Stick" } },
 	Shears = { rows = { " X", "X " }, key = { X = "Iron ingot" } },
 	Bucket = { rows = { "X X", " X " }, key = { X = "Iron ingot" } },
 	["Cooking pot"] = { rows = { "XX", "X " }, key = { X = "Iron ingot" } },
@@ -627,7 +632,8 @@ local function made(): { [string]: { Recipe } }
 			if it and kind then
 				local list = made_list[kind] or {}
 				made_list[kind] = list
-				table.insert(list, { want = it.recipe, give = name, n = it.makes or 1 })
+				-- a boat takes its own wood's planks, so the oak boat never answers to birch
+				table.insert(list, { want = it.recipe, give = name, n = it.makes or 1, cut = if kind == "Travel" and string.find(name, " boat$") then true else nil })
 			end
 		end
 	end

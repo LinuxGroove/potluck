@@ -19,6 +19,7 @@ use crate::textures::BlockAtlas;
 
 pub mod goalweb;
 pub mod draw;
+mod wood;
 pub use draw::draw_menu;
 #[cfg(test)]
 pub(crate) mod fits;
@@ -447,6 +448,8 @@ pub enum Act {
     RenameWaypoint(u32, String),
     /// The sign being written on says what its lines say now.
     WriteSign,
+    /// Start typing on the sign that's open.
+    EditSign,
     RecolourWaypoint(u32),
     /// Show a waypoint on the minimap and over the world, or not.
     ShowWaypoint(u32),
@@ -861,6 +864,8 @@ pub struct Focus {
     pub status: String,
     pub reload_at: Option<(String, f32)>,
     sig: String,
+    /// What the sign or notice board on the screen shows, for `signview` to draw on the model.
+    pub art: Option<crate::signview::Art>,
     pub items: Vec<Item>,
     /// Suggested changes to the creation on the Suggestions screen.
     pub suggestions: Vec<crate::share::Suggestion>,
@@ -1118,6 +1123,7 @@ impl Default for Focus {
             status: String::new(),
             reload_at: None,
             sig: String::new(),
+            art: None,
             items: vec![],
             suggestions: vec![],
             link: None,
@@ -1797,6 +1803,12 @@ pub struct Fonts {
     pub moods: std::collections::HashMap<&'static str, Handle<Font>>,
     /// The game's name as a picture for the title screen: the colored block letters (assets/title/potluck.png, trimmed from assets/title/source/).
     pub logo: Handle<Image>,
+    /// Pixel-art wood for signs and notice boards (`ui::wood`): light planks and dark.
+    pub planks: Handle<Image>,
+    pub planks_wide: Handle<Image>,
+    pub dark_wide: Handle<Image>,
+    pub dark: Handle<Image>,
+    pub dark_small: Handle<Image>,
 }
 
 /// Creations' fonts, all under the SIL Open Font License (`assets/fonts/hud`).
@@ -1823,7 +1835,12 @@ pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>,
         .map(|img| images.add(img))
         .unwrap_or_default();
     let moods = MOODS.iter().map(|(name, bytes)| (*name, fonts.add(Font::from_bytes(bytes.to_vec())))).collect();
-    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo });
+    let planks = images.add(wood::planks());
+    let planks_wide = images.add(wood::planks_wide());
+    let dark_wide = images.add(wood::dark_wide());
+    let dark = images.add(wood::dark());
+    let dark_small = images.add(wood::dark_small());
+    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo, planks, planks_wide, dark_wide, dark, dark_small });
 }
 
 /// What the world shows in the top corner and the title.
@@ -1961,6 +1978,10 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
         }
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => focus.made.clone(),
         Screen::Sign(_) => {
+            // read first; Edit starts typing on the board
+            if !focus.fields.contains_key("sign_edit") {
+                return ("Sign".into(), vec![button("Edit", Act::EditSign), button("Close", Act::Resume)]);
+            }
             let mut v: Vec<Item> = (1..=crate::holders::LINES).map(|i| {
                 let key = format!("sign{i}");
                 field(format!("Line {i}"), &key, focus.fields.get(&key).cloned().unwrap_or_default())
@@ -2989,7 +3010,6 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             for (i, c) in p.choices.iter().enumerate() {
                 v.push(button(c.clone(), Act::Answer(Some(i as u32))));
             }
-            v.push(field("Search", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             v.push(button("Close", Act::Answer(None)));
             (p.title.clone(), v)
         }
@@ -4589,15 +4609,22 @@ pub struct TouchList {
 #[derive(Component)]
 pub struct MenuTab(pub usize);
 
+/// The sheet menus sit on: a click inside it is never outside the menu.
+#[derive(Component)]
+pub struct Panel;
+
 /// A click on nothing, while a stack is held in the backpack or a chest,
 /// throws it away.
 pub fn drop_outside(
     mouse: Res<ButtonInput<MouseButton>>,
     focus: Res<Focus>,
     buttons: Query<&Interaction>,
+    panels: Query<&bevy::ui::RelativeCursorPosition, With<Panel>>,
     mut acts: ResMut<Acts>,
 ) {
-    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && buttons.iter().all(|i| *i == Interaction::None) {
+    // the gaps between squares are inside the sheet, so they don't throw it
+    let inside = panels.iter().any(|p| p.cursor_over());
+    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && !inside && buttons.iter().all(|i| *i == Interaction::None) {
         acts.0.push(Act::DropCursor);
     }
 }
@@ -4951,19 +4978,18 @@ pub struct Labels(pub Vec<(Vec3, String)>);
 /// The next goal at the top left: the first open goal not done yet, Getting
 /// started first and then the island's story (`goalweb::next`). Shown while
 /// playing, with the setting on and some goal still to do.
-pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Option<std::collections::BTreeSet<String>>, String)>) {
+pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, lib: Res<Library>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Vec<String>, Option<std::collections::BTreeSet<String>>, String)>) {
     let Ok((mut t, mut v)) = text.single_mut() else { return };
     let show = settings.next_goal && settings.survival && !me.no_hotbar() && info.in_world && !info.hides("goal") && focus.screen == Screen::Playing;
     // worked out again only when the book or what's done changes
     let generation = crate::goals::generation();
-    if seen.0 != generation || seen.1 != me.done {
+    if seen.0 != generation || seen.1 != lib.running || seen.2 != me.done {
         let done = me.done.clone().unwrap_or_default();
-        seen.2 = goalweb::next(&done).map(|l| format!("Next: {}. {}", l.goal.title, l.goal.text)).unwrap_or_default();
-        seen.0 = generation;
-        seen.1 = me.done.clone();
+        seen.3 = goalweb::next(&done, &lib).map(|l| format!("Next: {}. {}", l.goal.title, l.goal.text)).unwrap_or_default();
+        (seen.0, seen.1, seen.2) = (generation, lib.running.clone(), me.done.clone());
     }
-    if t.0 != seen.2 {
-        t.0 = seen.2.clone();
+    if t.0 != seen.3 {
+        t.0 = seen.3.clone();
     }
     let want = if show && !t.0.is_empty() { Visibility::Inherited } else { Visibility::Hidden };
     if *v != want {
@@ -5009,7 +5035,7 @@ pub fn update_hud(
 ) {
     // menus that cover the world hide the hotbar and the crosshair too
     // not over the mirror either, where you see yourself
-    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen);
+    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen) && !draw::board_of(&focus);
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
@@ -5135,7 +5161,7 @@ pub fn update_hud(
     toasts.0.retain(|t| t.1 > 0.0);
     let covered = |t: &str| if settings.streamer { crate::streamer::cover(t, &info.names) } else { t.to_string() };
     // over Potluck's menus they always show: a code or an error may be there
-    let quiet = info.hides("messages") && matches!(focus.screen, Screen::Playing | Screen::Own);
+    let quiet = (info.hides("messages") && matches!(focus.screen, Screen::Playing | Screen::Own)) || draw::board_of(&focus);
     if let Ok((mut t, mut v)) = texts.p2().single_mut() {
         t.0 = if quiet { String::new() } else { toasts.0.iter().map(|t| covered(&t.0)).collect::<Vec<_>>().join("\n") };
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };

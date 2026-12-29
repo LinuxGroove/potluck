@@ -112,6 +112,13 @@ pub fn all() -> Vec<Listed> {
     book().iter().flat_map(|e| e.goals.iter().map(|g| Listed { key: key(&e.creation, &g.id), goal: g.clone() })).collect()
 }
 
+/// Whether a goal belongs where the player is: its creation runs in this
+/// world and, while a mini game is played, it's that game's own.
+pub fn here(l: &Listed, lib: &crate::creations::Library) -> bool {
+    let by = l.key.split('/').next().unwrap_or("");
+    lib.running.iter().any(|r| r == by) && (!lib.minigame_running() || lib.is_minigame(by))
+}
+
 /// A goal by its full key.
 pub fn find(k: &str) -> Option<Listed> {
     let (creation, id) = k.split_once('/')?;
@@ -175,5 +182,16 @@ mod tests {
         assert_eq!((d, t), (1, 2));
         forget("goals-test");
         assert!(find("goals-test/b").is_none());
+    }
+
+    #[test]
+    fn a_mini_game_shows_only_its_own_goals() {
+        let l = |by: &str| Listed { key: key(by, "a"), goal: goal("a", "") };
+        let mut lib = crate::creations::Library::default();
+        assert!(!here(&l("luck-of-the-pot"), &lib), "not running here");
+        lib.running = vec!["luck-of-the-pot".into()];
+        assert!(here(&l("luck-of-the-pot"), &lib));
+        lib.running.push("bedwars".into());
+        assert!(!here(&l("luck-of-the-pot"), &lib) && here(&l("bedwars"), &lib));
     }
 }

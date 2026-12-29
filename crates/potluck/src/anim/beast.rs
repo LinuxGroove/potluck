@@ -281,6 +281,13 @@ impl Rig {
                     Vec3::new(p.at.x - side * p.size.x / 2.0, top(p), p.at.z)
                 } else if p.flame && shoulder < f32::MAX {
                     Vec3::new(side * shoulder, p.at.y, p.at.z)
+                } else if kind != Wing::Folded && shoulder < f32::MAX {
+                    // a wing made of several panels (an arm bone and its
+                    // membrane) beats as one, all of it about the shoulder,
+                    // not each panel about its own edge, which tears it apart
+                    let group: Vec<&Part> = parts.iter().filter(|q| !q.flame && word(&q.name, &["wing", "wings"]) && q.at.x * side > 0.0).collect();
+                    let n = group.len() as f32;
+                    Vec3::new(side * shoulder, group.iter().map(|q| q.at.y).sum::<f32>() / n, group.iter().map(|q| q.at.z).sum::<f32>() / n)
                 } else {
                     inner
                 };

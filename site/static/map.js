@@ -46,9 +46,13 @@
     card.appendChild(row);
     card.style.display = 'block';
   };
+  var layersOpen = box.clientWidth >= 600; // on a phone the panel starts folded, so it doesn't cover the map
   var places = function () {
     panel.textContent = '';
-    panel.appendChild(el('b', 'Layers'));
+    var head = el('button', 'Layers' + (layersOpen ? '' : '  (show)'), 'cursor:pointer;font-weight:bold;background:none;border:0;color:inherit;padding:0');
+    head.onclick = function () { layersOpen = !layersOpen; places(); };
+    panel.appendChild(head);
+    if (!layersOpen) return;
     Object.keys(KINDS).forEach(function (k) {
       var n = marks.filter(function (m) { return m.kind === k; }).length;
       if (!n) return;
@@ -130,7 +134,7 @@
     ctx.imageSmoothingEnabled = s < 1;
     for (var ty = y0; ty <= y1; ty++) {
       for (var tx = x0; tx <= x1; tx++) {
-        if (tx < 0 || ty < 0 || tx * span >= info.bounds[2] + span || ty * span >= info.bounds[3] + span) continue;
+        if ((tx + 1) * span <= info.bounds[0] || (ty + 1) * span <= info.bounds[1] || tx * span >= info.bounds[2] + span || ty * span >= info.bounds[3] + span) continue;
         var t = tile(z, tx, ty);
         if (!t.ok) continue;
         var px = Math.round((tx * span - view.x) * s + cv.width / 2), py = Math.round((ty * span - view.z) * s + cv.height / 2);
@@ -150,8 +154,8 @@
   var clamp = function () {
     if (!info) return;
     view.s = Math.max(MIN, Math.min(MAX, view.s));
-    view.x = Math.max(-256, Math.min(info.bounds[2] + 256, view.x));
-    view.z = Math.max(-256, Math.min(info.bounds[3] + 256, view.z));
+    view.x = Math.max(info.bounds[0] - 256, Math.min(info.bounds[2] + 256, view.x));
+    view.z = Math.max(info.bounds[1] - 256, Math.min(info.bounds[3] + 256, view.z));
     dirty = true;
   };
   var zoomAt = function (f, cx, cy) {
