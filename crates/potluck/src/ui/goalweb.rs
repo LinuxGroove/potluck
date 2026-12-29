@@ -29,8 +29,8 @@ fn tab_of(group: &str) -> usize {
 
 /// The next goal to do: the first open goal not done, tab by tab, Getting
 /// started first, then the island's story, then the rest in the order listed.
-pub fn next(done: &BTreeSet<String>) -> Option<Listed> {
-    let mut all = crate::goals::all();
+pub fn next(done: &BTreeSet<String>, lib: &crate::creations::Library) -> Option<Listed> {
+    let mut all: Vec<Listed> = crate::goals::all().into_iter().filter(|l| crate::goals::here(l, lib)).collect();
     let first = |group: &str| match group {
         "Getting started" => 0,
         "The island's story" => 1,

@@ -342,6 +342,12 @@ pub fn tick(
             shares.party(&Who::of(&settings), Do::Say { text });
         }
     }
+    // a Potluck developer's powers need the market's word first
+    for typed in std::mem::take(&mut chat.vouch) {
+        if let Some(world) = net.pass_for() {
+            shares.vouch(&Who::of(&settings), world, typed);
+        }
+    }
     // friends who said yes
     let welcome = focus.live.let_in.first().map(|w| w.handle.clone());
     if let Some(h) = welcome.filter(|h| !line.asked.contains(&format!("in:{h}"))) {

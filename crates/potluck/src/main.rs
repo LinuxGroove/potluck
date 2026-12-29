@@ -268,6 +268,7 @@ pub fn main() {
     render::fall::add(&mut app);
     render::holo::add(&mut app);
     render::add_rim(&mut app);
+    render::add_leaves(&mut app);
     if offscreen {
         app.insert_resource(OffscreenSize(size));
     }
@@ -355,13 +356,12 @@ pub fn main() {
                     ui::draw::cursor_stack,
                     ui::draw::picker::draw,
                     (photos::take, discover::ask, discover::covers, streamer::keep).chain(),
-                    game::title_view,
                     skins::mirror,
                     painter::paint,
                     painter::mark_box,
                 )
                     .chain(),
-                (player::look, player::walk, game::interact, player::build, player::settle_plants, player::settle_torches, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
+                (player::look, player::walk, game::title_view, game::interact, player::build, player::settle_plants, player::settle_torches, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
             )
                 .chain()
                 .before(Sim),
@@ -370,8 +370,8 @@ pub fn main() {
             Update,
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
-                (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow).chain(),
+                ((render::sky, skins::mirror_lens, render::zoom, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, (render::rainbow::follow, render::aurora::glow), (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, (creatures::draw, breath::draw, creatures::draw_ropes).chain(), creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), (holders::draw, holders::lids, signview::held_board), game::labels, (ui::update_hud, ui::next_goal), ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::tint_people, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw, tagpass::draw_walls, story::draw),
             )
                 .chain()
@@ -465,7 +465,7 @@ pub fn main() {
             app.add_systems(Startup, |mut gizmos: ResMut<GizmoConfigStore>| gizmos.config_mut::<DefaultGizmoConfigGroup>().0.enabled = false);
         }
         // --weather=rain:0.8 and --season=winter:0.5 hold the sky that way in a film too
-        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() || opt("lights").is_some() {
             // high summer unless said, so only the weather shows
             let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
             if let Some(w) = opt("weather") {
@@ -481,6 +481,10 @@ pub fn main() {
                 let mut it = s.split(':');
                 held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
                 held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --lights brings out the northern lights
+            if opt("lights").is_some() {
+                held.lights = 1.0;
             }
             // --rainbow=x,y,z,heading puts a rainbow's foot there
             if let Some(b) = opt("rainbow") {
@@ -575,7 +579,7 @@ pub fn main() {
         }
         // --weather=rain[:0.8[:wind_x,wind_z]] holds the sky that way, settled,
         // and --season=autumn[:0.5] the season and how far through it
-        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() || opt("lights").is_some() {
             // high summer unless said, so only the weather shows
             let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
             if let Some(w) = opt("weather") {
@@ -591,6 +595,10 @@ pub fn main() {
                 let mut it = s.split(':');
                 held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
                 held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --lights brings out the northern lights
+            if opt("lights").is_some() {
+                held.lights = 1.0;
             }
             // --rainbow=x,y,z,heading puts a rainbow's foot there
             if let Some(b) = opt("rainbow") {
@@ -780,7 +788,7 @@ fn shot(
     mut focus: ResMut<ui::Focus>,
     mut info: ResMut<ui::WorldInfo>,
     mut herd: ResMut<creatures::Herd>,
-    voxels: Res<world::Voxels>,
+    mut voxels: ResMut<world::Voxels>,
     off: Option<Res<render::Offscreen>>,
     diagnostics: Option<Res<bevy::diagnostic::DiagnosticsStore>>,
     frames: Option<Res<render::timings::Shared>>,
@@ -915,7 +923,8 @@ fn shot(
                 "creations" => ui::Screen::Library,
                 "blocks" => ui::Screen::Blocks,
                 "market" => ui::Screen::Link,
-                "question" => ui::Screen::Panel,
+                "question" | "board" => ui::Screen::Panel,
+                "sign" | "signedit" => ui::Screen::Sign([0, 0, 0]),
                 "share" => ui::Screen::ShareWorld,
                 "friends" => ui::Screen::Friends,
                 "friendsmade" => ui::Screen::FriendsMade,
@@ -1050,20 +1059,41 @@ fn shot(
                 let things = list.iter().map(|(n, c, _)| (n.to_string(), *c)).collect();
                 let places = list.iter().map(|(_, _, d)| format!("Chest, {d} blocks east, 1 up")).collect();
                 let choices = ["Planks", "Stone", "Lantern", "Coal"].iter().map(|c| c.to_string()).collect();
-                me.panel = Some(potluck::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places });
+                me.panel = Some(potluck::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places, readable: false });
                 focus.panel = me.panel.clone();
                 focus.sel = 0;
             }
             if sc == "chest" {
                 let things = [("Planks", 120), ("Stone", 37), ("Lantern", 4), ("Coal", 17), ("Wheat", 12)].iter().map(|(n, c)| (n.to_string(), *c)).collect();
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12, find: false, places: vec![] });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12, find: false, places: vec![], readable: false });
                 focus.panel = me.panel.clone();
                 focus.sel = 3;
             }
             if sc == "question" {
                 // as a creation asks: through Me, which keeps it open
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![] });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![], readable: false });
                 focus.panel = me.panel.clone();
+            }
+            if sc == "board" {
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 7, title: "The Posted Board".into(), text: "The guild's errands, in chalk. Pay on delivery; coins in the meter.".into(), choices: vec!["Herb needs a hatchet".into(), "Tansy's inkcaps".into(), "Soup night".into(), "Stone for the oven".into(), "Wool for winter".into(), "Never mind".into()], things: vec![], slots: 0, find: false, places: vec![], readable: true });
+                focus.panel = me.panel.clone();
+            }
+            if sc == "sign" || sc == "signedit" {
+                // a real sign on the ground in front of the player, facing them
+                let fwd = Vec3::new(-me.yaw.sin(), 0.0, -me.yaw.cos());
+                let spot = me.pos + fwd * 3.0;
+                let (x, z) = (spot.x.floor() as i32, spot.z.floor() as i32);
+                let at = IVec3::new(x, voxels.top(x, z) + 1, z);
+                let q = ((-me.yaw / std::f32::consts::FRAC_PI_2).round() as i32).rem_euclid(4) as blocks::BlockId;
+                voxels.set(at, blocks::SIGN + q);
+                voxels.set_note(at, holders::Note { lines: vec!["Ken's farm".into(), "Eggs for sale".into()], things: vec![] });
+                focus.screen = ui::Screen::Sign(at.to_array());
+                if sc == "signedit" {
+                    focus.sel = 0;
+                    focus.fields.insert("sign_edit".into(), "1".into());
+                }
+                focus.fields.insert("sign1".into(), "Ken's farm".into());
+                focus.fields.insert("sign2".into(), "Eggs for sale".into());
             }
             if sc == "share" {
                 // shared for real, with no relay and no market, so it stays shared
@@ -1159,7 +1189,7 @@ fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
-    mut waters: ResMut<Assets<render::WaterMaterial>>,
+    (mut waters, mut leaves): (ResMut<Assets<render::WaterMaterial>>, ResMut<Assets<render::LeafMaterial>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
     settings: Res<settings::Settings>,
@@ -1170,16 +1200,16 @@ fn setup(
 ) {
     let atlas = boot::atlas().add(&mut images);
     let rt = render::Raytraced::new(&settings, device.as_deref());
-    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::drawn(&settings.lighting)));
+    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, &mut leaves, rt, render::Tier::drawn(&settings.lighting)));
     commands.insert_resource(atlas);
     commands.insert_resource(rt);
     commands.insert_resource(mesh::Cover::of(render::Tier::of(&settings.lighting)));
-    mesh::spawn_wind(&mut commands);
     let off = offscreen.map(|o| render::Offscreen::new(&mut images, o.0));
     render::spawn_sky(&mut commands, &settings, &mut media, &mut meshes, &mut mats, rt, off.as_ref());
     render::far::spawn(&mut commands, &mut mats, &mut waters);
     render::clouds::spawn(&mut commands, &mut meshes, &mut mats, &mut images);
     render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
+    render::aurora::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
     render::rainbow::spawn(&mut commands, &mut meshes, &mut mats);
     if render::Tier::drawn(&settings.lighting) == render::Tier::Low {
         render::dome::spawn(&mut commands, &mut meshes, &mut mats);

@@ -5,8 +5,10 @@
 //! lit like anything else, so it only shows where a shaft of sun catches it.
 //! They blink and fade slowly, never flash.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::{Clock, NotRaytraced};
 use crate::blocks::{BRAZIER, GRASS};
@@ -22,6 +24,9 @@ const DUST: usize = 110;
 const EMBER_REACH: f32 = 28.0;
 const FIREFLY_REACH: f32 = 20.0;
 const DUST_REACH: f32 = 4.5;
+/// A soft sprite is drawn this much wider than the cube it replaced, since
+/// its edge fades away.
+const GLOW: f32 = 2.6;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -43,22 +48,54 @@ pub struct Mote {
 #[derive(Resource)]
 pub struct MoteLooks {
     mesh: Handle<Mesh>,
+    /// A flat square that always faces the camera, for the glowing ones: a
+    /// speck with a soft round edge, never a hard-cornered cube
+    quad: Handle<Mesh>,
     ember: Handle<StandardMaterial>,
     firefly: Handle<StandardMaterial>,
     dust: Handle<StandardMaterial>,
 }
 
-pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, settings: Res<crate::settings::Settings>) {
-    let glow = |c: LinearRgba| StandardMaterial { base_color: Color::BLACK, emissive: c, perceptual_roughness: 1.0, ..default() };
+pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, settings: Res<crate::settings::Settings>) {
+    // the glowing ones are round and soft: a bright core falling away to
+    // nothing at the edge, added to what's behind (bloom then spreads them)
+    let disc = images.add(soft_disc(64));
+    let glow = |c: LinearRgba| StandardMaterial {
+        base_color: Color::LinearRgba(c),
+        base_color_texture: Some(disc.clone()),
+        unlit: true,
+        alpha_mode: AlphaMode::Add,
+        cull_mode: None,
+        ..default()
+    };
     // Low has no bloom, so there they're dim enough to keep their colour
     // rather than burning out to white specks (as flames are, `render::make_materials`)
     let low = crate::render::Tier::drawn(&settings.lighting) == crate::render::Tier::Low;
     commands.insert_resource(MoteLooks {
         mesh: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
-        ember: mats.add(glow(LinearRgba::rgb(14.0, 5.0, 1.2) * if low { 0.25 } else { 600.0 })),
-        firefly: mats.add(glow(LinearRgba::rgb(5.0, 12.0, 2.0) * if low { 0.25 } else { 260.0 })),
-        dust: mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.94, 0.82), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
+        quad: meshes.add(Rectangle::new(1.0, 1.0)),
+        ember: mats.add(glow(LinearRgba::rgb(14.0, 5.0, 1.2) * if low { 0.06 } else { 0.9 })),
+        firefly: mats.add(glow(LinearRgba::rgb(5.0, 12.0, 2.0) * if low { 0.06 } else { 0.6 })),
+        dust: mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.56, 0.46), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
     });
+}
+
+/// A round soft speck: bright at the middle, gone smoothly by the edge
+/// (a Gaussian, so there's no ring and no corner to see).
+fn soft_disc(n: u32) -> Image {
+    let mut data = Vec::with_capacity((n * n * 4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+            let r2 = dx * dx + dy * dy;
+            let v = ((-r2 * 5.0).exp() - (-5.0f32).exp()).max(0.0) / (1.0 - (-5.0f32).exp());
+            // gone before the square's edge
+            let v = v * (1.0 - r2).clamp(0.0, 1.0).sqrt();
+            let b = (v * 255.0 + 0.5) as u8;
+            data.extend_from_slice(&[b, b, b, 255]);
+        }
+    }
+    Image::new(Extent3d { width: n, height: n, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// A small random number generator for the motes, so they need no crate.
@@ -87,6 +124,7 @@ pub fn motes(
     clock: Res<Clock>,
     eye: Res<super::Eye>,
     mut motes: Query<(Entity, &mut Transform, &mut Mote)>,
+    cams: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut dice: Local<Dice>,
     mut owed: Local<f32>,
 ) {
@@ -94,6 +132,8 @@ pub fn motes(
     let dt = time.delta_secs().min(0.1);
     let t = time.elapsed_secs();
     let night = 1.0 - clock.daylight();
+    // the glowing ones face the camera, so they read as round
+    let facing = cams.iter().find(|(c, _)| c.order == 0 && c.is_active).map(|(_, g)| g.rotation());
     let (mut embers, mut fireflies, mut dust) = (0, 0, 0);
     for (e, mut tf, mut m) in &mut motes {
         m.age += dt;
@@ -107,6 +147,9 @@ pub fn motes(
             continue;
         }
         let k = m.age / m.life;
+        if let (Some(q), Kind::Ember | Kind::Firefly) = (facing, m.kind) {
+            tf.rotation = q;
+        }
         match m.kind {
             Kind::Ember => {
                 embers += 1;
@@ -114,7 +157,7 @@ pub fn motes(
                 let curl = Vec3::new((t * 3.1 + m.seed).sin(), 0.0, (t * 2.7 + m.seed * 1.3).cos()) * 0.35;
                 m.vel.y = (m.vel.y - 0.25 * dt).max(0.25);
                 tf.translation += (m.vel + curl + Vec3::new(0.18, 0.0, 0.08)) * dt;
-                tf.scale = Vec3::splat(m.size * (1.0 - k * k));
+                tf.scale = Vec3::splat(m.size * GLOW * (1.0 - k * k));
             }
             Kind::Firefly => {
                 fireflies += 1;
@@ -126,7 +169,7 @@ pub fn motes(
                 // a soft glow that swells and dies away every few seconds
                 let pulse = (0.5 + 0.5 * (t * 1.3 + m.seed * 9.0).sin()).powi(3);
                 let fade = (m.age / 2.0).min(1.0) * ((m.life - m.age) / 2.0).min(1.0) * ((night - 0.6) / 0.25).clamp(0.0, 1.0);
-                tf.scale = Vec3::splat(m.size * pulse * fade);
+                tf.scale = Vec3::splat(m.size * GLOW * pulse * fade);
             }
             Kind::Dust => {
                 dust += 1;
@@ -134,13 +177,16 @@ pub fn motes(
                 let sway = Vec3::new((t * 0.31 + m.seed).sin(), 0.6 * (t * 0.23 + m.seed * 2.0).sin(), (t * 0.27 + m.seed * 1.7).cos()) * 0.04;
                 tf.translation += (m.vel + sway) * dt;
                 let fade = (m.age / 3.0).min(1.0) * ((m.life - m.age) / 3.0).min(1.0);
-                tf.scale = Vec3::splat(m.size * fade);
+                // a speck near the eye would be a big bright square, so it fades out
+                // before it gets there
+                let far = crate::noise::smooth(1.6, 3.2, tf.translation.distance(me.eye()));
+                tf.scale = Vec3::splat(m.size * fade * far);
             }
         }
     }
     let spawn = |commands: &mut Commands, kind: Kind, at: Vec3, vel: Vec3, life: f32, size: f32, seed: f32| {
         commands.spawn((
-            Mesh3d(looks.mesh.clone()),
+            Mesh3d(if kind == Kind::Dust { looks.mesh.clone() } else { looks.quad.clone() }),
             MeshMaterial3d(match kind {
                 Kind::Ember => looks.ember.clone(),
                 Kind::Firefly => looks.firefly.clone(),

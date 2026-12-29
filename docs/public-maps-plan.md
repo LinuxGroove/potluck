@@ -34,7 +34,7 @@ Never shown, on any layer:
 Players and younger players (the part the game's rules decide):
 
 - **Younger players never appear.** Not as dots, not in the count's names, not in chat. Their builds appear as blocks like anyone's (they're blocks, not people).
-- **Adults are off the map by default.** A signed-in player chooses "Show me on world maps" in Settings, You (a new setting, off, and absent from the Hello for younger players). The market already hides what someone hides (`live.rs`: hidden and offline look the same), so this follows that rule. Their dot shows five minutes late, rounded to 8 blocks, so the map can't be used to find or chase someone live. Handles only, never a real name.
+- **Adults are off the map by default.** A signed-in player chooses "Show me on world maps" in Settings, You (a new setting, off, and absent from the Hello for younger players). The market already hides what someone hides (`live.rs`: hidden and offline look the same), so this follows that rule. Their dot shows a minute late, rounded to 8 blocks, so the map can't be used to find or chase someone live. Handles only, never a real name.
 - **The count of players online is public** (it already is on the Servers page), names are not.
 - **Whole worlds**: all-ages worlds are public. A world that isn't all ages is shown only to signed-in adults (a login wall, no tiles on the public API), as the market treats listed servers today.
 - **Moderation.** Builds can be rude from above. Staff get a "Hide map" and "Hide this area" at `/fleet` (the console already audits staff actions), and the map is re-rendered from the world, so a removed build leaves the map on the next update. Reports go through the existing report path.

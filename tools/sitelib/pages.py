@@ -229,6 +229,25 @@ class Pages:
             return f(page, *rest)
         return re.sub(r"\{\{\s*(.+?)\s*\}\}", one, text)
 
+    MARKET_COUNTS_FROM = 10  # show numbers only once they are worth showing
+
+    def slot_market_counts(self, page):
+        """Creations, plays and remixes from the market copy, or nothing while it's small."""
+        import json
+        path = getattr(self.site, "market_data", None)
+        try:
+            creations = json.loads((path / "creations.json").read_text())
+        except (OSError, ValueError, TypeError, AttributeError):
+            return ""
+        if len(creations) < self.MARKET_COUNTS_FROM:
+            return ""
+        total = lambda k: sum(int(c.get(k) or 0) for c in creations)
+        cells = [(len(creations), "creations shared"), (total("remixes"), "remixes"), (total("plays"), "plays"), (total("stars"), "stars given")]
+        link = self.site.rel(page, "market/index.html")
+        tiles = "".join(f"<a href=\"{link}\"><b>{n:,}</b><span>{label}</span></a>" for n, label in cells if n)
+        return (f'<div class="counts market-counts">{tiles}</div>'
+                '<p class="muted fine">From the market, counting what is checked for all ages.</p>')
+
     def slot_count(self, page, what):
         cat = self.cat
         n = {
@@ -785,6 +804,7 @@ class Pages:
     def commands_page(self):
         P = "field-guide/commands.html"
         rows = {False: [], True: []}
+        staff = []
         for c in self.cat["commands"]:
             for ops in (False, True):
                 lines = [l for l in c["lines"] if l["ops"] == ops]
@@ -794,7 +814,7 @@ class Pages:
                 what = "<br>".join(esc(l["what"][:1].upper() + l["what"][1:] + ".") for l in lines if l["what"])
                 also = ", ".join(f"<code>/{esc(a)}</code>" for a in c["also"])
                 anchor = f'<span id="{esc(c["name"])}{"-ops" if ops and not c["ops"] else ""}"></span>'
-                rows[ops].append([anchor + how, what, also, "Yes" if c["cheat"] else ""])
+                (staff if c["staff"] else rows[ops]).append([anchor + how, what, also, "Yes" if c["cheat"] else ""])
         head = ["Type", "What it does", "Also", "Needs cheats"]
         words = [
             ("<code>NAME</code>", "A player in the world. Capitals don't matter, and Tab finishes the name."),
@@ -808,6 +828,7 @@ class Pages:
             ("<code>YAW PITCH</code>", "Which way to look, in degrees: <code>0</code> is south, <code>90</code> west, <code>180</code> north and <code>-90</code> east, then <code>90</code> for straight down and <code>-90</code> for straight up. <code>~</code> turns on from now."),
             ("<code>AXES</code>", "Any of <code>x</code>, <code>y</code> and <code>z</code>: <code>xz</code>."),
             ("<code>SOUND</code>", "One of the game's sounds, like <code>chime</code>. Tab lists them."),
+            ("<code>REASON</code>, <code>WHY</code>", "Why, in your own words."),
             ("<code>N</code>", "How many, as a whole number."),
             ("<code>X Y Z</code>", "A place: <code>X</code> is east, <code>Y</code> up and <code>Z</code> south. <code>~</code> is where you are, and <code>~5</code> five blocks on from there. <code>^</code> goes by the way you're turned, all three together: <code>^ ^ ^5</code> is five blocks ahead, and the first two are left and up. With <code>X Z</code> alone you land on the ground."),
             ("<code>TIME</code>, <code>TICKS</code>", "A length of time: ticks (20 a second) as a plain number, <code>30s</code> for seconds or <code>0.5d</code> for days."),
@@ -819,12 +840,13 @@ class Pages:
         sections = [
             f'<h2 id="everyone">For everyone</h2>{self.table(head, rows[False])}',
             f'<h2 id="ops">For whoever runs the world</h2><p>These need you to be an op: the player whose world it is, anyone named in a server\'s <code>ops</code>, or someone the world\'s owner made one with <code>/op</code>.</p>{self.table(head, rows[True])}',
+            f'<h2 id="developers">For Potluck developers</h2><p>The few people who make Potluck can use every command in every world, cheats or not, to help and to put things right. The market says who they are, for that world and for a few minutes at a time, so no name, op or server setting can make someone one. They have to turn it on and say why, it ends by itself, and everything they do with it is in the world\'s log. It works in worlds with an address the market knows and in worlds shared from home. Younger players stay out of its reach: nobody but the world\'s host moves them or goes to them.</p>{self.table(head, staff)}',
             f'<h2 id="writing">How to write them</h2>{self.table(["You see", "You type"], [list(w) for w in words])}',
             '<h2 id="steps">Execute</h2><p><code>/execute</code> runs another command as someone else, from somewhere else, or only when something is so. Its parts go in any order, each starting from where the one before left off, and <code>run</code> comes last.</p><ul><li><code>/execute as @a at @s run tp ~ ~5 ~</code> lifts everyone five blocks from where they are.</li><li><code>/execute as @a at @s if block ~ ~-1 ~ Sandstone run give @s Bread</code> gives bread to whoever stands on sandstone.</li><li><code>/execute positioned 0 40 0 if entity @a[distance=..10]</code> only says whether someone is near there.</li></ul><p>It never lends anyone rights: a command run as someone else is still yours, and does only what you may do. Private messages, <code>/p</code>, <code>/home</code> and <code>/find</code> are only ever your own.</p>',
             '<h2 id="cheats">Cheats</h2><p>Commands that change the game itself need the world\'s <b>Cheats</b> on (its Change page, or <code>cheats</code> in a server\'s <code>server.toml</code>). No command gets round a world\'s other rules: <code>/tp</code> and <code>/home</code> go only where the map would let you.</p>',
             '<h2 id="out">Sending players off</h2><p><code>/kick</code> sends someone out, and they may come back. <code>/ban</code> keeps them out of that world, by their market account. Someone who isn\'t signed in to the market can only be banned by name, so another name gets them back in; a server that takes only signed-in players has no such gap. An op can\'t send off another op or the player whose world it is. These work with cheats off, and so do <code>/say</code>, <code>/tellraw</code> and <code>/title</code>, whose words go through chat\'s filter.</p>', '<h2 id="the-log">The command log</h2><p>Every world keeps a log of the commands used in it, for 90 days, and whoever runs the world can look through it with <code>/log</code>. For the commands only they may use, it keeps the whole line, where it was typed, who it was about and what came of it. For the ones everyone has, it keeps who, when and which, and who was named, so it shows who sent a private message to whom: never the words of it, nor where you were.</p><p>In a world kept on somebody\'s own computer the log isn\'t proof, since whoever has the files can change them. On a server, <code>potluck-server --log</code> prints it and says if a line was changed or taken out.</p>',
         ]
-        rail = [("#everyone", "For everyone"), ("#ops", "For whoever runs the world"), ("#writing", "How to write them"), ("#steps", "Execute"), ("#cheats", "Cheats"), ("#out", "Sending players off"), ("#the-log", "The command log")]
+        rail = [("#everyone", "For everyone"), ("#ops", "For whoever runs the world"), ("#developers", "For Potluck developers"), ("#writing", "How to write them"), ("#steps", "Execute"), ("#cheats", "Cheats"), ("#out", "Sending players off"), ("#the-log", "The command log")]
         lead = f"Every command in the game, {self.slot_count(P, 'commands')} of them, from the list the game itself reads them by. Open chat (<kbd>T</kbd>), type a slash, and Tab offers what fits. <code>/help</code> lists the ones you may use."
         top = self.guide_head(P, "Field guide", "Commands", lead)
         body = f'<section class="band top"><div class="wrap">{top}</div></section><div class="page wrap">{self.site.rail(P, [("Commands", rail)])}<div class="prose">{"".join(sections)}</div></div>'

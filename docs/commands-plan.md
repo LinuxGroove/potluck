@@ -156,6 +156,8 @@ All commands in every domain, including worlds with cheats off. Because this is 
 2. **It comes only from the market.** Never from a name, a config file, `/op` or another player.
 3. **It's always logged**, and in someone else's world its owner sees those entries too.
 
+**What it takes to work:** a world the market can name on a pass, which is any with an `address` in `server.toml` and any shared from home. A world with neither can't tell a pass meant for it from one a stranger's server was given and passed on, so it takes none. Staff entries are kept 90 days like the rest until the market keeps its copy (phase 6).
+
 One limit we can't remove: a server or a game somebody has changed can ignore us. The tier is a promise about unmodified Potluck, and on LinuxGroove's own servers it always holds.
 
 ### Proving who someone is
@@ -164,12 +166,12 @@ One limit we can't remove: a server or a game somebody has changed can ignore us
 
 | What | Meaning |
 |---|---|
-| `staff`, a field in the pass | This account is a Potluck developer |
+| `staff`, a field in a pass asked for with `staff: true` | This account is a Potluck developer. Ordinary passes leave it out, so the servers they join don't hear it |
 | A call the host makes to the market with a player's pass | Which of the creations running here this account owns. Asked once as they join, and again for a creation that starts later |
 
 Asking keeps the pass the same size however many creations a world runs. **A pass without `staff`, or a market that doesn't know the call, means no grants**, so older builds and a newer market (or the other way round) keep working together.
 
-Passes are checked on joining only, so a long session would outlive a removed grant. The host therefore asks for a fresh pass when `/staff on` is used, and every 15 minutes while someone uses a grant from the market. **If the market can't be reached, those grants lapse and world operators carry on as normal.**
+Passes are checked on joining only, so a long session would outlive a removed grant. A developer's game therefore sends the host a fresh pass with `/staff on`, and another every 15 minutes while it's on. The host ends their powers when a pass no longer says `staff`, or when none has come for 20 minutes. **If the market can't be reached, those grants lapse and world operators carry on as normal.**
 
 The pass is one of the shared promises in `docs/market-api.md`. The field and the call are written there in the same pull request that changes the game, with a matching change in the private market repository.
 
@@ -536,7 +538,7 @@ The market's changes in phase 2 have to be live before a game that needs it is r
 
 ## 14. Questions for Drew and Ken
 
-Each has a suggestion we'd go with if you agree. **Ken agreed with all eight on 2026-12-24**, number 4 as long as public commands keep less (section 10 now does) and number 7 with the note on older passes (section 5). Drew's answers are still to come.
+Each has a suggestion we'd go with if you agree. **Ken agreed with all eight on 2026-12-24**, number 4 as long as public commands keep less (section 10 now does) and number 7 with the note on older passes (section 5). Drew approved the plan too.
 
 1. **Who can make operators?** Today any op can. *Suggested: only the world's owner and Potluck developers.*
 2. **Potluck developers in worlds with cheats off?** Kaden's rule is every command everywhere, but `docs/multi-world-plan.md` says the console obeys `cheats = false`. *Suggested: staff may, with `/staff on` and a reason, and the console follows the same rule.*
@@ -545,4 +547,4 @@ Each has a suggestion we'd go with if you agree. **Ken agreed with all eight on 
 5. **Creation developers in other people's worlds?** *Suggested: on, held to their creation, and the world's owner can turn it off.*
 6. **Should staff be able to teleport to or move a younger player?** *Suggested: not from the game. Use the console's Kick and Broadcast.*
 7. **Adding `staff` to the market's pass, and a call that says which creations an account owns?** The pass is a shared promise, and both need work in the private repository. *Suggested: yes, both together in phase 2.*
-8. **Who is a Potluck developer?** Someone has to keep the list. *Suggested: a role on market accounts that only an owner can give, separate from moderators.*
+8. **Who is a Potluck developer?** Someone has to keep the list. *Suggested: a role on market accounts that only an owner can give, separate from moderators.* **Kaden, 2026-12-29:** only Kaden's, Drew's and Ken's accounts, with every command in every world. Built as `potluck-share developer NAME on|off`, which works only on the market's own machine.

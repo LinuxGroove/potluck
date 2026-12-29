@@ -551,7 +551,7 @@ pub fn host_step(
     mut shots: ResMut<crate::shots::Shots>,
     mut beds: ResMut<Beds>,
     mut presses: Local<std::collections::HashMap<u32, (f32, f64)>>,
-    chat: Res<crate::chat::Chat>,
+    (chat, info): (Res<crate::chat::Chat>, Option<Res<WorldInfo>>),
 ) {
     if matches!(net.role, Role::Client(_)) {
         // the host hears about this player's blocks from the blocks themselves
@@ -569,7 +569,10 @@ pub fn host_step(
     scripts.tick_weather(dt);
     let my_id = net.my_id;
     let mut players = vec![];
-    if let Some(me) = &me {
+    // behind the title nobody's playing yet: what greets a player (a story's
+    // letter, its first goal) waits till they're in the world
+    let playing = info.is_none_or(|i| i.in_world);
+    if let Some(me) = me.as_ref().filter(|_| playing) {
         players.push(PlayerInfo { id: my_id, name: settings.name.clone(), pos: me.pos });
     }
     players.extend(net.remote_players().into_iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
@@ -2913,7 +2916,12 @@ pub fn do_acts(
                 }
                 exit.write(AppExit::Success);
             }
+            Act::EditSign => {
+                focus.fields.insert("sign_edit".into(), "1".into());
+                focus.sel = 0;
+            }
             Act::WriteSign => {
+                focus.fields.remove("sign_edit");
                 if let Screen::Sign(at) = focus.screen {
                     let lines: Vec<String> = (1..=crate::holders::LINES).map(|i| focus.fields.remove(&format!("sign{i}")).unwrap_or_default()).collect();
                     actions.0.push((net.my_id, Action::Write { at, lines }));
@@ -2957,6 +2965,11 @@ fn open_sign(focus: &mut Focus, voxels: &Voxels, settings: &Settings, toasts: &m
     let lines = voxels.notes.get(&at).map(|n| n.lines.clone()).unwrap_or_default();
     for i in 0..crate::holders::LINES {
         focus.fields.insert(format!("sign{}", i + 1), lines.get(i).cloned().unwrap_or_default());
+    }
+    // a sign with nothing on it opens ready to write; one with words opens to read
+    focus.fields.remove("sign_edit");
+    if lines.iter().all(|l| l.trim().is_empty()) {
+        focus.fields.insert("sign_edit".into(), "1".into());
     }
     focus.go(Screen::Sign(at.to_array()));
 }
@@ -3366,6 +3379,17 @@ pub fn share_results(
                     Err(e) => focus.status = format!("Couldn't join {address}: {e}"),
                 }
             }
+            // for the world they're in still, or not at all
+            Done::Vouch { world, .. } if net.pass_for() != Some(&world) => {}
+            Done::Vouch { pass, line, .. } => {
+                match pass {
+                    Some(pass) => net.vouch(pass),
+                    None => toasts.push("The market couldn't be reached to say who you are."),
+                }
+                if !line.is_empty() {
+                    net.command(&line, 0.0);
+                }
+            }
             Done::Video(news) => crate::video::heard(news, &mut focus, &mut acts),
             Done::Official(None) => focus.status = "This market has no official server right now.".into(),
             Done::Official(Some((address, name))) => {
@@ -3626,15 +3650,23 @@ pub fn share_results(
     }
 }
 
-/// On the title screen the view sways slowly over the Green, from above the
-/// hill so no trunk or roof fills the picture (the spot a new player stands
-/// on has trees and a deck beside it).
-pub fn title_view(focus: Res<Focus>, time: Res<Time>, mut me: ResMut<Me>) {
-    if focus.screen == Screen::Title {
+/// Behind the title and the menus opened from it the view stands still over
+/// the Green, from above the hill so no trunk or roof fills the picture (the
+/// spot a new player stands on has trees and a deck beside it). It runs
+/// after `player::walk`, whose pull down it undoes: before it, the view hung
+/// a frame's fall lower, more on a slow frame than a quick one, and shook.
+pub fn title_view(focus: Res<Focus>, info: Res<WorldInfo>, mut me: ResMut<Me>) {
+    if !info.in_world {
+        // the next world's goals and level are news of their own
+        (me.done, me.done_seen, me.level_seen) = (None, None, None);
+    }
+    let behind = !info.in_world && focus.screen != Screen::Playing && !focus.screen.mirror();
+    if focus.screen == Screen::Title || behind {
         let s = crate::world::START;
         me.pos = Vec3::new(s.x + 0.5, 36.0, s.z + 0.5);
-        me.pitch = -0.14;
-        me.yaw = (time.elapsed_secs() * 0.05).sin() * 0.2;
+        (me.vel, me.fall_from, me.step_lag) = (Vec3::ZERO, me.pos.y, 0.0);
+        (me.in_water, me.under_water) = (false, false);
+        (me.yaw, me.pitch) = (0.0, -0.14);
     }
 }
 
@@ -3711,6 +3743,28 @@ fn room_at(me: &Me, focus: &Focus, spot: Spot, t: items::Thing) -> u32 {
     }
 }
 
+/// Lays out the pockets again so that, with the grid's reservation of `t`
+/// hidden from the last slots, they show `shown`: the reserved things sit
+/// where `Focus::shown` takes them from, not in whichever slot got them.
+fn settle(me: &mut Me, focus: &Focus, t: items::Thing, shown: items::Slots) {
+    let mut left = focus.reserved(t);
+    let mut s = shown;
+    for slot in s.0.iter_mut().rev().filter(|x| x.thing == t && !x.empty()) {
+        let room = items::stack(t).saturating_sub(slot.count).min(left);
+        slot.count += room;
+        left -= room;
+    }
+    if left > 0 {
+        // no slot of it has room: the last empty one holds the rest
+        if let Some(slot) = s.0.iter_mut().rev().find(|x| x.empty()) {
+            *slot = items::Slot { thing: t, count: left };
+        } else {
+            return;
+        }
+    }
+    me.pockets = s;
+}
+
 /// Puts `k` of what's on the cursor into a square that has room for it.
 fn lay_in(me: &mut Me, focus: &mut Focus, spot: Spot, k: u32) {
     let Some((t, n)) = me.cursor else { return };
@@ -3720,16 +3774,23 @@ fn lay_in(me: &mut Me, focus: &mut Focus, spot: Spot, k: u32) {
     }
     match spot {
         Spot::Slot(i) => {
+            focus.pockets = me.pockets;
+            let mut before = focus.shown();
+            let d = &mut before.0[i];
+            *d = items::Slot { thing: t, count: if d.empty() { k } else { d.count + k } };
             let s = &mut me.pockets.0[i];
             *s = if s.empty() { items::Slot { thing: t, count: k } } else { items::Slot { thing: t, count: s.count + k } };
+            settle(me, focus, t, before);
         }
         Spot::Cell(c) => {
             // the grid's squares only reserve what's in the pockets
+            let before = focus.shown();
             let k = me.pockets.give(t, k);
             let idx = focus.cell_of(c);
             let have = if focus.cells[idx].1 > 0 { focus.cells[idx].1 } else { 0 };
             focus.cells[idx] = (t, have + k);
             focus.grid_pick = 0;
+            settle(me, focus, t, before);
             me.cursor = (n > k).then_some((t, n - k));
             return;
         }

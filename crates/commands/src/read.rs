@@ -87,6 +87,7 @@ impl std::fmt::Display for Failure {
             Why::Alone(name) => write!(f, "/{name} only goes by itself, not inside another command."),
             Why::Selector(why) => write!(f, "{why}"),
             Why::NotAllowed(Gate::Owner) => write!(f, "Only whoever owns this world can do that."),
+            Why::NotAllowed(Gate::Staff) => write!(f, "Only Potluck developers can do that."),
             Why::NotAllowed(_) => write!(f, "Only ops can do that here."),
             Why::NoCheats => write!(f, "Cheats are off in this world."),
         }

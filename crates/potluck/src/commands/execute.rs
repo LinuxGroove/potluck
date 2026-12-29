@@ -279,7 +279,7 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         Command::Playsound { sound, name: n } if n.is_empty() => Command::Playsound { sound, name },
         Command::World(world) => Command::Send { name, world },
         Command::Lobby => Command::Send { name, world: crate::portals::LOBBY.into() },
-        Command::Spectate | Command::Home | Command::Find | Command::Worlds | Command::Msg { .. } | Command::Reply(_) | Command::Party(_) => return Err("That one is only for yourself: nobody can do it as someone else.".into()),
+        Command::Spectate | Command::Home | Command::Find | Command::Worlds | Command::Msg { .. } | Command::Reply(_) | Command::Party(_) | Command::Staff(_) => return Err("That one is only for yourself: nobody can do it as someone else.".into()),
         other => other,
     })
 }

@@ -1402,7 +1402,7 @@ pub fn build(
         if me.knock(dt, KNOCK) {
             me.swing(Swing::Strike);
         }
-    } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::tuft_here(hit.block.x, hit.block.y, hit.block.z) {
+    } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::foliage::grows(hit.block.x, hit.block.y, hit.block.z) {
         // the grass and snow lying on top break at once, and the block under
         // them takes another go; the tuft now and then gives a seed
         let mut note = voxels.notes.get(&hit.block).cloned().unwrap_or_default();
@@ -1612,6 +1612,8 @@ fn put(voxels: &mut Voxels, me: &mut Me, at: IVec3, id: BlockId) -> bool {
     if id == AIR {
         done.extend(voxels.flood_after_break(at));
     }
+    // sand and gravel with nothing under them drop
+    done.extend(voxels.settle_falling(at));
     // wall torches left with nothing to hang on come away too
     let mut fell = vec![];
     for &(p, _, now) in &done {

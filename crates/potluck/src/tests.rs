@@ -455,7 +455,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         assert!(labels.contains(&"Back"));
     }
     // the title island's gardeners asked something while the menu was up
-    app.world_mut().resource_mut::<crate::player::Me>().panel = Some(crate::script::Panel { creation: "gnome".into(), ask: 1, title: "Welcome to the Green".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: false, places: vec![] });
+    app.world_mut().resource_mut::<crate::player::Me>().panel = Some(crate::script::Panel { creation: "gnome".into(), ask: 1, title: "Welcome to the Green".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: false, places: vec![], readable: false });
     act(&mut app, Act::PlayWorld(id.clone(), false));
     {
         let w = app.world();
@@ -1348,13 +1348,22 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
     let (x, z) = (world::START.x as i32, world::START.z as i32);
     let c = IVec3::new(x, w.top(x, z), z) / world::CHUNK;
     let thick = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover::default(), Detail::Near);
-    let bare = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover { density: 0.0, shadows: false, ..default() }, Detail::Near);
+    // (tall grass is a block of its own, and sways on every tier)
+    let mut mown = w;
+    let o = c * world::CHUNK;
+    for i in 0..world::CHUNK.pow(3) {
+        let p = o + IVec3::new(i % world::CHUNK, i / world::CHUNK % world::CHUNK, i / world::CHUNK / world::CHUNK);
+        if mown.get(p.x, p.y, p.z) == crate::blocks::TALLGRASS {
+            mown.set(p, crate::blocks::AIR);
+        }
+    }
+    let bare = crate::mesh::mesh_chunk(&mown, &atlas, c, crate::mesh::Cover { density: 0.0, shadows: false, ..default() }, Detail::Near);
     assert!(thick.varies);
     let cover = thick.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     let lips = bare.layers.into_iter().nth(crate::mesh::COVER).unwrap();
     assert!(!lips.is_empty(), "grass hangs over the edges of terraces even with no tufts");
-    assert!(cover.into_mesh(false).has_morph_targets(), "tufts sway in the wind");
-    assert!(!lips.into_mesh(false).has_morph_targets(), "grass lips don't");
+    assert!(cover.sways(), "tufts sway in the wind");
+    assert!(!lips.sways(), "grass lips don't");
 }
 
 #[test]
@@ -1434,8 +1443,9 @@ fn far_chunks_keep_fewer_tufts_and_keep_still() {
         let m = crate::mesh::mesh_chunk(&w, &atlas, c, crate::mesh::Cover::default(), d);
         let mut l = m.layers.into_iter();
         let opaque = l.next().unwrap().into_mesh(false).count_vertices();
-        let cover = l.nth(crate::mesh::COVER - 1).unwrap().into_mesh(false);
-        (opaque, cover.count_vertices(), cover.has_morph_targets())
+        let cover = l.nth(crate::mesh::COVER - 1).unwrap();
+        let sways = cover.sways();
+        (opaque, cover.into_mesh(false).count_vertices(), sways)
     };
     let (near, mid, far, distant) = (quads(Detail::Near), quads(Detail::Mid), quads(Detail::Far), quads(Detail::Distant));
     assert!(near.0 == distant.0, "the blocks themselves are the same at every distance");
@@ -1632,6 +1642,11 @@ impl TestMarket {
     fn add_server(&self, handle: &str, name: &str) -> String {
         self.call("add_server", serde_json::json!({ "handle": handle, "name": name }))["token"].as_str().unwrap().to_string()
     }
+    /// Makes an account a Potluck developer's, or not; false from a market
+    /// that doesn't know of them yet.
+    fn developer(&self, handle: &str, on: bool) -> bool {
+        ureq::post(format!("{}/test/developer", self.url)).header("content-type", "application/json").send(serde_json::json!({ "handle": handle, "on": on }).to_string()).is_ok()
+    }
     /// The account with this handle, if there is one.
     fn account(&self, handle: &str) -> Option<serde_json::Value> {
         let a = self.call("account", serde_json::json!({ "handle": handle }));
@@ -1791,7 +1806,7 @@ fn shores_get_foam() {
 /// and a creation's board on the server reaches the creation's page.
 #[test]
 fn a_listed_server_lets_in_who_the_market_vouches_for() {
-    use crate::hosting::{Join, Rules};
+    use crate::hosting::{Join, Pass, Rules};
     use crate::net::{self, Event, Msg};
     use crate::share::{Done, MarketLink, ShareJobs, Who};
     home();
@@ -1844,6 +1859,21 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     assert!(why.contains("signed in"), "{why}");
     jobs.pass(&bo, "ws://elsewhere.example.org");
     let Done::Pass { pass: elsewhere, .. } = done(&jobs, "a pass for another server") else { panic!("not a pass") };
+    // a Potluck developer's pass says so once the market's own machine has
+    let rules = crate::hosting::Rules { address: address.clone(), market_key: Some(crate::share::MarketLink::new(&market, "").key().unwrap()), ..Default::default() };
+    let handle = Pass::open(pass.as_deref().unwrap(), rules.market_key.as_ref().unwrap(), &address).unwrap().handle;
+    let vouched = || {
+        jobs.vouch(&bo, &address, "/staff on looking".into());
+        let Done::Vouch { pass: Some(pass), line, .. } = done(&jobs, "the market's word on Bo") else { panic!("no word") };
+        assert_eq!(line, "/staff on looking");
+        rules.vouches(&pass, Some(&handle)).unwrap()
+    };
+    assert!(!vouched());
+    if mkt.developer(&handle, true) {
+        assert!(vouched());
+        mkt.developer(&handle, false);
+        assert!(!vouched());
+    }
     let why = knock(elsewhere, "Bo").expect_err("a pass for another server doesn't open this one");
     assert!(why.contains(&address), "it says which address to use: {why}");
 
@@ -2718,19 +2748,11 @@ fn every_base_creation_runs_and_answers_players() {
 
 #[test]
 fn clouds_cover_part_of_the_sky() {
-    let n = 512;
-    let cover: Vec<f32> = (0..n * n).map(|i| crate::render::clouds::cover((i % n) as f32 / n as f32, (i / n) as f32 / n as f32)).collect();
-    let cloudy = cover.iter().filter(|&&c| c > 0.5).count() as f32 / cover.len() as f32;
-    if let Ok(dir) = std::env::var("POTLUCK_DUMP_TEX") {
-        let px: Vec<u8> = cover.iter().map(|c| (c * 255.0) as u8).collect();
-        let mut f = format!("P5 {n} {n} 255\n").into_bytes();
-        f.extend(px);
-        std::fs::write(std::path::Path::new(&dir).join("clouds.pgm"), f).unwrap();
-    }
-    assert!((0.2..0.55).contains(&cloudy), "a third or so of the sky is cloud ({cloudy})");
-    // the pattern tiles
-    let edge = (crate::render::clouds::cover(0.0, 0.3) - crate::render::clouds::cover(1.0, 0.3)).abs();
-    assert!(edge < 1e-3, "the texture tiles ({edge})");
+    let cloudy = crate::render::clouds::share();
+    assert!((0.12..0.35).contains(&cloudy), "broken cloud with mostly sky between ({cloudy})");
+    // small enough to draw many copies of
+    let quads = crate::render::clouds::mesh(0.0).count_vertices() / 4;
+    assert!((500..12_000).contains(&quads), "{quads} quads");
 }
 
 #[test]
@@ -3640,6 +3662,7 @@ print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     app.world_mut().resource_mut::<Library>().list.insert("test".into(), c.clone());
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
         let mut herd = w.resource_mut::<Herd>();
@@ -3788,7 +3811,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     assert_eq!(shown(&ch, 8, "you"), Some(None));
 
     // what goes between devices
-    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0, find: false, places: vec![] };
+    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0, find: false, places: vec![], readable: false };
     for m in [Msg::Panel(Some(p.clone())), Msg::Piece { creation: "test".into(), id: "you".into(), piece: piece("Hi", "bottom") }, Msg::Act(Action::Answer { ask: 3, choice: Some(0) })] {
         let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
@@ -3799,6 +3822,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default()).insert_resource(Controls::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let c = creation(code);
     app.world_mut().resource_mut::<Library>().list.insert("test".into(), c.clone());
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
@@ -4216,15 +4240,6 @@ fn write_the_sounds() {
         }
     }
     std::fs::write(dir.join("all.wav"), wav(&all)).unwrap();
-}
-
-#[test]
-fn clouds_keep_their_mesh_to_recolour() {
-    // `clouds::drift` recolours the disc as the sun moves, long after it has
-    // gone to the GPU, so its data has to stay in the main world too
-    let disc = crate::render::clouds::disc();
-    assert!(disc.asset_usage.contains(bevy::asset::RenderAssetUsages::MAIN_WORLD));
-    assert!(disc.attribute(Mesh::ATTRIBUTE_COLOR).is_some());
 }
 
 #[test]
@@ -4771,6 +4786,62 @@ end)
     let m = Msg::Health(-2.5);
     let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
     assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
+}
+
+#[test]
+fn the_view_behind_the_title_and_its_menus_stands_still() {
+    use crate::player::Me;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings::default()).insert_resource(Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<crate::ui::Toasts>();
+    let mut seen = vec![];
+    for (i, ms) in [16, 40, 9, 33, 16, 50, 12, 25].into_iter().cycle().take(80).enumerate() {
+        // the title, then Settings opened from it
+        app.world_mut().resource_mut::<Focus>().screen = if i < 40 { Screen::Title } else { Screen::Settings };
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(ms));
+        app.world_mut().run_system_once(crate::player::walk).unwrap();
+        app.world_mut().run_system_once(crate::game::title_view).unwrap();
+        let me = app.world().resource::<Me>();
+        seen.push((me.eye() - Vec3::Y * me.step_lag, me.yaw, me.pitch));
+    }
+    assert!(seen.iter().all(|s| *s == seen[0]), "{seen:?}");
+}
+
+#[test]
+fn the_storys_first_goal_waits_until_the_player_is_in_the_world() {
+    use crate::player::Me;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen, Toasts, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let story = Library::load().list.remove("luck-of-the-pot").expect("the base game has its story");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { name: "Wren".into(), ..default() }).insert_resource(Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<Toasts>();
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| s.start(&story, &mut w.resource_mut::<Herd>()).unwrap());
+    let mut play = |screen: Screen, in_world: bool| {
+        app.world_mut().resource_mut::<Focus>().screen = screen;
+        app.world_mut().resource_mut::<WorldInfo>().in_world = in_world;
+        for _ in 0..120 {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(50));
+            app.world_mut().run_system_once(crate::player::walk).unwrap();
+            app.world_mut().run_system_once(crate::game::title_view).unwrap();
+            app.world_mut().run_system_once(crate::game::host_step).unwrap();
+        }
+        app.world().resource::<Toasts>().0.iter().map(|t| t.0.clone()).collect::<Vec<_>>()
+    };
+    let title = play(Screen::Title, false);
+    assert!(!title.iter().any(|t| t.starts_with("Goal")), "{title:?}");
+    let world = play(Screen::Playing, true);
+    assert!(world.contains(&"Goal: A Letter for You".to_string()), "{world:?}");
 }
 
 #[test]
@@ -5435,6 +5506,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
         let mut herd = w.resource_mut::<Herd>();
         s.start(&creation(HEARS_BLOCKS), &mut herd).unwrap();
@@ -5633,9 +5705,9 @@ fn every_workbench_recipe_is_made_by_laying_it_out_on_the_grid() {
     }
     assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
     assert!(made > 250 && shaped > 100, "{made} made ({shaped} shaped) and {skipped} left out");
-    // a layout that fits two recipes shows one and lets the player step to the other: not many do
+    // no layout may fit two recipes: the same laying out must never make two different things
     eprintln!("{made} recipes made from their layouts, {shaped} of them shaped, {skipped} skipped; ambiguous: {also:?}");
-    assert!(also.len() < 40, "too many layouts fit more than one recipe: {also:?}");
+        assert!(also.is_empty(), "layouts that fit more than one recipe: {also:?}");
     for color in ["Red", "Light blue", "Black"] {
         for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
             let found = crate::recipes::find(&format!("{color} {give}"), false);
@@ -6261,6 +6333,58 @@ end)
     }
     let b = &herd.bodies[&fish];
     assert!(creatures::in_water(&voxels, b.pos, b.half) && b.pos.y + b.half.y + 0.4 >= (ground + 1) as f32, "ridden at {}", b.pos);
+}
+
+/// world 0.56: a paddler (a duck) rides low on the water's top without
+/// bobbing and walks out onto the bank; a wader (a crab) stays on the bottom.
+#[test]
+fn paddlers_ride_the_top_and_waders_stay_on_the_bottom() {
+    home();
+    let mut voxels = world();
+    let (mid, ground) = pad(&mut voxels);
+    for x in mid.x - 6..=mid.x + 6 {
+        for z in mid.z - 6..=mid.z + 6 {
+            for y in ground - 3..=ground {
+                voxels.set(IVec3::new(x, y, z), crate::blocks::WATER);
+            }
+        }
+    }
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    let code = format!(
+        r#"
+local world = require("@potluck/world@0.56")
+local Duck = world.creature {{ name = "Duck", count = 0, paddles = true, speed = 2, body = {{ {{ "body", size = {{ 0.5, 0.9, 0.7 }} }} }} }}
+local Crab = world.creature {{ name = "Crab", count = 0, wades = true, speed = 2, body = {{ {{ "body", size = {{ 0.7, 0.5, 0.5 }} }} }} }}
+world.after(0.1, function()
+	world.spawn(Duck, vector.create({x}, {y}, {z}))
+	world.spawn(Crab, vector.create({x} + 1, {y}, {z}))
+end)
+"#,
+        x = mid.x as f32 + 0.5,
+        y = ground as f32 + 2.0,
+        z = mid.z as f32 + 0.5,
+    );
+    scripts.start(&creation(&code), &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    let mut ids: Vec<u64> = herd.bodies.keys().copied().collect();
+    ids.sort_by(|a, b| herd.bodies[a].pos.x.total_cmp(&herd.bodies[b].pos.x));
+    let (duck, crab) = (ids[0], ids[1]);
+    assert!(herd.bodies[&duck].paddles && herd.bodies[&crab].wades);
+    let mut rng = Rng::new(5);
+    for i in 0..1200 {
+        creatures::step(&mut herd, &voxels, 0.05, &mut rng);
+        let (d, c) = (&herd.bodies[&duck], &herd.bodies[&crab]);
+        if i > 100 && d.pos.x.abs() < 1.0e6 && (d.pos.x - mid.x as f32).abs() < 5.5 && (d.pos.z - mid.z as f32).abs() < 5.5 {
+            // low in the water, its belly under the top, never sunk or lifted clear
+            let level = (ground + 1) as f32 - 0.35 * d.half.y;
+            assert!((d.pos.y - level).abs() < 0.15, "duck at {} not {level}", d.pos.y);
+            assert!(d.vel.y.abs() < 1.0, "no bob: {}", d.vel.y);
+        }
+        if i > 100 && (c.pos.x - mid.x as f32).abs() < 5.5 && (c.pos.z - mid.z as f32).abs() < 5.5 {
+            assert!(c.pos.y < (ground - 2) as f32, "crab floated to {}", c.pos.y);
+        }
+    }
 }
 
 /// world 0.9: fliers float with no gravity and ease into the climb they're
@@ -7152,7 +7276,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
 fn slash_commands_read_what_players_type() {
     use crate::commands::{Command, Coord};
     let names: Vec<String> = ["Ken", "Ken V", "Kaden", "Bo", "bo"].map(String::from).to_vec();
-    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, cheats: true, everyone });
+    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, staff: true, cheats: true, everyone });
     let ok = |t: &str| parse(t, false).unwrap().unwrap();
     let err = |t: &str| parse(t, true).unwrap().unwrap_err().to_string();
     assert!(parse("hello / goodbye", false).is_none(), "a line, not a command");
@@ -9003,8 +9127,9 @@ fn the_island_is_made_as_it_always_was() {
     // they change only what's under the ground and cave mouths inland
     // then the tag wall by the start, and its move to the side (the
     // island's only changes since)
-    assert_eq!(island_print(&world::generate(26)), 0x313b1015a93fd219);
-    assert_eq!(island_print(&world::generate(7)), 0x54e0d3571ae131c0);
+    // then coal grew common (GEN 9): it shows in the island's stone above y = 0
+    assert_eq!(island_print(&world::generate(26)), 5088554579247952862u64);
+    assert_eq!(island_print(&world::generate(7)), 8169257628311806313u64);
 }
 
 #[test]
@@ -9324,6 +9449,40 @@ fn lands_to_look_at() {
     }
 }
 
+/// How far from open water the nearest land is, far from the island
+/// (`cargo test -- sea_crossings --nocapture`).
+#[test]
+fn sea_crossings() {
+    for seed in [26u32, 1234, 99999, 777] {
+        let mut gaps = vec![];
+        for k in 0..300u32 {
+            let r = 2500.0 + crate::noise::hash2(k as i32, 1, 5) * 12000.0;
+            let a = crate::noise::hash2(k as i32, 2, 5) * std::f32::consts::TAU;
+            let (x, z) = (192.0 + a.cos() * r, 192.0 + a.sin() * r);
+            if crate::world::wild::height(seed, x, z) >= crate::world::SEA as f32 {
+                continue;
+            }
+            let mut best = 3000.0f32;
+            for dir in 0..16 {
+                let t = dir as f32 / 16.0 * std::f32::consts::TAU;
+                let mut d = 40.0;
+                while d < best {
+                    if crate::world::wild::height(seed, x + t.cos() * d, z + t.sin() * d) >= crate::world::SEA as f32 {
+                        best = d;
+                        break;
+                    }
+                    d += 40.0;
+                }
+            }
+            gaps.push(best);
+        }
+        gaps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let q = |f: f32| gaps[((gaps.len() - 1) as f32 * f) as usize];
+        assert!(q(1.0) < 700.0, "seed {seed}: land is never more than 700 blocks from far water");
+        println!("SEA seed {seed}: water {} of 300, land within median {:.0}, 90% {:.0}, 99% {:.0}, worst {:.0}", gaps.len(), q(0.5), q(0.9), q(0.99), q(1.0));
+    }
+}
+
 #[test]
 fn underground_is_the_same_wherever_and_whenever_it_is_worked_out() {
     use crate::blocks::*;
@@ -9372,7 +9531,7 @@ fn caves_ores_hollows_and_old_workings_are_found_at_their_depths() {
     println!("{all} blocks in {took:?}: {:.0} ns a block", took.as_nanos() as f64 / all as f64);
     let open = air as f32 / all as f32;
     assert!((0.02..0.14).contains(&open), "caves open {:.1}% of the ground", open * 100.0);
-    for (b, from, to) in [(COAL_ORE, -16, 96), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
+    for (b, from, to) in [(COAL_ORE, -64, 120), (COPPER_ORE, -48, 64), (IRON_ORE, -80, 32), (GOLD_ORE, -112, -24), (MOONSILVER_ORE, -124, -88)] {
         let at = found.get(&b).cloned().unwrap_or_default();
         assert!(at.len() > 20, "{}: {}", block(b).name, at.len());
         assert!(at.iter().all(|y| (from..=to).contains(y)), "{} outside {from} to {to}", block(b).name);
@@ -10319,7 +10478,7 @@ fn blocks_in_hand_are_cubes_tools_are_pictures_and_flames_glow() {
     let atlas = crate::textures::build(&mut images);
     // the chunks' own materials, as the game makes them
     let mut mats = Assets::<StandardMaterial>::default();
-    let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
+    let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
     app.insert_resource(atlas).insert_resource(images).insert_resource(blocks).insert_resource(mats).init_resource::<held::HeldLooks>().init_resource::<creatures::PartMaterials>().init_resource::<Assets<Mesh>>();
     let looks = app
         .world_mut()
@@ -11470,6 +11629,7 @@ fn everyone_in_bed_at_night_brings_the_morning() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
     app.world_mut().resource_mut::<Voxels>().place(at, crate::blocks::by_name("Blue bed").unwrap());
     let my_id = app.world().resource::<crate::net::Net>().my_id;
@@ -12215,6 +12375,7 @@ fn signs_pots_frames_and_shelves_hold_what_is_put_on_them() {
     app.add_plugins(MinimalPlugins);
     crate::sim(&mut app, crate::SEED);
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
     let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
     let (pot, sign, frame) = (at, at + IVec3::Z, at - IVec3::Z);
     {
@@ -12275,7 +12436,7 @@ fn a_server_can_keep_its_ores_to_itself() {
     assert_eq!(ores_in(&none), 0, "a guest's game makes no ores");
     let mut same = 0;
     plain.each(is_ore, |x, y, z, b| same += (keyed.get(x, y, z) == b) as i32);
-    assert!(same < ores_in(&plain) / 4, "the key moves them");
+    assert!(same < ores_in(&plain) / 4, "the key moves them: {same} of {} stayed", ores_in(&plain));
     // dig into the rock beside ores, and send the world as a guest gets it
     let mut w = crate::world::generate_with(crate::SEED, Some(0x5eed));
     assert!(w.secret_ores());
@@ -12449,15 +12610,15 @@ fn base_goals_chain_up_without_loops() {
 fn give_and_fly_parse_complete_and_check_who_may() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, host, picked, read, tab, Answer, Command, Player, Tab, Words};
-    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, cheats: true, everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, staff: true, cheats: true, everyone: true });
     assert_eq!(parse("/give ken Stone 5"), Some(Ok(Command::Give { to: "Ken".into(), item: "Stone".into(), n: 5 })));
     assert!(matches!(parse("/give"), Some(Err(_))));
     assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
     assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "Drew".into(), on: Some(false) })));
     assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
     let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, cheats: true, everyone: true };
-    let plain = Words { players: &names, op: false, owner: false, cheats: true, everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, cheats: true, everyone: true };
     // tab: one way finishes, many open the selector, ops' commands stay hidden
     assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
     assert_eq!(tab("/gi", &plain), Tab::Nothing);
@@ -12505,7 +12666,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, clock_of, host, read, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
     use crate::sky::{Kind, Season};
-    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, cheats: true, everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, staff: true, cheats: true, everyone: true });
     assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
     assert!(matches!(parse("/time"), Some(Err(_))));
     assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather { .. }))));
@@ -12544,8 +12705,8 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert!(ask(2, "Drew", "/season query").is_err());
     // tab
     let names = vec!["Ken".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, cheats: true, everyone: true };
-    let plain = Words { players: &names, op: false, owner: false, cheats: true, everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, cheats: true, everyone: true };
     assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
     assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
     assert_eq!(candidates("/season set w", &ops).1, ["winter"]);
@@ -13303,7 +13464,7 @@ fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
     pockets.give(planks, 30);
     pockets.give(stone, 5);
     app.world_mut().resource_mut::<crate::player::Me>().pockets = pockets;
-    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12, find: false, places: vec![] };
+    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12, find: false, places: vec![], readable: false };
     {
         let mut f = app.world_mut().resource_mut::<Focus>();
         f.panel = Some(panel);
@@ -13487,6 +13648,40 @@ fn the_pockets_are_not_reported_while_the_cursor_holds_something() {
     assert_eq!(reports(&mut app), 1, "and a change is reported again");
 }
 
+/// Laying part of a held stack in the crafting grid shows it only there:
+/// the rest goes where it's put, and nothing of it shows in the slots.
+#[test]
+fn grid_reserve_is_only_shown_in_the_grid() {
+    use crate::game::{pick_up, put_down};
+    use crate::items::{self, Slot, HOTBAR};
+    use crate::ui::Spot;
+    let t = items::of_block(crate::blocks::by_name("Planks").unwrap());
+    let (a, b) = (HOTBAR + 2, HOTBAR + 5);
+    for (a, b) in [(a, b), (b, a)] {
+        let mut me = crate::player::Me::default();
+        me.pockets.0[a] = Slot { thing: t, count: 10 };
+        let mut focus = crate::ui::Focus::default();
+        focus.craft_size = 2;
+        let total = |me: &crate::player::Me| me.pockets.count(t) + me.cursor.map_or(0, |c| c.1);
+        pick_up(&mut me, &mut focus, Spot::Slot(a), false);
+        for _ in 0..3 {
+            put_down(&mut me, &mut focus, Spot::Cell(0), true);
+            assert_eq!(total(&me), 10);
+        }
+        put_down(&mut me, &mut focus, Spot::Slot(b), false);
+        focus.pockets = me.pockets;
+        let shown = focus.shown();
+        assert_eq!(me.cursor, None);
+        assert_eq!(focus.cells[focus.cell_of(0)], (t, 3));
+        assert_eq!(shown.0[b].count, 7, "the rest is where it was put");
+        assert!(shown.0.iter().enumerate().all(|(i, s)| i == b || s.empty()), "nothing else shows it");
+        assert_eq!(total(&me), 10);
+        // closing the screen without crafting gives the grid back
+        focus.shut_grid();
+        assert_eq!(focus.shown().0.iter().map(|s| s.count).sum::<u32>(), 10);
+    }
+}
+
 /// Dragging with a button held: the right button leaves one in each square it
 /// passes, the left shares the stack out when it's let go. The pad's A and X
 /// do the same held down.
@@ -13596,6 +13791,7 @@ fn the_search_screen_lists_finds_narrows_them_and_answers() {
         slots: 0,
         find: true,
         places: vec!["Chest, 3 blocks east".into(), "Crate, 5 blocks north, 2 up".into(), "Barrel, right here".into()],
+        readable: false,
     };
     {
         let mut f = app.world_mut().resource_mut::<Focus>();
@@ -13706,6 +13902,30 @@ fn breaking_under_or_beside_water_lets_it_in() {
     v.set(IVec3::new(9, 12, 9), SAND);
     v.place(IVec3::new(9, 12, 9), AIR);
     assert!(v.flood_after_break(IVec3::new(9, 12, 9)).is_empty());
+}
+
+#[test]
+fn sand_and_gravel_fall_when_the_block_under_them_goes() {
+    use crate::blocks::{AIR, GRAVEL, SAND, STONE};
+    let mut v = Voxels::empty(1);
+    let c = |y| IVec3::new(5, y, 5);
+    for y in 10..=16 {
+        v.set(c(y), AIR);
+    }
+    v.set(c(10), STONE);
+    v.set(c(11), STONE);
+    v.set(c(12), SAND);
+    v.set(c(13), GRAVEL);
+    v.place(c(11), AIR);
+    let done = v.settle_falling(c(11));
+    assert!(!done.is_empty());
+    assert_eq!((v.at(c(11)), v.at(c(12)), v.at(c(13))), (SAND, GRAVEL, AIR));
+    // nothing more to drop
+    assert!(v.settle_falling(c(11)).is_empty());
+    // sand put down over a gap falls too
+    v.set(c(15), SAND);
+    v.settle_falling(c(15));
+    assert_eq!((v.at(c(15)), v.at(c(13))), (AIR, SAND));
 }
 
 #[test]
@@ -15196,7 +15416,7 @@ fn a_hidden_ore_reads_as_rock_until_its_dug_out() {
 fn the_host_refuses_every_ops_command_to_everyone_else() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{host, Player};
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, vouched: op, ..Default::default() };
     let here = [at(1, "Ken", true), at(2, "Drew", false), at(3, "Cy", false)];
     let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), crate::commands::Asked { who: Speaker { id, name, young: false }, text: line, here: &here, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
     let example = |word: &str| {
@@ -15231,6 +15451,124 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
         assert!(refused.starts_with("Only "), "{l}: {refused}");
         assert!(!said(1, "Ken", &l).is_err_and(|e| e.starts_with("Only ") || e.contains("expected")), "{l} is a real line, for an op");
     }
+}
+
+/// A Potluck developer's powers come from the market's word for this very
+/// world and the player it names, reach past ops and cheats, end by
+/// themselves, and leave no op behind.
+#[test]
+fn only_the_markets_word_makes_a_potluck_developer() {
+    use crate::hosting::{now, Rules};
+    use crate::net::{self, Event, Msg, Net};
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    home();
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let sign = |key: &ed25519_dalek::SigningKey, body: serde_json::Value| {
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let text = body.to_string();
+        format!("{}.{}", b64.encode(&text), b64.encode(key.sign(text.as_bytes()).to_bytes()))
+    };
+    let here = "world.example.org";
+    let pass = |handle: &str, aud: &str, staff: bool| sign(&key, serde_json::json!({ "handle": handle, "name": handle, "aud": aud, "exp": now() + 300, "staff": staff }));
+    let rules = Rules { max_players: 8, address: here.into(), market_key: Some(base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes())), ..Default::default() };
+    assert_eq!(rules.vouches(&pass("Ada", here, true), Some("ada")), Ok(true));
+    // not without the market saying so, for somebody else, in another world or nowhere
+    assert_eq!(rules.vouches(&pass("ada", here, false), Some("ada")), Ok(false));
+    assert_eq!(rules.vouches(&pass("ada", here, true), Some("bo")), Ok(false));
+    assert_eq!(rules.vouches(&pass("ada", here, true), None), Ok(false));
+    assert!(rules.vouches(&pass("ada", "evil.example.org", true), Some("ada")).is_err());
+    assert!(rules.vouches(&pass("ada", "", true), Some("ada")).is_err());
+    let other = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    assert!(rules.vouches(&sign(&other, serde_json::json!({ "handle": "ada", "name": "ada", "aud": here, "exp": now() + 300, "staff": true })), Some("ada")).is_err());
+    assert!(Rules { address: String::new(), ..rules.clone() }.vouches(&pass("ada", "evil.example.org", true), Some("ada")).is_err(), "a world with no address can't tell");
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules }).unwrap();
+    app.world_mut().resource_mut::<Net>().cheats = false;
+    type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
+    let join = |handle: &str| -> Line {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: handle.into(), protocol: net::PROTOCOL, pass: Some(pass(handle, here, false)), young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        (to, rx)
+    };
+    fn until<T>(app: &mut App, l: &Line, what: &str, fits: impl Fn(Event) -> Option<T>) -> T {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(got) = l.1.try_iter().filter_map(net::decode).find_map(&fits) {
+                return got;
+            }
+        }
+        panic!("never heard: {what}");
+    }
+    let welcome = |e| if let Event::Msg(_, Msg::Welcome { id, .. }) = e { Some(id) } else { None };
+    let toast = |has: &'static str| move |e| if let Event::Msg(_, Msg::Toast(t)) = e { t.contains(has).then_some(t) } else { None };
+    let staff = |on: bool| move |e| matches!(e, Event::Msg(_, Msg::Do(crate::commands::Do::Staff(s))) if s == on).then_some(());
+    let says = |l: &Line, line: &str| l.0.send(net::frame_msg(&Msg::Command(line.into(), 0.0))).unwrap();
+    let vouch = |l: &Line, pass: String| l.0.send(net::frame_msg(&Msg::Vouch { pass })).unwrap();
+
+    let (ada, bo) = (join("ada"), join("bo"));
+    let ada_id = until(&mut app, &ada, "ada's welcome", welcome);
+    let bo_id = until(&mut app, &bo, "bo's welcome", welcome);
+    says(&ada, "/staff on looking");
+    until(&mut app, &ada, "no word yet", toast("Only Potluck developers"));
+    // somebody else's pass is no use
+    vouch(&bo, pass("ada", here, true));
+    says(&bo, "/staff on looking");
+    until(&mut app, &bo, "not bo's", toast("Only Potluck developers"));
+    vouch(&ada, pass("ada", "evil.example.org", true));
+    until(&mut app, &ada, "another world's", toast("don't work here"));
+    vouch(&ada, pass("ada", here, true));
+    says(&ada, "/time set noon");
+    until(&mut app, &ada, "nothing until it's on", toast("Only ops"));
+    says(&ada, "/staff on Somebody is flooding the Green");
+    until(&mut app, &ada, "the powers", staff(true));
+    // cheats are off here, and making an op is the owner's
+    says(&ada, "/time set noon");
+    until(&mut app, &ada, "the time", toast("6000"));
+    says(&ada, "/op bo");
+    until(&mut app, &ada, "bo's an op", toast("bo is an op"));
+    // a mode kept by a developer makes no op of them
+    says(&ada, "/gamemode survival ada");
+    until(&mut app, &ada, "the mode", |e| matches!(e, Event::Msg(_, Msg::Powers { op: true, kept: Some(true) })).then_some(()));
+    // the market takes its word back
+    vouch(&ada, pass("ada", here, false));
+    until(&mut app, &ada, "the end", staff(false));
+    says(&ada, "/deop bo");
+    until(&mut app, &ada, "nothing's left", toast("Only"));
+    let net = app.world().resource::<Net>();
+    assert!(net.remote_players().iter().all(|p| p.staff.is_none() && p.op == (p.id == bo_id)) && !net.op_of(ada_id));
+    let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
+    let found = log.look(crate::cmdlog::Find { command: Some("time".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap();
+    assert!(found.iter().any(|(who, _)| who.contains("ada")), "{found:?}");
+}
+
+/// A developer's powers are the owner's and more, but for younger players:
+/// only the world's own host moves them or goes to them.
+#[test]
+fn a_potluck_developer_may_do_everything_but_move_younger_players() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{host, Answer, Asked, Player};
+    let at = |id: u32, name: &str| Player { id, name: name.into(), ..Default::default() };
+    let here = [Player { staff: true, trips: (false, true), ..at(1, "Ada") }, Player { op: true, ..at(2, "Bo") }, Player { young: true, ..at(3, "Cy") }, Player { op: true, ..at(4, "Ken") }];
+    let ask = |text: &str| host(&mut Chat::default(), Asked { who: Speaker { id: 1, name: "Ada", young: false }, text, here: &here, owner: Some(4), cheats: false, block: &|_| None, chat: true, now: 0.0 });
+    for line in ["/kick Bo", "/ban Bo", "/deop Bo", "/op Cy", "/give @a Stone", "/tp Bo Ken", "/tp Ken", "/time set noon", "/log", "/staff off", "/heal Cy"] {
+        assert!(ask(line).is_ok(), "{line}: {:?}", ask(line));
+    }
+    assert!(ask("/kick Ken").unwrap_err().contains("Ken's world"));
+    for line in ["/tp Cy", "/tp Cy Bo", "/tp Bo Cy", "/msg Cy hello"] {
+        assert!(ask(line).is_err(), "{line}");
+    }
+    assert!(ask("/staff on").is_err(), "it takes a reason");
+    assert!(matches!(ask("/gamemode survival").unwrap().as_slice(), [Answer::Own { .. }]));
 }
 
 /// `/kick`, `/ban` and `/pardon` over real connections: whoever's sent off
@@ -15355,5 +15693,41 @@ fn what_ops_write_on_others_screens_follows_chats_rules() {
             own(what, Here { chat: &mut chat, settings: &mut settings, me: &mut me, fly: false, now: 0.0 });
         }
         assert_eq!((me.stage.card.is_some(), chat.lines.len()), (!muted, usize::from(!muted)));
+    }
+}
+
+#[test]
+fn morning_mist_gathers_in_woods_and_burns_off() {
+    use crate::render::mist_in;
+    assert!(mist_in(0.38, 1.0) > 0.3, "deep woods are misty in the morning");
+    assert_eq!(mist_in(0.38, 0.0), 0.0, "open ground has none");
+    assert_eq!(mist_in(0.6, 1.0), 0.0);
+    assert_eq!(mist_in(0.0, 1.0), 0.0);
+    assert!(mist_in(0.3, 1.0) > mist_in(0.5, 1.0));
+}
+
+/// Prints each ore's share of the stone, by seed and for the first few
+/// blocks under the ground: `cargo test -p potluck --lib ore_shares -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn ore_shares() {
+    use crate::blocks::*;
+    use crate::underground::carve;
+    let ores = [COAL_ORE, COPPER_ORE, IRON_ORE, GOLD_ORE, CRYSTAL_ORE, MOONSILVER_ORE];
+    for seed in [1u32, 26, 77, 1234] {
+        for (label, lo, hi) in [("shallow -10..40", -10, 40), ("all -127..60", -127, 60)] {
+            let mut n = [0u32; 6];
+            let mut stone = 0u32;
+            for z in 0..192 {
+                for x in 0..192 {
+                    for y in lo..=hi {
+                        let b = carve(seed, x, y, z, 64, STONE);
+                        if b == STONE { stone += 1; }
+                        if let Some(i) = ores.iter().position(|o| *o == b) { n[i] += 1; stone += 1; }
+                    }
+                }
+            }
+            println!("seed {seed} {label}: stone {stone} coal {} copper {} iron {} gold {} crystal {} moonsilver {}", n[0], n[1], n[2], n[3], n[4], n[5]);
+        }
     }
 }

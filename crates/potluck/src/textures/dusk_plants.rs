@@ -6,11 +6,11 @@
 
 use bevy::math::Vec2;
 
-use super::{hex, leaf_mix, ramp, shade, tuft_in, Canvas, Tex};
+use super::{hex, ramp, shade, tuft_in, Canvas, Tex};
 use crate::noise::{seed_of, Rng};
 
-const COPPER: &[u32] = &[0x4e180a, 0x6e260e, 0x904012, 0xb05818, 0xcc7222, 0xe29032, 0xf2b04a];
-const AMBER: &[u32] = &[0x6a3a0c, 0x8e5412, 0xb4701a, 0xd28e26, 0xeab03c, 0xf8d066];
+pub(super) const COPPER: &[u32] = &[0x4e180a, 0x6e260e, 0x904012, 0xb05818, 0xcc7222, 0xe29032, 0xf2b04a];
+pub(super) const AMBER: &[u32] = &[0x6a3a0c, 0x8e5412, 0xb4701a, 0xd28e26, 0xeab03c, 0xf8d066];
 const EMBER: &[u32] = &[0x6a1406, 0xa0260a, 0xd84212, 0xff6a20, 0xff9a40, 0xffc878, 0xffecb8];
 const STALK: &[u32] = &[0x2a1a14, 0x3e2a1e, 0x56402a];
 const LILY_LEAF: &[u32] = &[0x1e2a40, 0x2a3c5a, 0x384f74, 0x48648e];
@@ -101,7 +101,6 @@ fn starglass() -> Tex {
 /// The Long Dusk's plants and starglass.
 pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
     vec![
-        ("duskwood_leaves", leaf_mix("duskwood_leaves", &[(COPPER, 0.6), (AMBER, 0.4)], 340, (5.0, 8.0), false, 0.0)),
         ("ember_fruit", ember_fruit()),
         ("lamp_lily", lamp_lily()),
         ("sunreed", tuft_in("sunreed", 26, (28.0, 60.0), 8, REED)),

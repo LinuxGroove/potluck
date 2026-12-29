@@ -68,6 +68,9 @@ pub enum Done {
     Merged { id: String, suggestion: i64, code: String, version: u32, files: BTreeMap<String, String> },
     /// A pass for joining a server, or None when the market couldn't give one.
     Pass { address: String, pass: Option<String> },
+    /// A pass that says whether they're a Potluck developer, for the world
+    /// they were in, and the command waiting for it.
+    Vouch { pass: Option<String>, world: String, line: String },
     /// What the market says of video creators (`video`).
     Video(crate::video::News),
     /// The market's server list.
@@ -1284,6 +1287,13 @@ impl ShareJobs {
         });
     }
 
+    /// The market's word on whether this player is a Potluck developer, on a
+    /// pass for the world they're in, and the `/staff on` waiting for it.
+    pub fn vouch(&self, who: &Who, world: &str, line: String) {
+        let world = world.to_string();
+        self.run(who, move |c| Done::Vouch { pass: c.market("POST", "/api/pass", Some(json!({ "server": world, "own_name": true, "staff": true }))).ok().and_then(|v| v["pass"].as_str().map(str::to_string)), world: world.clone(), line });
+    }
+
     /// What the market says of this player as a video creator, after going
     /// incognito or not (and with a new name) when `mask` says so.
     pub fn video(&self, who: &Who, mask: Option<(bool, bool)>) {
@@ -2007,7 +2017,7 @@ pub fn launch_ping(server: &str) {
 #[cfg(test)]
 mod sign_in_tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::io::{BufRead, Read, Write};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
@@ -2020,7 +2030,16 @@ mod sign_in_tests {
             for mut c in l.incoming().flatten() {
                 let n = count.fetch_add(1, Ordering::SeqCst) + 1;
                 std::thread::spawn(move || {
-                    let _ = c.read(&mut [0u8; 4096]);
+                    // the whole request: closing with some unread drops the connection
+                    let mut from = std::io::BufReader::new(&c);
+                    let (mut line, mut long) = (String::new(), 0);
+                    while from.read_line(&mut line).is_ok_and(|n| n > 2) {
+                        if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                            long = n.trim().parse().unwrap();
+                        }
+                        line.clear();
+                    }
+                    let _ = from.read_exact(&mut vec![0u8; long]);
                     std::thread::sleep(Duration::from_millis(200));
                     let body = json!({ "token": format!("t{n}") }).to_string();
                     let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());

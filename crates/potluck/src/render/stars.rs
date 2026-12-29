@@ -22,7 +22,7 @@ use crate::player::{MainCamera, Me};
 const STARS: usize = 2600;
 const BAND: usize = 1800;
 /// How far off they are: past the open sea where the atmosphere draws the
-/// sky, and inside Low's dome (870) where it doesn't.
+/// sky, and inside Low's dome where it doesn't.
 const FAR: f32 = 16_000.0;
 const INSIDE_DOME: f32 = 600.0;
 /// A star's size across, as an angle (radians): the faintest about two

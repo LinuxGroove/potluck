@@ -28,6 +28,8 @@ pub enum Gate {
     World,
     /// The one whose world it is.
     Owner,
+    /// A Potluck developer, by the market's word.
+    Staff,
 }
 
 /// What reading a line needs to know of the world it's typed in.
@@ -275,6 +277,8 @@ pub struct Listed {
     pub also: &'static [&'static str],
     /// Only for whoever runs the world.
     pub gated: bool,
+    /// Only for Potluck developers.
+    pub staff: bool,
     /// Only where the world has cheats on.
     pub cheat: bool,
     /// Its lines of `/help`, as someone who may do everything sees them.
@@ -323,7 +327,7 @@ impl<R> Tree<R> {
                 if lines.is_empty() {
                     lines.push(Help { how: join(&format!("/{}", n.label()), n.ways(&Anything, true)), what: "", gated: n.gated() });
                 }
-                Listed { name: n.label(), also: if let What::Word(_, o) = n.what { o } else { &[] }, gated: n.gated(), cheat: n.cheat, lines }
+                Listed { name: n.label(), also: if let What::Word(_, o) = n.what { o } else { &[] }, gated: n.gated(), staff: n.gate == Gate::Staff, cheat: n.cheat, lines }
             })
             .collect()
     }
