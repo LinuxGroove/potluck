@@ -197,3 +197,45 @@ fn writing_a_command_costs_little() {
     assert!(each < 20_000.0, "{each:.0} us");
     fs::remove_dir_all(w).unwrap();
 }
+
+/// What commands changed is kept with the log: there when it's opened again,
+/// gone for the ones the world lost, and let go after a month.
+#[test]
+fn what_commands_changed_is_kept_a_month() {
+    use crate::commands::undo::Undo;
+    let w = folder("undos");
+    let ken = Person::new("Ken", None);
+    let run = |log: &CommandLog, undid: Vec<u64>| {
+        let id = log.start(&sent("Ken", "/fill", true, &[])).unwrap();
+        log.keep_undo(id, &ken, &Undo::new(Default::default(), undid.clone())).unwrap();
+        log.finish_undo(id, ok(), undid);
+        id
+    };
+    let log = CommandLog::server(w.clone());
+    assert_eq!((run(&log, vec![]), run(&log, vec![]), run(&log, vec![1])), (1, 2, 3));
+    let state = |log: &CommandLog| log.undos().iter().map(|u| (u.id, u.is_undo, u.undone)).collect::<Vec<_>>();
+    assert_eq!(state(&log), [(3, true, false), (2, false, false), (1, false, true)]);
+    assert!(look(&log, Find { id: Some("1".into()), ..Default::default() })[0].contains("undone by #3"));
+    saved(&w);
+    assert_eq!(run(&log, vec![3]), 4);
+    assert_eq!(state(&log), [(4, true, false), (3, true, true), (2, false, false), (1, false, false)]);
+    let all = look(&log, Find::default());
+    assert!(all.iter().any(|l| l.contains("undid #1") && l.contains("undone by #4")), "{all:?}");
+    assert!(look(&log, Find { id: Some("1".into()), ..Default::default() }).iter().all(|l| !l.contains("undone")));
+    drop(log);
+    // stopped before it was saved: the last one's gone with what it did
+    let log = CommandLog::server(w.clone());
+    run(&log, vec![]);
+    assert_eq!(log.undos().iter().map(|u| u.id).collect::<Vec<_>>(), [5, 3, 2, 1]);
+    assert_eq!(log.undos()[1..].iter().map(|u| u.undone).collect::<Vec<_>>(), [false, false, true], "3 stands again, so 1 is undone");
+    // an old one goes when the log's tidied
+    let dir = w.join(FOLDER);
+    let old = Undoes { id: 9, by: 1, at: crate::hosting::now() - (KEEP_UNDO_DAYS + 2) * 86400, is_undo: false, undone: false };
+    std::fs::write(dir.join(UNDO).join(old.file()), b"").unwrap();
+    tidy(dir, crate::hosting::now().div_euclid(86400));
+    let t = std::time::Instant::now();
+    while log.undos().iter().any(|u| u.id == 9) && t.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(log.undos().iter().all(|u| u.id != 9));
+}

@@ -467,6 +467,14 @@ Older days are compressed. As an estimate, 100 players each running a command a 
 
 Several commands undone at once go newest first.
 
+**What came out of building it:** blocks first (`/setblock`, `/fill`), since those do the most harm. The other rows of the table come with their commands.
+
+- All of someone's is `/undo by=NAME since=1h`, written as `/log`'s filters are, at most 50 commands at once.
+- A command's blocks change over several frames, 3 ms of each at most, and its log entry ends when they're done.
+- What was there is kept in the world's `commands/undo/`, a file a command, for 30 days. When the world goes back to its last save, the files of the commands it lost go too.
+- Undoing an undo makes the first command stand again, and it can be undone again.
+- A hidden ore that a `/fill` took is kept and put back, but never counted in what's said.
+
 **How it's noted.** While a command runs, the world holds its log number. `Voxels::set` already notes changes for mini game areas, and would note them here in the same way, as do pockets, scores, tags, data and creatures. A large `/fill` is packed by column. Changes a creation makes later *because* of a command (water flowing, fire spreading from `/setblock fire`) aren't linked to it.
 
 For anything too tangled to undo, LinuxGroove's servers can go back to a fleet backup, which loses everyone's work since then. The log shows which backup is the last good one.

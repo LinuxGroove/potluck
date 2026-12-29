@@ -318,6 +318,10 @@ pub struct Chat {
     pub broadcasts: Vec<String>,
     /// What's being looked for in the command log, and for whom.
     pub looking: Vec<Looking>,
+    /// Commands still changing blocks, the oldest first (the host's), and
+    /// what `/undo` has shown to whom.
+    pub work: VecDeque<crate::commands::undo::Work>,
+    pub undoing: HashMap<u32, crate::commands::undo::Shown>,
 }
 
 /// Someone waiting for what `/log` finds.
@@ -365,6 +369,8 @@ impl Default for Chat {
             console_replies: vec![],
             broadcasts: vec![],
             looking: vec![],
+            work: VecDeque::new(),
+            undoing: HashMap::new(),
         }
     }
 }
@@ -378,6 +384,12 @@ pub struct Speaker<'a> {
 }
 
 impl Chat {
+    /// Tests send more commands than anyone could type.
+    #[cfg(test)]
+    pub fn ran_nothing(&mut self) {
+        self.ran.clear();
+    }
+
     /// The host's word on a line a player asked to say: the line, or why not.
     pub fn hear(&mut self, who: Speaker, say: Say, allowed: bool, now: f64) -> Result<Line, String> {
         if !allowed {
@@ -536,7 +548,7 @@ pub fn run(
     mut scripts: ResMut<crate::script::Scripts>,
     mut clock: ResMut<crate::render::Clock>,
     log: Res<crate::cmdlog::CommandLog>,
-    voxels: Res<crate::world::Voxels>,
+    mut voxels: ResMut<crate::world::Voxels>,
 ) {
     let now = time.elapsed_secs_f64();
     // a new world starts its chat afresh
@@ -547,6 +559,9 @@ pub fn run(
         chat.ran.clear();
         chat.staff = false;
         chat.vouch.clear();
+        // what a command had done by then is in the world that was left
+        chat.work.drain(..).for_each(|w| drop(w.end()));
+        chat.undoing.clear();
     }
     if chat.staff && now >= chat.vouch_at {
         chat.vouch_at = now + crate::commands::VOUCH_AGAIN;
@@ -606,6 +621,7 @@ pub fn run(
             if let Some((_, line)) = &console {
                 asked.push((CONSOLE, if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) }, 0.0));
             }
+            let console_line = console.as_ref().map(|c| c.0);
             let toasts_before = toasts.0.len();
             for (pid, line, pitch) in asked {
                 let console = pid == CONSOLE;
@@ -635,14 +651,34 @@ pub fn run(
                     }
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now };
+                let by = person(pid);
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, jobs: vec![], undid: vec![] };
                 match said {
                     Ok((lines, refused, entry)) => {
                         let done = hands.each(pid, lines, refused);
-                        entry.end(&log, done);
+                        let (jobs, undid) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.undid));
+                        match entry {
+                            // it isn't over until its blocks are changed
+                            Entry::Started(id) if !jobs.is_empty() => {
+                                let console = console_line.filter(|_| pid == CONSOLE);
+                                chat.work.push_back(crate::commands::undo::Work::new(id, log.clone(), by, pid, console, done, jobs, undid));
+                            }
+                            entry => entry.end(&log, done),
+                        }
                     }
                     Err(why) if why.is_empty() => {}
                     Err(why) => hands.tell(pid, why),
+                }
+            }
+            // blocks change a little at a time, one command after another
+            if chat.work.front_mut().is_some_and(|w| w.step(&mut voxels)) {
+                let w = chat.work.pop_front().unwrap();
+                let (who, line) = (w.who, w.console);
+                let text = w.end();
+                match line {
+                    Some(n) => chat.console_replies.push((n, text)),
+                    None if me.is_some() && who == net.my_id => toasts.push(text),
+                    None => net.tell(who, &text),
                 }
             }
             // what's been found in the command log goes to whoever asked
@@ -683,7 +719,7 @@ pub fn run(
                 let from = toasts_before.min(toasts.0.len());
                 let said: Vec<String> = toasts.0.drain(from..).map(|(t, _)| t).collect();
                 // one that's looking in the log answers when it's found
-                let later = chat.looking.iter().any(|l| l.console == Some(n)) || chat.console_replies.iter().any(|r| r.0 == n);
+                let later = chat.work.iter().any(|w| w.console == Some(n)) || chat.looking.iter().any(|l| l.console == Some(n)) || chat.console_replies.iter().any(|r| r.0 == n);
                 if !later {
                     chat.console_replies.push((n, if said.is_empty() { "Done.".into() } else { said.join("\n") }));
                 }

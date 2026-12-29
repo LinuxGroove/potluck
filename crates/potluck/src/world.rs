@@ -232,6 +232,8 @@ pub struct Voxels {
     pub ores: Option<u32>,
     /// Mini games' areas and what changed in them (`arena`), not saved.
     pub arena: crate::arena::Arena,
+    /// While a command changes blocks: what was there, for `/undo`.
+    pub noting: Option<crate::commands::undo::Noting>,
 }
 
 /// The next `Voxels::id`.
@@ -244,6 +246,7 @@ impl Voxels {
         Self {
             seed,
             ores: Some(0),
+            noting: None,
             slots: Vec::new(),
             free: Vec::new(),
             index: HashMap::new(),
@@ -394,6 +397,14 @@ impl Voxels {
         }
         if self.arena.watches(p) {
             self.arena.note(p, was);
+        }
+        if self.noting.is_some() {
+            let quiet = self.secret_ores() && self.shown(p) == Some(id);
+            let held = self.notes.get(&p).cloned();
+            if let Some(n) = &mut self.noting {
+                n.cells.push(crate::commands::undo::Cell { p, was, now: id, quiet });
+                n.held.extend(held.map(|h| (p, h)));
+            }
         }
         self.apply(p, id);
         self.changes.push((p, id));
