@@ -32,6 +32,15 @@ The market is a separate service, and its code is private (`LinuxGroove/potluck-
 
 The list is the market's route table when this was written; the reference client is what decides what a call means.
 
+## Potluck developers
+
+`/staff on REASON` in a world needs the market's word that whoever typed it is a Potluck developer (docs/commands-plan.md, section 5).
+
+- **`POST /api/pass`** takes an optional `staff: true` beside `server`. The pass for that server then carries `"staff": true` if the account is a Potluck developer's. It never does for an empty `server`, a banned or younger player's account, or someone playing incognito. Without the request a developer's pass is like anyone's, so the servers they join don't hear who they are.
+- **For a world shared from home** `server` is `p2p:<the host's key>`. Such a pass opens no door (it names no `peer`): the host reads only `staff` from it, for a player who's in already.
+- **A pass without `staff` grants nothing.** That covers an older market and any account that isn't a developer's.
+- **Who they are** is kept on the market and given only by `potluck-share developer NAME on|off` on its own machine. Moderators and the web pages can't change it.
+
 ## Web maps
 
 A fleet node draws each of its worlds from above (`webmap.rs`, tiles of 256 x 256 pixels, zoom 0 a pixel a block up to zoom 4; the surface only) and sends the tiles to the market, which serves them on the public map page (docs/public-maps-plan.md). A world's `map = false` in `server.toml` keeps it off.
@@ -58,7 +67,7 @@ The game's tests that need a market don't start one in their own process. They r
 potluck-share test-market [--run ID] [--forgejo URL --forgejo-token TOKEN] [--relay URL --relay-token TOKEN]
 ```
 
-It starts on a free port on this machine with a throwaway PostgreSQL (the test cluster in `testpg`, which stops when the market does), dev accounts on and no invite needed, and prints one line, `READY <address>`, then serves until it is killed. With `--forgejo` it also seeds the base creations. A few extra calls exist **only in this mode** under `/test/` (POST, JSON): `ensure_account`, `account`, `add_server`, `recovery_code`, `recovery_made`, `devices`, `rename_device`, `unlink`, `new_code`, `jam_fixture`, `jam_entries`. They let a test set up or look at something the market keeps behind its API. A live market doesn't have them.
+It starts on a free port on this machine with a throwaway PostgreSQL (the test cluster in `testpg`, which stops when the market does), dev accounts on and no invite needed, and prints one line, `READY <address>`, then serves until it is killed. With `--forgejo` it also seeds the base creations. A few extra calls exist **only in this mode** under `/test/` (POST, JSON): `ensure_account`, `account`, `add_server`, `recovery_code`, `recovery_made`, `devices`, `rename_device`, `unlink`, `new_code`, `developer`, `jam_fixture`, `jam_entries`. They let a test set up or look at something the market keeps behind its API. A live market doesn't have them.
 
 The tests find the program in **`POTLUCK_TEST_MARKET_BIN`**. When it isn't set they print `skipped` and pass, so a clone of this repository with no access to the market's code builds and passes its tests. The market's own repository builds the program, sets the variable and runs these tests against its build, at the commit of this repository it pins and again against this repository's `main` each night. A change to a call in the table above, or to `/test/`, is therefore two pull requests: this file and the game first, then the market, with the market deployed before a game build that needs it is released.
 

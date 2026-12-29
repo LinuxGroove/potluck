@@ -144,6 +144,10 @@ impl Hands<'_> {
                 self.net.set_fly(who, allowed);
                 Done::all(1)
             }
+            Answer::Staff { who, on } => {
+                self.net.set_staff(who, on);
+                Done::all(1)
+            }
             // read on another thread: `chat::run` shows it when it's found
             Answer::Log { who, find } => {
                 self.chat.looking.push(crate::chat::Looking { who, console: None, found: std::sync::Mutex::new(self.log.look(find)) });

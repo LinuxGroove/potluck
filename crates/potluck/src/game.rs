@@ -3379,6 +3379,17 @@ pub fn share_results(
                     Err(e) => focus.status = format!("Couldn't join {address}: {e}"),
                 }
             }
+            // for the world they're in still, or not at all
+            Done::Vouch { world, .. } if net.pass_for() != Some(&world) => {}
+            Done::Vouch { pass, line, .. } => {
+                match pass {
+                    Some(pass) => net.vouch(pass),
+                    None => toasts.push("The market couldn't be reached to say who you are."),
+                }
+                if !line.is_empty() {
+                    net.command(&line);
+                }
+            }
             Done::Video(news) => crate::video::heard(news, &mut focus, &mut acts),
             Done::Official(None) => focus.status = "This market has no official server right now.".into(),
             Done::Official(Some((address, name))) => {

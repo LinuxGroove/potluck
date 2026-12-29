@@ -535,6 +535,9 @@ pub struct Pass {
     /// Nobody may write to them alone or teleport to them.
     #[serde(default)]
     pub quiet: bool,
+    /// A Potluck developer. Only on a pass asked for with `staff`.
+    #[serde(default)]
+    pub staff: bool,
 }
 
 pub fn now() -> i64 {
@@ -654,13 +657,29 @@ impl Rules {
         Err(format!("This world is closed for maintenance{when}.{note}"))
     }
 
-    /// The party a pass speaks for, when it's a good one.
+    /// Whether this pass says that the player here with this handle is a
+    /// Potluck developer. It has to be for this very world: one with no
+    /// address of its own can't tell a pass a stranger's server was given
+    /// from its own, so it takes none.
+    pub fn vouches(&self, pass: &str, handle: Option<&str>) -> Result<bool, &'static str> {
+        let key = self.market_key.as_ref().ok_or("this world has no market")?;
+        if self.address.is_empty() {
+            return Err("this world has no address for the market to go by");
+        }
+        let p = Pass::open(pass, key, &self.address)?;
+        if p.aud.is_empty() {
+            return Err("that pass is for no world");
+        }
+        Ok(p.staff && !p.young && !p.quiet && handle.is_some_and(|h| h.eq_ignore_ascii_case(&p.handle)))
+    }
+
     /// Whether the market says to keep others' private messages and
     /// teleports away from whoever brought this pass.
     pub fn quiet(&self, pass: Option<&str>) -> bool {
         pass.zip(self.market_key.as_ref()).and_then(|(p, k)| Pass::open(p, k, &self.address).ok()).is_some_and(|p| p.quiet)
     }
 
+    /// The party a pass speaks for, when it's a good one.
     pub fn party(&self, pass: Option<&str>) -> Option<crate::seats::Party> {
         let p = Pass::open(pass?, self.market_key.as_ref()?, &self.address).ok()?;
         crate::seats::Party::new(&p.party, p.seats)

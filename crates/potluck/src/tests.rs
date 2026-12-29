@@ -1642,6 +1642,11 @@ impl TestMarket {
     fn add_server(&self, handle: &str, name: &str) -> String {
         self.call("add_server", serde_json::json!({ "handle": handle, "name": name }))["token"].as_str().unwrap().to_string()
     }
+    /// Makes an account a Potluck developer's, or not; false from a market
+    /// that doesn't know of them yet.
+    fn developer(&self, handle: &str, on: bool) -> bool {
+        ureq::post(format!("{}/test/developer", self.url)).header("content-type", "application/json").send(serde_json::json!({ "handle": handle, "on": on }).to_string()).is_ok()
+    }
     /// The account with this handle, if there is one.
     fn account(&self, handle: &str) -> Option<serde_json::Value> {
         let a = self.call("account", serde_json::json!({ "handle": handle }));
@@ -1801,7 +1806,7 @@ fn shores_get_foam() {
 /// and a creation's board on the server reaches the creation's page.
 #[test]
 fn a_listed_server_lets_in_who_the_market_vouches_for() {
-    use crate::hosting::{Join, Rules};
+    use crate::hosting::{Join, Pass, Rules};
     use crate::net::{self, Event, Msg};
     use crate::share::{Done, MarketLink, ShareJobs, Who};
     home();
@@ -1854,6 +1859,21 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     assert!(why.contains("signed in"), "{why}");
     jobs.pass(&bo, "ws://elsewhere.example.org");
     let Done::Pass { pass: elsewhere, .. } = done(&jobs, "a pass for another server") else { panic!("not a pass") };
+    // a Potluck developer's pass says so once the market's own machine has
+    let rules = crate::hosting::Rules { address: address.clone(), market_key: Some(crate::share::MarketLink::new(&market, "").key().unwrap()), ..Default::default() };
+    let handle = Pass::open(pass.as_deref().unwrap(), rules.market_key.as_ref().unwrap(), &address).unwrap().handle;
+    let vouched = || {
+        jobs.vouch(&bo, &address, "/staff on looking".into());
+        let Done::Vouch { pass: Some(pass), line, .. } = done(&jobs, "the market's word on Bo") else { panic!("no word") };
+        assert_eq!(line, "/staff on looking");
+        rules.vouches(&pass, Some(&handle)).unwrap()
+    };
+    assert!(!vouched());
+    if mkt.developer(&handle, true) {
+        assert!(vouched());
+        mkt.developer(&handle, false);
+        assert!(!vouched());
+    }
     let why = knock(elsewhere, "Bo").expect_err("a pass for another server doesn't open this one");
     assert!(why.contains(&address), "it says which address to use: {why}");
 
@@ -7256,7 +7276,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
 fn slash_commands_read_what_players_type() {
     use crate::commands::{Command, Coord};
     let names: Vec<String> = ["Ken", "Ken V", "Kaden", "Bo", "bo"].map(String::from).to_vec();
-    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, cheats: true, everyone });
+    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, staff: true, cheats: true, everyone });
     let ok = |t: &str| parse(t, false).unwrap().unwrap();
     let err = |t: &str| parse(t, true).unwrap().unwrap_err().to_string();
     assert!(parse("hello / goodbye", false).is_none(), "a line, not a command");
@@ -12590,15 +12610,15 @@ fn base_goals_chain_up_without_loops() {
 fn give_and_fly_parse_complete_and_check_who_may() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, host, picked, read, tab, Answer, Command, Player, Tab, Words};
-    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, cheats: true, everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, staff: true, cheats: true, everyone: true });
     assert_eq!(parse("/give ken Stone 5"), Some(Ok(Command::Give { to: "Ken".into(), item: "Stone".into(), n: 5 })));
     assert!(matches!(parse("/give"), Some(Err(_))));
     assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
     assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "Drew".into(), on: Some(false) })));
     assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
     let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, cheats: true, everyone: true };
-    let plain = Words { players: &names, op: false, owner: false, cheats: true, everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, cheats: true, everyone: true };
     // tab: one way finishes, many open the selector, ops' commands stay hidden
     assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
     assert_eq!(tab("/gi", &plain), Tab::Nothing);
@@ -12646,7 +12666,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, clock_of, host, read, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
     use crate::sky::{Kind, Season};
-    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, cheats: true, everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, staff: true, cheats: true, everyone: true });
     assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
     assert!(matches!(parse("/time"), Some(Err(_))));
     assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather { .. }))));
@@ -12685,8 +12705,8 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert!(ask(2, "Drew", "/season query").is_err());
     // tab
     let names = vec!["Ken".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, cheats: true, everyone: true };
-    let plain = Words { players: &names, op: false, owner: false, cheats: true, everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, cheats: true, everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, cheats: true, everyone: true };
     assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
     assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
     assert_eq!(candidates("/season set w", &ops).1, ["winter"]);
@@ -15293,7 +15313,7 @@ fn selectors_find_players_by_what_the_host_knows() {
 fn the_host_refuses_every_ops_command_to_everyone_else() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{host, Player};
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, vouched: op, ..Default::default() };
     let here = [at(1, "Ken", true), at(2, "Drew", false), at(3, "Cy", false)];
     let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), crate::commands::Asked { who: Speaker { id, name, young: false }, text: line, here: &here, owner: Some(1), cheats: true, chat: true, now: 0.0 });
     let example = |word: &str| {
@@ -15321,6 +15341,124 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
         assert!(refused.starts_with("Only "), "{l}: {refused}");
         assert!(!said(1, "Ken", &l).is_err_and(|e| e.starts_with("Only ") || e.contains("expected")), "{l} is a real line, for an op");
     }
+}
+
+/// A Potluck developer's powers come from the market's word for this very
+/// world and the player it names, reach past ops and cheats, end by
+/// themselves, and leave no op behind.
+#[test]
+fn only_the_markets_word_makes_a_potluck_developer() {
+    use crate::hosting::{now, Rules};
+    use crate::net::{self, Event, Msg, Net};
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    home();
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let sign = |key: &ed25519_dalek::SigningKey, body: serde_json::Value| {
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let text = body.to_string();
+        format!("{}.{}", b64.encode(&text), b64.encode(key.sign(text.as_bytes()).to_bytes()))
+    };
+    let here = "world.example.org";
+    let pass = |handle: &str, aud: &str, staff: bool| sign(&key, serde_json::json!({ "handle": handle, "name": handle, "aud": aud, "exp": now() + 300, "staff": staff }));
+    let rules = Rules { max_players: 8, address: here.into(), market_key: Some(base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes())), ..Default::default() };
+    assert_eq!(rules.vouches(&pass("Ada", here, true), Some("ada")), Ok(true));
+    // not without the market saying so, for somebody else, in another world or nowhere
+    assert_eq!(rules.vouches(&pass("ada", here, false), Some("ada")), Ok(false));
+    assert_eq!(rules.vouches(&pass("ada", here, true), Some("bo")), Ok(false));
+    assert_eq!(rules.vouches(&pass("ada", here, true), None), Ok(false));
+    assert!(rules.vouches(&pass("ada", "evil.example.org", true), Some("ada")).is_err());
+    assert!(rules.vouches(&pass("ada", "", true), Some("ada")).is_err());
+    let other = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    assert!(rules.vouches(&sign(&other, serde_json::json!({ "handle": "ada", "name": "ada", "aud": here, "exp": now() + 300, "staff": true })), Some("ada")).is_err());
+    assert!(Rules { address: String::new(), ..rules.clone() }.vouches(&pass("ada", "evil.example.org", true), Some("ada")).is_err(), "a world with no address can't tell");
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules }).unwrap();
+    app.world_mut().resource_mut::<Net>().cheats = false;
+    type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
+    let join = |handle: &str| -> Line {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: handle.into(), protocol: net::PROTOCOL, pass: Some(pass(handle, here, false)), young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        (to, rx)
+    };
+    fn until<T>(app: &mut App, l: &Line, what: &str, fits: impl Fn(Event) -> Option<T>) -> T {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(got) = l.1.try_iter().filter_map(net::decode).find_map(&fits) {
+                return got;
+            }
+        }
+        panic!("never heard: {what}");
+    }
+    let welcome = |e| if let Event::Msg(_, Msg::Welcome { id, .. }) = e { Some(id) } else { None };
+    let toast = |has: &'static str| move |e| if let Event::Msg(_, Msg::Toast(t)) = e { t.contains(has).then_some(t) } else { None };
+    let staff = |on: bool| move |e| matches!(e, Event::Msg(_, Msg::Do(crate::commands::Do::Staff(s))) if s == on).then_some(());
+    let says = |l: &Line, line: &str| l.0.send(net::frame_msg(&Msg::Command(line.into()))).unwrap();
+    let vouch = |l: &Line, pass: String| l.0.send(net::frame_msg(&Msg::Vouch { pass })).unwrap();
+
+    let (ada, bo) = (join("ada"), join("bo"));
+    let ada_id = until(&mut app, &ada, "ada's welcome", welcome);
+    let bo_id = until(&mut app, &bo, "bo's welcome", welcome);
+    says(&ada, "/staff on looking");
+    until(&mut app, &ada, "no word yet", toast("Only Potluck developers"));
+    // somebody else's pass is no use
+    vouch(&bo, pass("ada", here, true));
+    says(&bo, "/staff on looking");
+    until(&mut app, &bo, "not bo's", toast("Only Potluck developers"));
+    vouch(&ada, pass("ada", "evil.example.org", true));
+    until(&mut app, &ada, "another world's", toast("don't work here"));
+    vouch(&ada, pass("ada", here, true));
+    says(&ada, "/time set noon");
+    until(&mut app, &ada, "nothing until it's on", toast("Only ops"));
+    says(&ada, "/staff on Somebody is flooding the Green");
+    until(&mut app, &ada, "the powers", staff(true));
+    // cheats are off here, and making an op is the owner's
+    says(&ada, "/time set noon");
+    until(&mut app, &ada, "the time", toast("6000"));
+    says(&ada, "/op bo");
+    until(&mut app, &ada, "bo's an op", toast("bo is an op"));
+    // a mode kept by a developer makes no op of them
+    says(&ada, "/gamemode survival ada");
+    until(&mut app, &ada, "the mode", |e| matches!(e, Event::Msg(_, Msg::Powers { op: true, kept: Some(true) })).then_some(()));
+    // the market takes its word back
+    vouch(&ada, pass("ada", here, false));
+    until(&mut app, &ada, "the end", staff(false));
+    says(&ada, "/deop bo");
+    until(&mut app, &ada, "nothing's left", toast("Only"));
+    let net = app.world().resource::<Net>();
+    assert!(net.remote_players().iter().all(|p| p.staff.is_none() && p.op == (p.id == bo_id)) && !net.op_of(ada_id));
+    let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
+    let found = log.look(crate::cmdlog::Find { command: Some("time".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap();
+    assert!(found.iter().any(|(who, _)| who.contains("ada")), "{found:?}");
+}
+
+/// A developer's powers are the owner's and more, but for younger players:
+/// only the world's own host moves them or goes to them.
+#[test]
+fn a_potluck_developer_may_do_everything_but_move_younger_players() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{host, Answer, Asked, Player};
+    let at = |id: u32, name: &str| Player { id, name: name.into(), ..Default::default() };
+    let here = [Player { staff: true, trips: (false, true), ..at(1, "Ada") }, Player { op: true, ..at(2, "Bo") }, Player { young: true, ..at(3, "Cy") }, Player { op: true, ..at(4, "Ken") }];
+    let ask = |text: &str| host(&mut Chat::default(), Asked { who: Speaker { id: 1, name: "Ada", young: false }, text, here: &here, owner: Some(4), cheats: false, chat: true, now: 0.0 });
+    for line in ["/kick Bo", "/ban Bo", "/deop Bo", "/op Cy", "/give @a Stone", "/tp Bo Ken", "/tp Ken", "/time set noon", "/log", "/staff off", "/heal Cy"] {
+        assert!(ask(line).is_ok(), "{line}: {:?}", ask(line));
+    }
+    assert!(ask("/kick Ken").unwrap_err().contains("Ken's world"));
+    for line in ["/tp Cy", "/tp Cy Bo", "/tp Bo Cy", "/msg Cy hello"] {
+        assert!(ask(line).is_err(), "{line}");
+    }
+    assert!(ask("/staff on").is_err(), "it takes a reason");
+    assert!(matches!(ask("/gamemode survival").unwrap().as_slice(), [Answer::Own { .. }]));
 }
 
 /// `/kick`, `/ban` and `/pardon` over real connections: whoever's sent off

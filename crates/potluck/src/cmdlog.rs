@@ -381,6 +381,9 @@ impl Book {
     }
 }
 
+/// How a command came when it's by a Potluck developer's powers.
+pub const STAFF: &str = "staff";
+
 /// The world's command log. Clones share it.
 #[derive(Resource, Clone)]
 pub struct CommandLog {
@@ -767,7 +770,11 @@ fn words(e: &Entry, gone: bool, people: &People) -> String {
 fn shown(mut found: Vec<Found>, people: &People, look: &Look) -> Vec<(String, String)> {
     let now = crate::hosting::now();
     if let (Some(_), [(e, gone)]) = (look.id, found.as_slice()) {
-        let mut out = vec![(format!("Command {}", e.id), words(e, *gone, people)), ("By".into(), format!("{}, {}, from {}", e.by.map(|n| people.name(n)).unwrap_or_default(), ago(now - e.at), if e.via.is_empty() { "chat" } else { &e.via }))];
+        let mut out = vec![(format!("Command {}", e.id), words(e, *gone, people)), ("By".into(), format!("{}, {}, {}", e.by.map(|n| people.name(n)).unwrap_or_default(), ago(now - e.at), match e.via.as_str() {
+            STAFF => "as a Potluck developer".to_string(),
+            "" => "from chat".into(),
+            v => format!("from {v}"),
+        }))];
         if let Some(p) = e.pos {
             let dusk = if e.place == "dusk" { " in the Long Dusk" } else { "" };
             out.push(("At".into(), format!("{}, {}, {}{dusk}", p[0].floor(), p[1].floor(), p[2].floor())));

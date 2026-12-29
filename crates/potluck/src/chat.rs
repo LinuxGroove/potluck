@@ -299,6 +299,13 @@ pub struct Chat {
     pub op: bool,
     /// It's this player's own world.
     pub owner: bool,
+    /// A Potluck developer's powers are on for them here, and when to ask
+    /// the market again.
+    pub staff: bool,
+    pub vouch_at: f64,
+    /// `/staff on` lines waiting for the market's word on this player (an
+    /// empty one only asks again).
+    pub vouch: Vec<String>,
     pub cheats: bool,
     /// The next number for a line only this game shows (`note`).
     local: u64,
@@ -331,6 +338,9 @@ impl Default for Chat {
             commands: vec![],
             doing: vec![],
             party: vec![],
+            staff: false,
+            vouch_at: 0.0,
+            vouch: vec![],
             inbox: vec![],
             outbox: VecDeque::new(),
             log: None,
@@ -441,7 +451,7 @@ impl Chat {
 
     /// What Tab goes by for this game's player.
     pub fn command_words(&self) -> crate::commands::Words<'_> {
-        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, cheats: self.cheats, everyone: false }
+        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, cheats: self.cheats, everyone: false }
     }
 
     /// Keeps a line seen here.
@@ -533,7 +543,14 @@ pub fn run(
         chat.lines.clear();
         chat.said.clear();
         chat.ran.clear();
+        chat.staff = false;
+        chat.vouch.clear();
     }
+    if chat.staff && now >= chat.vouch_at {
+        chat.vouch_at = now + crate::commands::VOUCH_AGAIN;
+        chat.vouch.push(String::new());
+    }
+    net.end_staff();
     let young = settings.as_ref().is_some_and(|s| s.young);
     let muted = settings.as_ref().is_some_and(|s| !s.chat);
     (chat.young, chat.muted, chat.me) = (young, muted, net.my_id);
@@ -597,7 +614,7 @@ pub fn run(
                 let sender = here.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
                 let who = Speaker { id: pid, name: &sender, young: if owner == Some(pid) { !console && young } else { net.young_of(pid) } };
                 // what everyone may do isn't a cheat for a guest who's no op
-                let cheats = net.cheats || !here.iter().any(|p| p.id == pid && p.op);
+                let cheats = net.cheats || !here.iter().any(|p| p.id == pid && p.may_run());
                 let person = |id: u32| match here.iter().find(|p| p.id == id) {
                     Some(_) if id == CONSOLE => crate::cmdlog::Person::console(),
                     Some(p) if owner == Some(id) => crate::cmdlog::Person::owner(&p.name),
@@ -723,7 +740,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
     }
     let Some(heard) = crate::commands::hear(&ask) else { return Err(String::new()) };
     let me = ask.here.iter().find(|p| p.id == ask.who.id);
-    let via = if ask.who.id == CONSOLE { "console" } else if me.is_some_and(|p| p.ai.is_some()) { "ai" } else { "chat" };
+    let via = if ask.who.id == CONSOLE { "console" } else if me.is_some_and(|p| p.ai.is_some()) { "ai" } else if me.is_some_and(|p| p.staff) { crate::cmdlog::STAFF } else { "chat" };
     let pos = me.filter(|p| p.id != CONSOLE).map(|p| p.pos);
     let mut to: Vec<_> = heard.about.iter().map(|id| person(*id)).collect();
     let sent = |to| Sent { by: person(ask.who.id), via, command: heard.name, gated: heard.gated, line, pos, to };
@@ -780,13 +797,13 @@ fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::pla
             let (op, kept) = (p.op, net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
             let fly = net.op_of(p.id) || net.fly_of(p.id).unwrap_or(!survival);
-            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
+            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, vouched: net.vouched(p.id), staff: p.staff.is_some(), ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();
     if let Some((me, name, settings)) = me {
         let survival = settings.is_some_and(|s| s.survival);
         let young = settings.is_some_and(|s| s.young);
-        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival) });
+        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
     }
     if console {
         all.push(Player { id: CONSOLE, name: "Console".into(), op: true, ..Default::default() });
@@ -1065,6 +1082,11 @@ pub fn acts(
                         // through the market, not this world, which hears only that it was used
                         chat.party.push(words);
                         line = "/p (to the party)".into();
+                    }
+                    // the world hears it with the market's word (`game::share_jobs`)
+                    if !net.owns() && crate::commands::asks_for_staff(&line) {
+                        chat.vouch.push(line);
+                        continue;
                     }
                     chat.asked |= crate::commands::asks_to_go(&line);
                     chat.commands.push(line);
