@@ -2007,7 +2007,7 @@ pub fn launch_ping(server: &str) {
 #[cfg(test)]
 mod sign_in_tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::io::{BufRead, Read, Write};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
@@ -2020,7 +2020,16 @@ mod sign_in_tests {
             for mut c in l.incoming().flatten() {
                 let n = count.fetch_add(1, Ordering::SeqCst) + 1;
                 std::thread::spawn(move || {
-                    let _ = c.read(&mut [0u8; 4096]);
+                    // the whole request: closing with some unread drops the connection
+                    let mut from = std::io::BufReader::new(&c);
+                    let (mut line, mut long) = (String::new(), 0);
+                    while from.read_line(&mut line).is_ok_and(|n| n > 2) {
+                        if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                            long = n.trim().parse().unwrap();
+                        }
+                        line.clear();
+                    }
+                    let _ = from.read_exact(&mut vec![0u8; long]);
                     std::thread::sleep(Duration::from_millis(200));
                     let body = json!({ "token": format!("t{n}") }).to_string();
                     let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
