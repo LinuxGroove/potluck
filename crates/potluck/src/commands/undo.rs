@@ -484,7 +484,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, (has, is, stuck): Of, which:
         }
         Which::One { id, force } => {
             match all.first() {
-                None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, players' pockets, XP, effects and spawn points, creatures, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
+                None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, players' pockets, XP, effects and spawn points, creatures, the time, the weather, the season, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
                 Some(Undoes { undone: true, .. }) => return Err(format!("Command {id} is undone already.")),
                 _ => {}
             }

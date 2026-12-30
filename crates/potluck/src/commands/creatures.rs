@@ -106,6 +106,26 @@ pub enum Life {
 }
 
 impl Life {
+    /// Changes each word its creation keeps on it.
+    pub fn each_word(&mut self, to: &dyn Fn(&str) -> String) {
+        use serde_json::Value;
+        fn walk(v: &mut Value, to: &dyn Fn(&str) -> String) {
+            match v {
+                Value::String(s) => *s = to(s),
+                Value::Array(all) => all.iter_mut().for_each(|v| walk(v, to)),
+                Value::Object(o) => {
+                    *o = std::mem::take(o).into_iter().map(|(k, mut v)| {
+                        walk(&mut v, to);
+                        (to(&k), v)
+                    }).collect()
+                }
+                _ => {}
+            }
+        }
+        let (Life::Came(s) | Life::Went(s)) = self;
+        s.fields.iter_mut().for_each(|f| walk(f, to));
+    }
+
     fn snap(&self) -> &Snap {
         match self {
             Life::Came(s) | Life::Went(s) => s,

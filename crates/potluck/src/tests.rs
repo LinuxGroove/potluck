@@ -8211,6 +8211,9 @@ fn creatures_come_and_go_by_command() {
         s.vms["woolly"].memory_of(id).and_then(|m| m.get("mark").cloned())
     };
     app.world().resource::<Scripts>().vms["woolly"].known(id).unwrap().raw_set("mark", 7).unwrap();
+    // whose it is stays out of what's written down, as with everyone
+    app.world().resource::<Scripts>().vms["woolly"].known(id).unwrap().raw_set("owner", "Ken").unwrap();
+    let words = |app: &App| app.world().resource::<Scripts>().vms["woolly"].memory_of(id).unwrap()["owner"].clone();
     let said = type_command(&mut app, &format!("/kill @e[type=!player,{near}]"));
     assert_eq!(said[0], "Done for all 3.");
     assert!(said[1].starts_with("/undo "), "{said:?}");
@@ -8221,6 +8224,7 @@ fn creatures_come_and_go_by_command() {
     assert!(done.starts_with("Put back 3 creatures"), "{done}");
     assert_eq!(summoned(&app).len(), 3);
     assert_eq!(field(&app), Some(serde_json::json!(7)));
+    assert_eq!(words(&app), "Ken");
     // and that undo can be undone
     let n = app.world().resource::<crate::cmdlog::CommandLog>().undos()[0].id;
     assert!(undo(&mut app, &n.to_string()).1.starts_with("Removed 3 creatures"));
@@ -8267,6 +8271,67 @@ fn creatures_come_and_go_by_command() {
     assert_eq!(app.world_mut().resource_mut::<Scripts>().health_changes(), [(me, -10_000.0, 0.0)]);
     app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
     assert_eq!(type_command(&mut app, "/kill Ken"), ["Ken isn't playing survival, so nothing hurts them."]);
+}
+
+/// `/undo` puts back the time by as much as it was moved, and the weather and
+/// the season as they were held, or lets them go again.
+#[test]
+fn the_time_the_weather_and_the_season_are_put_back() {
+    use crate::render::Clock;
+    use crate::script::Scripts;
+    use crate::sky::{Kind, Season};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    let undo = |app: &mut App, what: &str| {
+        let shown = type_command(app, &format!("/undo {what}"));
+        (shown[0].clone(), type_command(app, "/undo confirm")[0].clone())
+    };
+    let time = |app: &App| crate::commands::ticks_of(app.world().resource::<Clock>().time);
+    type_command(&mut app, "/time set 6000");
+    let said = type_command(&mut app, "/time set 18000");
+    assert!(said[0] == "The time is 18000." && said[1].starts_with("/undo "), "{said:?}");
+    // the day has gone on by 1000 since, and does so from where it was
+    app.world_mut().resource_mut::<Clock>().time += 1000.0 / 24000.0;
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.contains("sets the time to 7000."), "{shown}");
+    assert!(done.starts_with("Set the time to 7000."), "{done}");
+    assert_eq!(time(&app), 7000);
+    assert_eq!(app.world().resource::<Scripts>().shared.lock().unwrap().day, Some(app.world().resource::<Clock>().time));
+
+    let sky = |app: &App| {
+        let s = app.world().resource::<Scripts>();
+        (s.sky().kind, s.weather_held().is_some(), s.season_locked())
+    };
+    let own = sky(&app);
+    assert!(!own.1 && own.2.is_none());
+    type_command(&mut app, "/weather snow 60s");
+    type_command(&mut app, "/weather thunder");
+    assert_eq!(sky(&app).0, Kind::Storm);
+    let (_, done) = undo(&mut app, "last");
+    assert!(done.starts_with("Set the weather to snow for 1:00."), "{done}");
+    assert_eq!(sky(&app).0, Kind::Snow);
+    let (shown, _) = undo(&mut app, "last");
+    assert!(shown.contains("sets the weather to the world's own."), "{shown}");
+    assert_eq!(sky(&app), own);
+    // rain that has stopped by itself has nothing to put back
+    type_command(&mut app, "/weather rain 60s");
+    app.world_mut().resource_mut::<Scripts>().tick_weather(100.0);
+    assert!(undo(&mut app, "last").0.contains("The weather is as it was already."));
+
+    type_command(&mut app, "/season set winter");
+    type_command(&mut app, "/season set auto");
+    let (_, done) = undo(&mut app, "last");
+    assert!(done.starts_with("Set the season to winter."), "{done}");
+    assert_eq!(sky(&app).2, Some(Season::Winter));
+    // one somebody has set since stays, unless it's forced
+    type_command(&mut app, "/season set summer");
+    let n = app.world().resource::<crate::cmdlog::CommandLog>().undos();
+    let winter = n.iter().filter(|u| !u.is_undo).nth(2).unwrap().id;
+    assert!(undo(&mut app, &winter.to_string()).0.contains("1 changed since"));
+    assert_eq!(sky(&app).2, Some(Season::Summer));
 }
 
 /// Any kind of creature may be summoned: one that can't do without what its

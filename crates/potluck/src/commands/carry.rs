@@ -2,6 +2,7 @@
 //! whoever sent it what came of it.
 
 use super::execute::Who;
+use super::players::{Is, SEASON, TIME, WEATHER};
 use super::{Answer, Do, Player, SeasonHow, TimeHow, DAY_TICKS};
 use crate::chat::{Chat, Line, Source, CONSOLE};
 use crate::net::{Msg, Net};
@@ -283,44 +284,36 @@ impl Hands<'_> {
             Answer::Kill { who: Who::Creature(id), by } => self.end_creature(id, by),
             Answer::Spawnpoint { to, at, by } => self.spawnpoint(to, at, by),
             Answer::Time { who, how } => {
-                let text = match how {
-                    TimeHow::Query => format!("The time is {} of {}.", super::ticks_of(self.clock.time), DAY_TICKS as u32),
-                    TimeHow::Set(t) | TimeHow::Add(t) => {
-                        let to = if matches!(how, TimeHow::Add(_)) { (self.clock.time + t).rem_euclid(1.0) } else { t };
-                        self.clock.time = to;
-                        self.scripts.set_day(to);
-                        self.net.broadcast_time(to);
-                        format!("The time is {}.", super::ticks_of(to))
+                let to = match how {
+                    TimeHow::Query => {
+                        self.tell(who, format!("The time is {} of {}.", super::ticks_of(self.clock.time), DAY_TICKS as u32));
+                        return Done::all(0);
                     }
+                    TimeHow::Set(t) => t,
+                    TimeHow::Add(t) => (self.clock.time + t).rem_euclid(1.0),
                 };
-                self.tell(who, text);
-                Done::all(0)
+                self.tell(who, format!("The time is {}.", super::ticks_of(to)));
+                self.put_sky(TIME, Is::Time(to))
             }
             Answer::Weather { who, kind, strength, seconds } => {
                 // MC picks a while when none is said: ten to twenty minutes
                 let seconds = seconds.unwrap_or(600.0 + (self.now * 1000.0).fract() as f32 * 600.0);
-                self.scripts.hold_weather(kind, strength, seconds);
                 let word = if kind == crate::sky::Kind::Storm { "thunder" } else { kind.name() };
                 self.tell(who, format!("The weather is {word} for {} minutes.", (seconds / 60.0).ceil() as u32));
-                Done::all(0)
+                self.put_sky(WEATHER, Is::Weather { kind, strength, seconds })
             }
             Answer::Season { who, how } => {
-                let text = match how {
-                    SeasonHow::Set(s) => {
-                        self.scripts.lock_season(Some(s));
-                        format!("The season is {} until /season set auto.", s.name())
-                    }
-                    SeasonHow::Auto => {
-                        self.scripts.lock_season(None);
-                        "The seasons go by the days again.".to_string()
-                    }
+                let (text, to) = match how {
+                    SeasonHow::Set(s) => (format!("The season is {} until /season set auto.", s.name()), Is::Season(s)),
+                    SeasonHow::Auto => ("The seasons go by the days again.".to_string(), Is::Unset),
                     SeasonHow::Query => {
                         let s = self.scripts.sky();
-                        format!("It's {}{}.", s.season.name(), if self.scripts.season_locked().is_some() { ", held" } else { "" })
+                        self.tell(who, format!("It's {}{}.", s.season.name(), if self.scripts.season_locked().is_some() { ", held" } else { "" }));
+                        return Done::all(0);
                     }
                 };
                 self.tell(who, text);
-                Done::all(0)
+                self.put_sky(SEASON, to)
             }
             Answer::AiControl { who, how } => {
                 let text = self.net.ai_control(how);
