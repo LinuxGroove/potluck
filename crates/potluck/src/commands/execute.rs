@@ -6,19 +6,64 @@
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use potluck_commands::{Args, Base, Coord, Is, Selector, Sort, Value};
+use potluck_commands::{Args, Base, Coord, Is, Selector, Sort, Value, PLAYER};
 
+use super::creatures::{self, Creature};
 use super::{Asked, Command, Player};
 use crate::chat::CONSOLE;
 
 /// The most a line may come to: everyone as everyone is a lot of players.
 const MAX_RUNS: usize = 1000;
 
+/// A player or a creature, by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Who {
+    Player(u32),
+    Creature(u64),
+}
+
+/// One of those a name or a selector finds.
+#[derive(Clone, Copy, Debug)]
+pub enum Found<'a> {
+    Player(&'a Player),
+    Creature(&'a Creature),
+}
+
+impl Found<'_> {
+    pub fn who(&self) -> Who {
+        match self {
+            Found::Player(p) => Who::Player(p.id),
+            Found::Creature(c) => Who::Creature(c.id),
+        }
+    }
+
+    fn pos(&self) -> Vec3 {
+        match self {
+            Found::Player(p) => p.pos,
+            Found::Creature(c) => c.pos,
+        }
+    }
+
+    fn way(&self) -> (f32, f32) {
+        match self {
+            Found::Player(p) => p.way,
+            Found::Creature(c) => (c.yaw, 0.0),
+        }
+    }
+
+    fn eyes(&self) -> f32 {
+        match self {
+            Found::Player(_) => crate::player::EYE,
+            Found::Creature(c) => c.tall * 0.85,
+        }
+    }
+}
+
 /// Who a command runs as, and where.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     /// `@s`, or the console.
-    pub who: u32,
+    pub who: Who,
     /// The console is nowhere until a step says where.
     pub at: Option<Vec3>,
     /// Round and up, as a player's own view has them.
@@ -35,7 +80,7 @@ impl Run {
     /// As whoever typed it, where they stand.
     pub fn new(ask: &Asked) -> Run {
         let own = ask.here.iter().find(|p| p.id == ask.who.id && p.id != CONSOLE);
-        Run { who: ask.who.id, at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None }
+        Run { who: Who::Player(ask.who.id), at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None }
     }
 
     /// Whether something can be asked or done that goes by where this is.
@@ -108,17 +153,17 @@ pub enum Test {
 }
 
 /// Whoever a name or a selector is, asked from `run`: at least one.
-fn those<'a>(who: &Value, run: &Run, ask: &Asked<'a>) -> Result<Vec<&'a Player>, String> {
+fn those<'a>(who: &Value, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a>>, String> {
     match who {
         Value::Select(s) => find(s, run, ask),
-        Value::Player(name) => super::whom(ask.here, run.who, name).map(|p| vec![p]),
+        Value::Player(name) => super::whom(ask.here, ask.who.id, name).map(|p| vec![Found::Player(p)]),
         _ => Err("Say who: that needs a player's name.".into()),
     }
 }
 
-/// Everyone a selector finds, in its order: at least one.
-pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<&'a Player>, String> {
-    if run.who == CONSOLE && s.base == Base::Me {
+/// Every player and creature a selector finds, in its order: at least one.
+pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a>>, String> {
+    if run.who == Who::Player(CONSOLE) && s.base == Base::Me {
         return Err("The console isn't a player: name one.".into());
     }
     if run.at.is_none() && s.needs_place() {
@@ -144,23 +189,37 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<&'a Play
         })
     };
     let mode = |p: &Player| if p.watching { "spectator" } else if p.survival { "survival" } else { "creative" };
-    let mut found: Vec<&Player> = ask
+    // creatures only where it asks for them, or is run as one
+    let some = !s.players_only() || s.base == Base::Me && matches!(run.who, Who::Creature(_));
+    let kind = |hit: &dyn Fn(&str) -> bool| is(&s.kind, hit);
+    let creatures = ask.creatures.iter().filter(|c| some && (s.base != Base::Me || run.who == Who::Creature(c.id)));
+    // they've no name, mode or level to go by
+    let creatures = creatures.filter(|c| kind(&|k| c.is(k)) && is(&s.name, &|_| false) && is(&s.mode, &|_| false) && s.level.is_none()).map(Found::Creature);
+    let mut found: Vec<Found> = ask
         .here
         .iter()
-        .filter(|p| p.id != CONSOLE && (s.base != Base::Me || p.id == run.who))
+        .filter(|p| p.id != CONSOLE && (s.base != Base::Me || Who::Player(p.id) == run.who))
+        .filter(|_| kind(&|k| k == PLAYER))
         .filter(|p| is(&s.name, &|n| p.name.trim().eq_ignore_ascii_case(n)) && is(&s.mode, &|m| mode(p) == m))
-        .filter(|p| s.level.is_none_or(|r| r.holds(p.level as f32)) && s.distance.is_none_or(|r| r.holds(p.pos.distance(from))) && (!boxed || inside(p.pos)))
+        .filter(|p| s.level.is_none_or(|r| r.holds(p.level as f32)))
+        .map(Found::Player)
+        .chain(creatures)
+        .filter(|f| s.distance.is_none_or(|r| r.holds(f.pos().distance(from))) && (!boxed || inside(f.pos())))
         .collect();
-    let off = |p: &Player| p.pos.distance_squared(from);
+    let off = |f: &Found| f.pos().distance_squared(from);
     match s.sort {
         Sort::Nearest => found.sort_by(|a, b| off(a).total_cmp(&off(b))),
         Sort::Furthest => found.sort_by(|a, b| off(b).total_cmp(&off(a))),
         Sort::Random => {
             use std::hash::BuildHasher;
             let dice = std::collections::hash_map::RandomState::new();
-            found.sort_by_key(|p| dice.hash_one(p.id));
+            found.sort_by_key(|p| dice.hash_one(p.who()));
         }
-        Sort::Arbitrary => found.sort_by_key(|p| p.id),
+        // by when they came, players first
+        Sort::Arbitrary => found.sort_by_key(|f| match f.who() {
+            Who::Player(id) => (0, id as u64),
+            Who::Creature(id) => (1, id),
+        }),
     }
     found.truncate(s.limit.map_or(usize::MAX, |n| n as usize));
     if found.is_empty() { Err("That finds nobody here.".into()) } else { Ok(found) }
@@ -170,16 +229,23 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<&'a Play
 fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
     let host = ask.owner == Some(ask.who.id);
     // where someone incognito is stays theirs, as with /tp, but for the host
-    let hidden = |p: &Player| (p.quiet && !host && p.id != ask.who.id).then(|| p.name.clone());
+    // (so is where what they're riding is)
+    let hidden = |f: &Found| {
+        let p = match f {
+            Found::Player(p) => Some(*p),
+            Found::Creature(c) => ask.here.iter().find(|p| Some(p.id) == c.rider),
+        };
+        p.filter(|p| p.quiet && !host && p.id != ask.who.id).map(|p| p.name.clone())
+    };
     let one = |r: Run| Ok(vec![r]);
     Ok(match s {
-        Step::As(who) => those(who, &run, ask)?.into_iter().map(|p| Run { who: p.id, ..run.clone() }).collect(),
-        Step::At(who) => those(who, &run, ask)?.into_iter().map(|p| Run { at: Some(p.pos), way: p.way, hidden: hidden(p), ..run.clone() }).collect(),
-        Step::PositionedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { at: Some(p.pos), hidden: hidden(p).or(run.hidden.clone()), ..run.clone() }).collect(),
-        Step::RotatedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { way: p.way, hidden: hidden(p).or(run.hidden.clone()), ..run.clone() }).collect(),
+        Step::As(who) => those(who, &run, ask)?.into_iter().map(|p| Run { who: p.who(), ..run.clone() }).collect(),
+        Step::At(who) => those(who, &run, ask)?.into_iter().map(|p| Run { at: Some(p.pos()), way: p.way(), hidden: hidden(&p), ..run.clone() }).collect(),
+        Step::PositionedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { at: Some(p.pos()), hidden: hidden(&p).or(run.hidden.clone()), ..run.clone() }).collect(),
+        Step::RotatedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { way: p.way(), hidden: hidden(&p).or(run.hidden.clone()), ..run.clone() }).collect(),
         Step::FacingOf(who, eyes) => {
-            let up = Vec3::Y * if *eyes { crate::player::EYE } else { 0.0 };
-            return those(who, &run, ask)?.into_iter().map(|p| Run { hidden: hidden(p).or(run.hidden.clone()), ..run.clone() }.toward(p.pos + up)).collect();
+            let up = |p: &Found| Vec3::Y * if *eyes { p.eyes() } else { 0.0 };
+            return those(who, &run, ask)?.into_iter().map(|p| Run { hidden: hidden(&p).or(run.hidden.clone()), ..run.clone() }.toward(p.pos() + up(&p))).collect();
         }
         Step::Positioned(x, y, z) => return one(Run { at: Some(run.place(*x, *y, *z)?), ..run }),
         Step::Rotated(yaw, pitch) => {
@@ -260,7 +326,7 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
         while let Some((label, s)) = lines.first().and_then(|a| a.selector()) {
             match find(s, &r, ask) {
                 Ok(found) if out.len() + lines.len() * found.len() > MAX_RUNS => return Err(too_many()),
-                Ok(found) => lines = lines.iter().flat_map(|a| found.iter().map(|p| a.with(label, &super::by_id(p.id)))).collect(),
+                Ok(found) => lines = lines.iter().flat_map(|a| found.iter().map(|p| a.with(label, &name_of(p.who())))).collect(),
                 Err(e) => {
                     why = why.or(Some(e));
                     continue 'runs;
@@ -268,7 +334,8 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
             }
         }
         let named = lines.iter().flat_map(|a| a.players()).filter_map(|n| super::named(ask.here, n)).map(|p| p.id);
-        for id in named.chain((r.who != ask.who.id).then_some(r.who)) {
+        let r_who = if let Who::Player(id) = r.who { Some(id) } else { None };
+        for id in named.chain(r_who.filter(|id| *id != ask.who.id)) {
             if !about.contains(&id) {
                 about.push(id);
             }
@@ -283,15 +350,23 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
     if out.is_empty() { Err(why.unwrap_or_else(|| "That finds nobody here.".into())) } else { Ok((out, about)) }
 }
 
+/// Whoever this is where a name goes.
+fn name_of(who: Who) -> String {
+    match who {
+        Who::Player(id) => super::by_id(id),
+        Who::Creature(id) => creatures::by_id(id),
+    }
+}
+
 /// What a command is when it runs as somebody else: for yourself it's about
 /// you, and for them it's what an op may do to them. What's a player's own to
 /// say or ask for stays theirs. Every command is named here, so a new one
 /// doesn't build until someone has said which it is.
 fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
-    if run.who == ask.who.id {
+    if run.who == Who::Player(ask.who.id) {
         return Ok(cmd);
     }
-    let name = super::by_id(run.who);
+    let name = name_of(run.who);
     Ok(match cmd {
         Command::Tp(x, y, z) => Command::TpAt { name, x, y, z },
         Command::TpTo(to) => Command::TpSend { name, to },
@@ -303,6 +378,7 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         Command::Effect { name: n, what, seconds, power } if n.is_empty() => Command::Effect { name, what, seconds, power },
         Command::EndEffect { name: n, what } if n.is_empty() => Command::EndEffect { name, what },
         Command::Spawnpoint { name: n, at } if n.is_empty() => Command::Spawnpoint { name, at },
+        Command::Kill(n) if n.is_empty() => Command::Kill(name),
         Command::Heal(n) if n.is_empty() => Command::Heal(name),
         Command::Feed(n) if n.is_empty() => Command::Feed(name),
         Command::Playsound { sound, name: n } if n.is_empty() => Command::Playsound { sound, name },
@@ -320,6 +396,8 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         | Command::Effect { .. }
         | Command::EndEffect { .. }
         | Command::Spawnpoint { .. }
+        | Command::Kill(_)
+        | Command::Summon { .. }
         | Command::Heal(_)
         | Command::Feed(_)
         | Command::Give { .. }

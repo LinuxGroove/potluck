@@ -19,6 +19,7 @@ pub enum Why {
     Several(usize, String),
     NoItem(String),
     NoBlock(String),
+    NoCreature(String),
     /// A command that only goes by itself, inside another.
     Alone(&'static str),
     /// What's wrong with a selector.
@@ -84,6 +85,7 @@ impl std::fmt::Display for Failure {
             Why::Several(n, name) => write!(f, "{n} players here are called {name}."),
             Why::NoItem(name) => write!(f, "There's no {name} to give."),
             Why::NoBlock(name) => write!(f, "There's no block called {name}."),
+            Why::NoCreature(name) => write!(f, "There's no creature called {name} here."),
             Why::Alone(name) => write!(f, "/{name} only goes by itself, not inside another command."),
             Why::Selector(why) => write!(f, "{why}"),
             Why::NotAllowed(Gate::Owner) => write!(f, "Only whoever owns this world can do that."),

@@ -1,6 +1,7 @@
 //! Doing what the host decided a command does (`Answer`s), and telling
 //! whoever sent it what came of it.
 
+use super::execute::Who;
 use super::{Answer, Do, Player, SeasonHow, TimeHow, DAY_TICKS};
 use crate::chat::{Chat, Line, Source, CONSOLE};
 use crate::net::{Msg, Net};
@@ -44,6 +45,7 @@ pub struct Hands<'a> {
     pub unsaid: String,
     pub now: f64,
     pub voxels: &'a mut crate::world::Voxels,
+    pub herd: &'a mut crate::creatures::Herd,
     /// What it changes in the world, for `chat::run` to see through, and
     /// the commands that undoes.
     pub jobs: Vec<super::undo::Job>,
@@ -75,6 +77,8 @@ impl Hands<'_> {
         if all == 1 {
             return lines.into_iter().map(|a| self.carry(a)).next().unwrap_or(Done::not());
         }
+        // some of them may be creatures
+        let each = if lines.iter().flatten().any(|a| matches!(a, Answer::Kill { .. })) { "" } else { " players" };
         self.quiet = Some(who);
         let mut why = refused.into_iter().next().unwrap_or_default();
         let mut done = vec![];
@@ -88,7 +92,7 @@ impl Hands<'_> {
         }
         self.quiet = None;
         let worked = done.iter().filter(|d| d.ok).count();
-        let mut text = if worked == all { format!("Done for all {all} players.") } else { format!("Done for {worked} of {all} players.") };
+        let mut text = if worked == all { format!("Done for all {all}{each}.") } else { format!("Done for {worked} of {all}{each}.") };
         if worked < all && !why.is_empty() {
             text += &format!(" The first refused: {why}");
         }
@@ -274,6 +278,9 @@ impl Hands<'_> {
             Answer::Xp { to, how, by } => self.xp(to, how, by),
             Answer::Effect { to, what, seconds, power, by } => self.effect(to, what, seconds, power, by),
             Answer::EndEffect { to, what, by } => self.end_effect(to, what, by),
+            Answer::Summon { name, at, by } => self.summon(&name, at, by),
+            Answer::Kill { who: Who::Player(to), by } => self.end_player(to, by),
+            Answer::Kill { who: Who::Creature(id), by } => self.end_creature(id, by),
             Answer::Spawnpoint { to, at, by } => self.spawnpoint(to, at, by),
             Answer::Time { who, how } => {
                 let text = match how {
@@ -337,7 +344,7 @@ impl Hands<'_> {
             Answer::Undo { by, which } => {
                 use super::undo::{confirm, show, Which, MAX_WORK};
                 let said = if which != Which::Confirm {
-                    show(self.log, self.voxels, self.set(), (&|who, thing| self.has(who, thing), &|who, what| self.is(who, what)), which, self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), (&|who, thing| self.has(who, thing), &|who, what| self.is(who, what), &|l| self.stuck(l)), which, self.now).map(|(shown, text)| {
                         self.chat.undoing.insert(by, shown);
                         self.tell(by, text);
                     })
@@ -351,6 +358,7 @@ impl Hands<'_> {
                         self.put_moved(by, &back.moved);
                         self.beside.stayed = back.stayed;
                         self.put_kept(by, &back.kept, back.force);
+                        self.put_lives(&back.lives);
                         (self.jobs, self.undid) = (back.jobs, back.undid);
                         Ok(())
                     })

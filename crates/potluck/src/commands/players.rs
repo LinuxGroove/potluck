@@ -258,7 +258,10 @@ pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool) ->
         // an effect that's run out is already how undoing it would leave it
         if out[i].now == k.was {
             let what = k.what.replace('_', " ");
-            why.push(format!("{}'s {} is as it was already.", k.who, if k.what == SPAWNPOINT { "spawn point" } else { &what }));
+            let word = format!("{}'s {} is as it was already.", k.who, if k.what == SPAWNPOINT { "spawn point" } else { &what });
+            if !why.contains(&word) {
+                why.push(word);
+            }
         } else if force || out[i].now.still(&k.now) {
             out[i].now = k.was;
         } else {

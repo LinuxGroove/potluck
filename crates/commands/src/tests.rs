@@ -276,3 +276,51 @@ fn a_line_goes_step_by_step_to_a_whole_command() {
     assert_eq!(offers("/do as Ken run give Ken i"), ["Iron pickaxe"]);
     assert_eq!(t.help(&e).last().unwrap().how, "/do as NAME run COMMAND");
 }
+
+#[test]
+fn creatures_are_found_only_where_they_may_be() {
+    struct Farm;
+    impl Env for Farm {
+        fn may(&self, _: Gate) -> bool {
+            true
+        }
+        fn players(&self) -> Vec<String> {
+            vec!["Ken".into()]
+        }
+        fn is_item(&self, _: &str) -> bool {
+            false
+        }
+        fn items(&self, _: &str) -> Vec<String> {
+            vec![]
+        }
+        fn is_creature(&self, name: &str) -> bool {
+            ["woolly", "bramble boar"].contains(&name)
+        }
+        fn creatures(&self) -> Vec<String> {
+            vec!["bramble_boar".into(), "woolly".into()]
+        }
+    }
+    let t = Tree::new([
+        word::<u8>("kill").then(arg("WHO", Kind::Entities).runs(1)),
+        word("heal").then(arg("WHO", Kind::Players).runs(2)),
+        word("summon").then(arg("WHAT", Kind::Creature).runs(3).then(arg("X Y Z", Kind::Spot).runs(4))),
+    ]);
+    let read = |l: &str| t.read(l, &Farm).unwrap().map(|r| (r.run, r.args)).map_err(|f| f.to_string());
+    let s = read("/kill @e[type=Bramble_Boar,type=!player]").unwrap().1.selector().unwrap().1.clone();
+    assert_eq!(s.kind, [Is { not: false, what: "bramble boar".into() }, Is { not: true, what: PLAYER.into() }]);
+    assert!(read("/kill @n").unwrap().1.selector().unwrap().1.one());
+    assert!(read("/kill Ken").is_ok() && read("/heal @e[type=player]").is_ok());
+    for l in ["/heal @e", "/heal @n", "/heal @e[type=!player]", "/heal @e[type=woolly]", "/heal @e[type=player,type=woolly]"] {
+        assert!(read(l).unwrap_err().contains("finds creatures too"), "{l}");
+    }
+    for (l, run) in [("/summon bramble_boar", 3), ("/summon Bramble boar", 3), ("/summon \"Bramble boar\" 1 2 3", 4), ("/summon bramble boar ~ ~ ~", 4)] {
+        let (r, a) = read(l).unwrap();
+        assert_eq!((r, a.text("WHAT").as_str()), (run, "bramble boar"), "{l}");
+    }
+    assert!(read("/summon dragon").unwrap_err().contains("no creature called dragon"));
+    let offers = |l: &str| candidates(&t, l, &Farm).1;
+    assert_eq!(offers("/summon Bramble b"), ["bramble_boar"]);
+    assert_eq!(offers("/kill @"), ["@a", "@p", "@r", "@s", "@e", "@n"]);
+    assert_eq!(offers("/heal @"), ["@a", "@p", "@r", "@s"]);
+    assert_eq!(offers("/kill @e[type=w"), ["@e[type=woolly"]);
+}

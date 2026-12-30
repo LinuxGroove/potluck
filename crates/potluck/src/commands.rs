@@ -26,6 +26,7 @@
 //! a `Do`, for `own`.
 
 mod carry;
+pub mod creatures;
 pub mod execute;
 pub mod players;
 pub mod pockets;
@@ -38,10 +39,11 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use potluck_commands::{arg, word, Args, Env, Gate, Kind, Node, Tree};
+use potluck_commands::{arg, plain, word, Args, Env, Gate, Kind, Node, Tree};
 pub use potluck_commands::{Coord, Failure, Help, Tab, Why};
 use potluck_commands::Value;
-use execute::{Run, Step, Test};
+use creatures::Creature;
+use execute::{Run, Step, Test, Who};
 use pockets::XpHow;
 
 use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
@@ -141,6 +143,10 @@ pub enum Command {
     EndEffect { name: String, what: Option<&'static str> },
     /// Where someone wakes after a fall; None is by their bed or at the start.
     Spawnpoint { name: String, at: Option<At> },
+    /// Brings a creature.
+    Summon { creature: String, at: Option<At> },
+    /// Takes a creature away, or a player's health.
+    Kill(String),
     /// Puts back what a command changed.
     Undo(undo::Which),
     /// What's been run here (`cmdlog`).
@@ -200,7 +206,7 @@ pub(crate) type Does = fn(&Args) -> Command;
 /// Every command, in the order `/help` lists them. What's typed, what goes
 /// wrong, Tab, `/help` and who may all come from here (docs/commands-plan.md).
 static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
-    use Kind::{Column, Item, Player, Players, Span, Spot, Text};
+    use Kind::{Column, Entities, Item, Player, Players, Span, Spot, Text};
     fn cmd(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about)
     }
@@ -276,6 +282,8 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(end("NAME", Players, spawnpoint)
                 .then(word("reset").about("by their bed, or at the start, again").runs(|a| Command::Spawnpoint { name: a.text("NAME"), at: None }))
                 .then(end("X Y Z", Spot, spawnpoint))),
+        ops("summon", "brings a creature here, or to a place; it stays with the world").then(end("CREATURE", Kind::Creature, summon).then(end("X Y Z", Spot, summon))),
+        ops("kill", "takes creatures away, or a player's health; you, when you name nobody").runs(kill).then(end("NAME", Entities, kill)),
         // where someone is isn't the game's to change, so not a cheat
         runs_it("kick", "sends them out of this world; they can come back")
             .then(end("NAME", Players, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }).then(end("WHY", Text, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }))),
@@ -390,7 +398,7 @@ fn who(a: &Args) -> Value {
 
 /// `/execute` and its steps.
 fn execute() -> Node<Does> {
-    use Kind::{Block, Choice, Players, Spot, Turn};
+    use Kind::{Block, Choice, Entities, Spot, Turn};
     const EYES: Kind = Choice(&[("eyes", &[]), ("feet", &[])]);
     const AXES: Kind = Choice(&[("x", &[]), ("y", &[]), ("z", &[]), ("xy", &["yx"]), ("xz", &["zx"]), ("yz", &["zy"]), ("xyz", &["xzy", "yxz", "yzx", "zxy", "zyx"])]);
     fn part(name: &'static str, about: &'static str) -> Node<Does> {
@@ -407,17 +415,17 @@ fn execute() -> Node<Does> {
         let entity: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Entity(who(a)) });
         part(name, about)
             .then(word("block").then(arg("X Y Z", Spot).then(step("BLOCK", Block, block).runs(block))))
-            .then(word("entity").then(step("NAME", Players, entity).runs(entity)))
+            .then(word("entity").then(step("NAME", Entities, entity).runs(entity)))
     }
     word("execute")
         .needs(Gate::World)
         .about("runs a command as someone else, somewhere else, or only if something's so; any of these parts, in any order, then run")
         .typed("/execute as NAME at NAME if block X Y Z BLOCK run COMMAND")
-        .then(part("as", "as each of them: @s in what follows is them").then(step("NAME", Players, |a| Command::Step(Step::As(who(a))))))
-        .then(part("at", "from where each of them is, the way they're turned").then(step("NAME", Players, |a| Command::Step(Step::At(who(a))))))
+        .then(part("as", "as each of them: @s in what follows is them").then(step("NAME", Entities, |a| Command::Step(Step::As(who(a))))))
+        .then(part("at", "from where each of them is, the way they're turned").then(step("NAME", Entities, |a| Command::Step(Step::At(who(a))))))
         .then(
             part("positioned", "from a place, or from where someone is")
-                .then(word("as").then(step("NAME", Players, |a| Command::Step(Step::PositionedAs(who(a))))))
+                .then(word("as").then(step("NAME", Entities, |a| Command::Step(Step::PositionedAs(who(a))))))
                 .then(step("X Y Z", Spot, |a| {
                     let (x, y, z) = coords(a, "X Y Z");
                     Command::Step(Step::Positioned(x, y, z))
@@ -425,7 +433,7 @@ fn execute() -> Node<Does> {
         )
         .then(
             part("rotated", "turned this way in degrees (0 is south, 90 west; 90 is straight down), or as someone is")
-                .then(word("as").then(step("NAME", Players, |a| Command::Step(Step::RotatedAs(who(a))))))
+                .then(word("as").then(step("NAME", Entities, |a| Command::Step(Step::RotatedAs(who(a))))))
                 .then(step("YAW PITCH", Turn, |a| {
                     let (yaw, _, pitch) = coords(a, "YAW PITCH");
                     Command::Step(Step::Rotated(yaw, pitch))
@@ -434,7 +442,7 @@ fn execute() -> Node<Does> {
         .then({
             let to: Does = |a| Command::Step(Step::FacingOf(who(a), a.choice("eyes|feet") == Some("eyes")));
             part("facing", "turned toward a place, or toward someone")
-                .then(word("entity").then(step("NAME", Players, to).then(step("eyes|feet", EYES, to))))
+                .then(word("entity").then(step("NAME", Entities, to).then(step("eyes|feet", EYES, to))))
                 .then(step("X Y Z", Spot, |a| {
                     let (x, y, z) = coords(a, "X Y Z");
                     Command::Step(Step::Facing(x, y, z))
@@ -481,6 +489,14 @@ fn spawnpoint(a: &Args) -> Command {
     Command::Spawnpoint { name: a.text("NAME"), at: Some(a.spot("X Y Z").map_or(here, |_| coords(a, "X Y Z"))) }
 }
 
+fn summon(a: &Args) -> Command {
+    Command::Summon { creature: a.text("CREATURE"), at: a.spot("X Y Z") }
+}
+
+fn kill(a: &Args) -> Command {
+    Command::Kill(a.text("NAME"))
+}
+
 fn fly(a: &Args) -> Command {
     Command::Fly { name: a.text("NAME"), on: a.choice("on|off").map(|w| w == "on") }
 }
@@ -511,6 +527,8 @@ pub struct Words<'a> {
     pub staff: bool,
     /// The world has cheats.
     pub cheats: bool,
+    /// The kinds of creature here, as they're typed.
+    pub creatures: &'a [String],
     /// `players` is everyone. A guest's game may not know them all.
     pub everyone: bool,
 }
@@ -542,6 +560,16 @@ impl Env for Words<'_> {
     fn is_block(&self, name: &str) -> bool {
         crate::blocks::by_name(name).is_some()
     }
+    fn is_creature(&self, name: &str) -> bool {
+        // one more creation has is known by its creation, and told of later
+        self.creatures.iter().any(|c| {
+            let c = plain(c);
+            c == name || c.split_once(':').is_some_and(|(_, k)| k == name) || name.split_once(':').is_some_and(|(_, k)| k == c)
+        })
+    }
+    fn creatures(&self) -> Vec<String> {
+        self.creatures.to_vec()
+    }
     fn blocks(&self, typed: &str) -> Vec<String> {
         item_names(typed).into_iter().filter(|n| self.is_block(n)).collect()
     }
@@ -555,7 +583,7 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 
 /// The commands a player may type, and what each does, for `/help`.
 pub fn help(op: bool, owner: bool) -> Vec<Help> {
-    TREE.help(&Words { players: &[], op, owner, staff: false, cheats: true, everyone: false })
+    TREE.help(&Words { players: &[], op, owner, staff: false, cheats: true, creatures: &[], everyone: false })
 }
 
 /// Every command there is, for the website's field guide.
@@ -628,7 +656,7 @@ pub fn kept_line(survival: bool) -> &'static str {
 /// What a command's words are for the party alone: they go through the
 /// market, so this world's host never gets them.
 pub fn party(text: &str) -> Option<String> {
-    let w = Words { players: &[], op: false, owner: false, staff: false, cheats: true, everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: false, cheats: true, creatures: &[], everyone: false };
     match read(text, &w) {
         Some(Ok(Command::Party(words))) => Some(words),
         _ => None,
@@ -641,13 +669,13 @@ pub const VOUCH_AGAIN: f64 = 15.0 * 60.0;
 
 /// Whether this needs the market's word that a Potluck developer typed it.
 pub fn asks_for_staff(text: &str) -> bool {
-    let w = Words { players: &[], op: false, owner: false, staff: true, cheats: true, everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: true, cheats: true, creatures: &[], everyone: false };
     matches!(read(text, &w), Some(Ok(Command::Staff(Some(_)))))
 }
 
 /// Whether the answer to this may be a trip this game takes.
 pub fn asks_to_go(text: &str) -> bool {
-    let w = Words { players: &[], op: true, owner: false, staff: false, cheats: true, everyone: false };
+    let w = Words { players: &[], op: true, owner: false, staff: false, cheats: true, creatures: &[], everyone: false };
     matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
 }
 
@@ -784,6 +812,9 @@ pub struct Asked<'a> {
     pub text: &'a str,
     /// Everyone here, whoever sent it among them.
     pub here: &'a [Player],
+    /// Every creature here, and the kinds there are.
+    pub creatures: &'a [Creature],
+    pub kinds: &'a [String],
     /// The host's own player, if it has one (a server hasn't).
     pub owner: Option<u32>,
     /// The world has cheats, as far as this player goes.
@@ -842,6 +873,8 @@ pub enum Answer {
     Effect { to: u32, what: &'static str, seconds: f32, power: u8, by: u32 },
     EndEffect { to: u32, what: Option<&'static str>, by: u32 },
     Spawnpoint { to: u32, at: Option<IVec3>, by: u32 },
+    Summon { name: String, at: Vec3, by: u32 },
+    Kill { who: Who, by: u32 },
     /// Full health (`feed` false) or a full belly, as the host says.
     Vital { to: u32, by: u32, feed: bool },
     /// Whether an op lets someone fly.
@@ -964,7 +997,7 @@ pub fn hear(ask: &Asked) -> Option<Heard> {
     let own = ask.here.iter().find(|p| p.id == ask.who.id);
     let (op, staff) = (own.is_some_and(Player::may_run), own.is_some_and(|p| p.staff));
     let vouched = staff || own.is_some_and(|p| p.vouched);
-    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: staff || ask.owner == Some(ask.who.id), staff: vouched, cheats: ask.cheats || staff, everyone: true })? {
+    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: staff || ask.owner == Some(ask.who.id), staff: vouched, cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true })? {
         Ok(r) => r,
         Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() } }),
     };
@@ -1125,9 +1158,9 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             may_go(&Goal::Spot, own.trips.0, own.trips.1, false, 0.0)?;
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
-        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, creatures: &[], everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
         Command::HelpOf(name) => {
-            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, everyone: false };
+            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, creatures: &[], everyone: false };
             let name = name.trim().trim_start_matches('/').to_lowercase();
             let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
             if lines.is_empty() {
@@ -1295,6 +1328,29 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
                 return Err("That's past the edge of the world.".into());
             }
             Ok(vec![Answer::Spawnpoint { to: find(&name)?.id, at, by: who.id }])
+        }
+        Command::Summon { creature, at } => {
+            let here = (Coord::On(0.0), Some(Coord::On(0.0)), Coord::On(0.0));
+            let (x, y, z) = at.unwrap_or(here);
+            // checks what may be asked from here too: it would show where that is
+            let p = run.block(x, y, z)?;
+            if !crate::world::in_border(crate::world::key_of(p.x, p.z)) {
+                return Err("That's past the edge of the world.".into());
+            }
+            if !(crate::world::MIN_Y..crate::world::WY).contains(&p.y) {
+                return Err(format!("The world goes from {} to {} high.", crate::world::MIN_Y + 1, crate::world::WY - 1));
+            }
+            // a whole number is the middle of that block
+            let mid = |c: Coord| if matches!(c, Coord::At(v) if v.fract() == 0.0) { 0.5 } else { 0.0 };
+            let at = run.place(x, y, z)? + Vec3::new(mid(x), 0.0, mid(z));
+            Ok(vec![Answer::Summon { name: creature, at, by: who.id }])
+        }
+        Command::Kill(name) => {
+            let them = match creatures::named(ask.creatures, &name) {
+                Some(c) => Who::Creature(c.id),
+                None => Who::Player(find(&name)?.id),
+            };
+            Ok(vec![Answer::Kill { who: them, by: who.id }])
         }
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),

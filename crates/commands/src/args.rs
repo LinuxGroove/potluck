@@ -1,6 +1,7 @@
 //! The kinds of argument, and the values they're read as.
 
 use crate::read::Why;
+use crate::select::plain;
 use crate::{Env, Gate, Selector};
 
 /// What an argument may be.
@@ -18,6 +19,10 @@ pub enum Kind {
     Player,
     /// Someone here, or for ops as many as a selector finds.
     Players,
+    /// Any players and creatures: a name, or as many as a selector finds.
+    Entities,
+    /// A kind of creature, by its name.
+    Creature,
     /// An item or a block, by its name.
     Item,
     /// A block, by its name.
@@ -262,7 +267,7 @@ impl Kind {
                 }
                 Ok(vec![(Value::Spot(c[0], (n == 3).then(|| c[1]), c[n - 1]), at)])
             }
-            Kind::Player | Kind::Players if rest.starts_with('@') => {
+            Kind::Player | Kind::Players | Kind::Entities if rest.starts_with('@') => {
                 // who's here and where isn't everyone's to ask
                 if !env.may(Gate::World) {
                     return Err(Why::NotAllowed(Gate::World));
@@ -271,12 +276,15 @@ impl Kind {
                 if !rest[len..].is_empty() && !rest[len..].starts_with(char::is_whitespace) {
                     return Err(Why::Selector("A selector ends at its ].".into()));
                 }
+                if *self != Kind::Entities && !s.players_only() {
+                    return Err(Why::Selector("That takes players, and this finds creatures too: use @a or @p.".into()));
+                }
                 if *self == Kind::Player && !s.one() {
                     return Err(Why::Selector("That takes one player: add limit=1, or name them.".into()));
                 }
                 Ok(vec![(Value::Select(s), len)])
             }
-            Kind::Player | Kind::Players => {
+            Kind::Player | Kind::Players | Kind::Entities => {
                 let (name, only) = match quoted(rest) {
                     Some((n, end)) => (n, Some(end)),
                     None => (rest, None),
@@ -303,6 +311,24 @@ impl Kind {
                     }
                 }
                 Err(Why::Nobody(first(name).chars().take(20).collect()))
+            }
+            Kind::Creature => {
+                let found: Vec<(Value, usize)> = match quoted(rest) {
+                    Some((n, end)) => vec![(plain(n), end)],
+                    None => cuts(rest).into_iter().map(|c| (plain(&rest[..c]), c)).collect(),
+                }
+                .into_iter()
+                .filter(|(n, _)| env.is_creature(n))
+                .map(|(n, end)| (Value::Text(n), end))
+                .collect();
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+                // a guest's game may not know them all, so the host decides
+                if !env.knows_everyone() && Coord::read(w).is_none() {
+                    return Ok(vec![quoted(rest).map_or((Value::Text(plain(w)), w.len()), |(n, end)| (Value::Text(plain(n)), end))]);
+                }
+                Err(Why::NoCreature(w.chars().take(30).collect()))
             }
             Kind::Item | Kind::Block => {
                 let block = *self == Kind::Block;
@@ -333,7 +359,8 @@ impl Kind {
             Kind::Named { what, .. } => what.to_string(),
             Kind::Text => "some words".into(),
             Kind::Filters(all) => either(&all.iter().map(|(w, takes)| if *takes { format!("{w}=...") } else { w.to_string() }).collect::<Vec<_>>()),
-            Kind::Player | Kind::Players => "someone here".into(),
+            Kind::Player | Kind::Players | Kind::Entities => "someone here".into(),
+            Kind::Creature => "a creature".into(),
             Kind::Item => "an item".into(),
             Kind::Block => "a block".into(),
             Kind::Turn => "a turn (YAW PITCH, in degrees)".into(),
@@ -352,8 +379,9 @@ impl Kind {
             Kind::Whole { offer, .. } => offer.iter().filter(|o| begins(o)).map(|o| o.to_string()).collect(),
             Kind::Choice(all) => all.iter().filter(|(n, _)| begins(n)).map(|(n, _)| n.to_string()).collect(),
             Kind::Named { all, .. } => all.iter().filter(|n| begins(n)).map(|n| n.to_string()).collect(),
-            Kind::Player | Kind::Players if t.starts_with('@') => if env.may(Gate::World) { crate::select::offers(typed.trim_start()) } else { vec![] },
-            Kind::Player | Kind::Players => env.players().into_iter().filter(|p| begins(p)).collect(),
+            Kind::Player | Kind::Players | Kind::Entities if t.starts_with('@') => if env.may(Gate::World) { crate::select::offers(typed.trim_start(), (*self == Kind::Entities).then(|| env.creatures())) } else { vec![] },
+            Kind::Creature => env.creatures().into_iter().filter(|c| begins(c) || c.starts_with(&t.replace(' ', "_"))).collect(),
+            Kind::Player | Kind::Players | Kind::Entities => env.players().into_iter().filter(|p| begins(p)).collect(),
             Kind::Item => env.items(typed),
             Kind::Block => env.blocks(typed),
             _ => vec![],

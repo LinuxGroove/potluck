@@ -2,7 +2,7 @@
 //! A base picks the candidates, filters narrow them, and the command runs
 //! once for each that's left. This reads them; the game answers them.
 
-/// Which players a selector starts from.
+/// Which players and creatures a selector starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Base {
     /// `@s`: whoever is running it.
@@ -11,14 +11,21 @@ pub enum Base {
     Nearest,
     /// `@r`: one at random.
     Random,
-    /// `@a`: everyone.
+    /// `@a`: every player.
     All,
+    /// `@n`: the nearest player or creature.
+    Near,
+    /// `@e`: every player and creature.
+    Each,
 }
 
-pub const BASES: [(&str, Base); 4] = [("@a", Base::All), ("@p", Base::Nearest), ("@r", Base::Random), ("@s", Base::Me)];
+pub const BASES: [(&str, Base); 6] = [("@a", Base::All), ("@p", Base::Nearest), ("@r", Base::Random), ("@s", Base::Me), ("@e", Base::Each), ("@n", Base::Near)];
+
+/// What `type` calls a player.
+pub const PLAYER: &str = "player";
 
 /// The words a filter may start with.
-pub const FILTERS: [&str; 12] = ["distance", "x", "y", "z", "dx", "dy", "dz", "name", "gamemode", "level", "sort", "limit"];
+pub const FILTERS: [&str; 13] = ["type", "distance", "x", "y", "z", "dx", "dy", "dz", "name", "gamemode", "level", "sort", "limit"];
 
 const MODES: [&str; 3] = ["survival", "creative", "spectator"];
 const SORTS: [(&str, Sort); 4] = [("nearest", Sort::Nearest), ("furthest", Sort::Furthest), ("random", Sort::Random), ("arbitrary", Sort::Arbitrary)];
@@ -72,6 +79,8 @@ pub struct Selector {
     /// A box from there: how far it goes each way.
     pub size: [Option<f32>; 3],
     pub distance: Option<Range>,
+    /// The kind of creature, or `PLAYER`.
+    pub kind: Vec<Is>,
     pub name: Vec<Is>,
     pub mode: Vec<Is>,
     pub level: Option<Range>,
@@ -80,7 +89,12 @@ pub struct Selector {
 }
 
 impl Selector {
-    /// It can only ever be one player.
+    /// It never finds a creature, so it goes where only players do.
+    pub fn players_only(&self) -> bool {
+        !matches!(self.base, Base::Near | Base::Each) || self.kind.iter().any(|k| !k.not) && self.kind.iter().all(|k| k.not || k.what == PLAYER)
+    }
+
+    /// It can only ever be one.
     pub fn one(&self) -> bool {
         self.base == Base::Me || self.limit == Some(1)
     }
@@ -95,22 +109,23 @@ impl Selector {
     pub fn read(rest: &str) -> Result<(Selector, usize), String> {
         let word = rest.find(|c: char| c == '[' || c.is_whitespace()).unwrap_or(rest.len());
         let Some((_, base)) = BASES.iter().find(|(w, _)| w.eq_ignore_ascii_case(&rest[..word])) else {
-            return Err(format!("There's no {}: it's @a (everyone), @p (the nearest), @r (one at random) or @s (you).", rest[..word].chars().take(20).collect::<String>()));
+            return Err(format!("There's no {}: it's @a (everyone), @p (the nearest), @r (one at random), @s (you), @e (players and creatures) or @n (the nearest of those).", rest[..word].chars().take(20).collect::<String>()));
         };
         let mut s = Selector {
             base: *base,
             at: [None; 3],
             size: [None; 3],
             distance: None,
+            kind: vec![],
             name: vec![],
             mode: vec![],
             level: None,
             sort: match base {
-                Base::Nearest => Sort::Nearest,
+                Base::Nearest | Base::Near => Sort::Nearest,
                 Base::Random => Sort::Random,
                 _ => Sort::Arbitrary,
             },
-            limit: matches!(base, Base::Nearest | Base::Random).then_some(1),
+            limit: matches!(base, Base::Nearest | Base::Random | Base::Near).then_some(1),
         };
         if !rest[word..].starts_with('[') {
             return Ok((s, word));
@@ -130,7 +145,7 @@ impl Selector {
             let Some(known) = FILTERS.iter().find(|f| f.eq_ignore_ascii_case(word)) else {
                 return Err(format!("A selector can't go by \"{}\", only by {}.", word.chars().take(20).collect::<String>(), FILTERS.join(", ")));
             };
-            let many = matches!(*known, "name" | "gamemode");
+            let many = matches!(*known, "type" | "name" | "gamemode");
             if seen.contains(known) && !many {
                 return Err(format!("{known} is there twice."));
             }
@@ -165,6 +180,14 @@ impl Selector {
                 }
                 self.name.push(n);
             }
+            "type" => {
+                let mut k = is(value);
+                k.what = plain(&k.what);
+                if k.what.is_empty() {
+                    return Err(wrong("player, or a creature"));
+                }
+                self.kind.push(k);
+            }
             "gamemode" => {
                 let mut m = is(value);
                 m.what = m.what.to_lowercase();
@@ -180,6 +203,11 @@ impl Selector {
     }
 }
 
+/// A creature's name however it's typed: bramble_boar is Bramble boar.
+pub fn plain(name: &str) -> String {
+    name.trim().replace('_', " ").to_lowercase()
+}
+
 /// One filter, up to the comma or bracket after it (not in quotes).
 fn part(rest: &str) -> Option<(&str, usize)> {
     let mut quoted = false;
@@ -193,11 +221,12 @@ fn part(rest: &str) -> Option<(&str, usize)> {
     None
 }
 
-/// What a selector being typed could go on as, whole from its `@`.
-pub(crate) fn offers(typed: &str) -> Vec<String> {
+/// What a selector being typed could go on as, whole from its `@`, with the
+/// kinds of creature there are where it may find them.
+pub(crate) fn offers(typed: &str, creatures: Option<Vec<String>>) -> Vec<String> {
     let begins = |w: &str, t: &str| w.starts_with(&t.to_lowercase());
     let Some(open) = typed.find('[') else {
-        return BASES.iter().filter(|(w, _)| begins(w, typed)).map(|(w, _)| w.to_string()).collect();
+        return BASES.iter().filter(|(w, b)| begins(w, typed) && (creatures.is_some() || !matches!(b, Base::Near | Base::Each))).map(|(w, _)| w.to_string()).collect();
     };
     if Selector::read(typed).is_ok() || !BASES.iter().any(|(w, _)| w.eq_ignore_ascii_case(&typed[..open])) {
         return vec![];
@@ -209,9 +238,11 @@ pub(crate) fn offers(typed: &str) -> Vec<String> {
     }
     let (before, now) = typed.split_at(at);
     match now.split_once('=') {
-        None => FILTERS.iter().filter(|f| begins(f, now)).map(|f| format!("{before}{f}=")).collect(),
+        None => FILTERS.iter().filter(|f| begins(f, now) && (creatures.is_some() || **f != "type")).map(|f| format!("{before}{f}=")).collect(),
         Some((word, value)) => {
+            let kinds = creatures.unwrap_or_default();
             let values: Vec<&str> = match word {
+                "type" => std::iter::once(PLAYER).chain(kinds.iter().map(String::as_str)).collect(),
                 "gamemode" => MODES.to_vec(),
                 "sort" => SORTS.iter().map(|(w, _)| *w).collect(),
                 _ => vec![],

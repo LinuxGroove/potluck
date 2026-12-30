@@ -572,6 +572,12 @@ pub struct GameShared {
     pub xp_changed: BTreeSet<u32>,
     /// Players whose place to wake changed since the host last looked.
     pub wakes_changed: BTreeSet<u32>,
+    /// Which run of a world this is, to tell its creatures' ids from the
+    /// last one's; 0 till something asks (`new_herd`).
+    pub herd_run: u64,
+    /// The summoned creatures that have been here since the world started.
+    pub arrived: BTreeSet<u64>,
+    pub summoned_look: u64,
     /// What `/effect` gave each player here: (player, effect).
     pub effects: BTreeMap<(u32, &'static str), crate::commands::players::Effect>,
     /// Players whose goals changed since the host last looked.
@@ -985,6 +991,12 @@ pub struct Store {
     /// Where each player wakes after a fall, by name (`/spawnpoint`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wakes: BTreeMap<String, [f32; 3]>,
+    /// Creatures commands brought, by their ids, which stay the same.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub summoned: BTreeMap<u64, crate::commands::creatures::Snap>,
+    /// How many commands have brought.
+    #[serde(default)]
+    pub summons: u64,
     /// The goals each player has done, by name (`world.achieve`, world 0.36),
     /// each as its creation and its own id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1333,6 +1345,38 @@ pub struct Scripts {
     pub shots: Vec<Shot>,
     /// Shots that set off or are gone since the host last looked.
     pub shot_news: Vec<ShotNews>,
+}
+
+/// What a creation that used up its time is told.
+const TOO_LONG: &str = "this creation took too long";
+
+/// The most creatures a creation may have at once.
+pub const MAX_CREATURES: usize = 64;
+
+/// Where a creature this big goes when it's put at `p`.
+pub(crate) fn clear_of(voxels: &Voxels, h: Vec3, mut p: Vec3) -> Vec3 {
+    // inside something solid, it's put on top; in grass, on a
+    // rail or in water, it stays where it was put
+    if crate::blocks::is_solid(voxels.at(p.floor().as_ivec3())) {
+        p.y = voxels.top(p.x.floor() as i32, p.z.floor() as i32) as f32 + 1.2;
+    }
+    // one wider than a block, put down beside a wall, starts just
+    // clear of it rather than stuck in it
+    let clear = |q: Vec3| !crate::player::blocked(voxels, Vec3::new(q.x - h.x, q.y, q.z - h.x), Vec3::new(h.x * 2.0, h.y, h.x * 2.0));
+    if clear(p) {
+        return p;
+    }
+    let reach = (h.x - 0.45).max(0.0) + 0.05;
+    let mut best: Option<(f32, Vec3)> = None;
+    for i in -4..=4 {
+        for j in -4..=4 {
+            let off = Vec3::new(i as f32, 0.0, j as f32) * (reach / 4.0);
+            if clear(p + off) && best.is_none_or(|(d, _)| off.length() < d) {
+                best = Some((off.length(), p + off));
+            }
+        }
+    }
+    best.map_or(p, |(_, q)| q)
 }
 
 pub(crate) fn vec_of(v: &Value) -> Option<Vec3> {
@@ -2080,7 +2124,7 @@ impl Vm {
         let d = deadline.clone();
         lua.set_interrupt(move |_| {
             if d.lock().unwrap().over() {
-                return Err(bad("this creation took too long (is there a loop that never ends?)"));
+                return Err(bad(format!("{TOO_LONG} (is there a loop that never ends?)")));
             }
             Ok(VmState::Continue)
         });
@@ -4581,35 +4625,11 @@ impl Vm {
                 let mut ctx = c.borrow_mut();
                 let def = ctx.kinds.iter().find(|k| k.name == name).cloned().ok_or_else(|| bad("world.spawn needs a creature made with world.creature"))?;
                 let creation = ctx.creation.to_string();
-                if ctx.herd.bodies.values().filter(|b| b.creation == creation).count() >= 64 {
+                if ctx.herd.bodies.values().filter(|b| b.creation == creation).count() >= MAX_CREATURES {
                     return Err(bad("a creation can have at most 64 creatures at once"));
                 }
                 let _ = &kt;
-                let mut p = p;
-                // inside something solid, it's put on top; in grass, on a
-                // rail or in water, it stays where it was put
-                if crate::blocks::is_solid(ctx.voxels.at(p.floor().as_ivec3())) {
-                    p.y = ctx.voxels.top(p.x.floor() as i32, p.z.floor() as i32) as f32 + 1.2;
-                }
-                // one wider than a block, put down beside a wall, starts just
-                // clear of it rather than stuck in it
-                let h = def.half;
-                let clear = |q: Vec3| !crate::player::blocked(ctx.voxels, Vec3::new(q.x - h.x, q.y, q.z - h.x), Vec3::new(h.x * 2.0, h.y, h.x * 2.0));
-                if !clear(p) {
-                    let reach = (h.x - 0.45).max(0.0) + 0.05;
-                    let mut best: Option<(f32, Vec3)> = None;
-                    for i in -4..=4 {
-                        for j in -4..=4 {
-                            let off = Vec3::new(i as f32, 0.0, j as f32) * (reach / 4.0);
-                            if clear(p + off) && best.is_none_or(|(d, _)| off.length() < d) {
-                                best = Some((off.length(), p + off));
-                            }
-                        }
-                    }
-                    if let Some((_, q)) = best {
-                        p = q;
-                    }
-                }
+                let p = clear_of(ctx.voxels, def.half, p);
                 Ok(ctx.herd.spawn(&creation, &def, p))
             })?)?;
             world.set("creatures", s.create_function(move |_, kind: Option<Table>| {
@@ -5068,20 +5088,21 @@ impl Vm {
 
     /// The creatures' own fields, to carry over a reload.
     pub fn memories(&self) -> HashMap<u64, serde_json::Value> {
-        let mut m = HashMap::new();
-        for (id, t) in &self.instances {
-            let mut o = serde_json::Map::new();
-            for (k, v) in t.pairs::<String, Value>().flatten() {
-                if RESERVED.contains(&k.as_str()) {
-                    continue;
-                }
-                if let Some(j) = to_json(&v, 0) {
-                    o.insert(k, j);
-                }
+        self.instances.keys().filter_map(|id| Some((*id, self.memory_of(*id)?))).collect()
+    }
+
+    /// One creature's own fields, if it's had its first tick.
+    pub fn memory_of(&self, id: u64) -> Option<serde_json::Value> {
+        let mut o = serde_json::Map::new();
+        for (k, v) in self.instances.get(&id)?.pairs::<String, Value>().flatten() {
+            if RESERVED.contains(&k.as_str()) {
+                continue;
             }
-            m.insert(*id, serde_json::Value::Object(o));
+            if let Some(j) = to_json(&v, 0) {
+                o.insert(k, j);
+            }
         }
-        m
+        Some(serde_json::Value::Object(o))
     }
 
     pub fn restore(&mut self, herd: &Herd, creation: &str, mem: &HashMap<u64, serde_json::Value>) {
@@ -6403,6 +6424,7 @@ impl Scripts {
         }
         self.behaving.retain(|i, _| herd.bodies.contains_key(i));
         self.fly_shots(voxels, herd, &players, time, step);
+        self.keep_summoned(herd);
         // round the creations from where the last busy tick stopped
         let mut order: Vec<String> = self.vms.keys().cloned().collect();
         if let Some(at) = self.resume_at.take().and_then(|r| order.iter().position(|k| *k == r)) {
@@ -6453,11 +6475,12 @@ impl Scripts {
             }
             let bodies: Vec<Body> = herd.bodies.values().filter(|b| b.creation == *id).cloned().collect();
             let mut calls = Vec::new();
+            let mut astray: Vec<(u64, mlua::Error)> = vec![];
             for b in &bodies {
                 match vm.instance(b) {
                     Ok((t, new)) => {
                         let _ = vm.fill(&t, b, &players);
-                        calls.push((t, new));
+                        calls.push((t, new, b.id));
                     }
                     Err(_) => continue,
                 }
@@ -6656,16 +6679,25 @@ impl Scripts {
                     }
                 }
                 run_timers(&waiting, step as f64)?;
-                for (t, new) in &calls {
-                    if *new {
-                        if let Some(f) = t.get::<Option<Function>>("spawned")? {
-                            f.call::<()>(t.clone())?;
+                for (t, new, id) in &calls {
+                    let its = || -> mlua::Result<()> {
+                        if *new {
+                            if let Some(f) = t.get::<Option<Function>>("spawned")? {
+                                f.call::<()>(t.clone())?;
+                            }
                         }
-                    }
-                    if let Some(step) = creature_step {
-                        if let Some(f) = t.get::<Option<Function>>("tick")? {
-                            f.call::<()>((t.clone(), step))?;
+                        if let Some(step) = creature_step {
+                            if let Some(f) = t.get::<Option<Function>>("tick")? {
+                                f.call::<()>((t.clone(), step))?;
+                            }
                         }
+                        Ok(())
+                    };
+                    match its() {
+                        // one a command brought that can't do without what its
+                        // creation gives it isn't the others' trouble
+                        Err(e) if *id >= crate::commands::creatures::SUMMONED && !e.to_string().contains(TOO_LONG) => astray.push((*id, e)),
+                        r => r?,
                     }
                 }
                 Ok(())
@@ -6681,6 +6713,13 @@ impl Scripts {
             if vm.log.len() > 200 {
                 let n = vm.log.len() - 200;
                 vm.log.drain(..n);
+            }
+            for (body, e) in astray {
+                if let Some(b) = herd.bodies.remove(&body) {
+                    let e = tidy_error(&e);
+                    vm.log.push(format!("error: {} from a command: {e}", b.kind));
+                    self.out.toasts.push(format!("{} can't be brought by a command, so it left again: {e}", b.kind));
+                }
             }
             match r {
                 Ok(()) => {

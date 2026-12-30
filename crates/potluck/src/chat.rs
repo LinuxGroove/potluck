@@ -361,6 +361,9 @@ pub struct Chat {
     /// Everyone in the world by name, and whether this player is an op, for
     /// tab completion (kept up to date by `run`).
     pub names: Vec<String>,
+    /// The kinds of creature here, and when to look again.
+    pub kinds: Vec<String>,
+    kinds_at: f64,
     pub op: bool,
     /// It's this player's own world.
     pub owner: bool,
@@ -410,6 +413,8 @@ impl Default for Chat {
             commands: vec![],
             doing: vec![],
             party: vec![],
+            kinds: vec![],
+            kinds_at: 0.0,
             staff: false,
             vouch_at: 0.0,
             vouch: vec![],
@@ -567,7 +572,7 @@ impl Chat {
 
     /// What Tab goes by for this game's player.
     pub fn command_words(&self) -> crate::commands::Words<'_> {
-        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, cheats: self.cheats, everyone: false }
+        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, cheats: self.cheats, creatures: &self.kinds, everyone: false }
     }
 
     /// Keeps a line seen here.
@@ -653,6 +658,7 @@ pub fn run(
     log: Res<crate::cmdlog::CommandLog>,
     mut voxels: ResMut<crate::world::Voxels>,
     current: Option<Res<crate::worlds::Current>>,
+    mut herd: ResMut<crate::creatures::Herd>,
 ) {
     let now = time.elapsed_secs_f64();
     // a new world starts its chat afresh
@@ -680,6 +686,16 @@ pub fn run(
     // who tab completion offers
     chat.names = net.remote_players().iter().map(|p| p.name.clone()).chain(me.as_ref().map(|_| name.chars().take(20).collect())).filter(|n: &String| !n.trim().is_empty()).collect();
     (chat.op, chat.owner, chat.cheats) = (net.op(), net.owns(), net.cheats_here());
+    // and which creatures: a guest's game knows those it can see
+    if (chat.op || chat.staff) && now >= chat.kinds_at {
+        chat.kinds_at = now + 2.0;
+        chat.kinds = scripts.kind_names();
+        if matches!(net.role, Role::Client(_)) {
+            chat.kinds = herd.bodies.values().map(|b| potluck_commands::plain(&b.kind).replace(' ', "_")).collect();
+            chat.kinds.sort();
+            chat.kinds.dedup();
+        }
+    }
     let before = chat.lines.back().map(|(l, _)| l.id);
     match &net.role {
         Role::Client(_) => {
@@ -748,7 +764,8 @@ pub fn run(
                     Some(p) if owner == Some(id) => crate::cmdlog::Person::owner(&p.name),
                     p => crate::cmdlog::Person::new(p.map_or("", |p| p.name.as_str()), net.handle_of(id).as_deref()),
                 };
-                let ask = crate::commands::Asked { who, text: &line, here: &here, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
+                let (creatures, kinds) = (crate::commands::creatures::all(&herd), scripts.kind_names());
+                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));
@@ -757,7 +774,7 @@ pub fn run(
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
                 let by = person(pid);
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, jobs: vec![], undid: vec![], beside: Default::default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: Default::default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
                 match said {
                     Ok((lines, refused, entry)) => {
                         let done = hands.each(pid, lines, refused);
@@ -774,7 +791,7 @@ pub fn run(
                                 // giving things is no harm to be reminded of
                                 if !kept {
                                     hands.tell(pid, "What it was couldn't be written down, so this can't be undone.");
-                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.kept.iter().any(|k| k.was != crate::commands::players::Is::Unset) {
+                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| k.was != crate::commands::players::Is::Unset) {
                                     hands.tell(pid, format!("/undo {id} puts it back."));
                                 }
                                 log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });

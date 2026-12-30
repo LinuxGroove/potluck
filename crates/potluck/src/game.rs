@@ -3118,6 +3118,7 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
         // till its creations say otherwise
         let here: Vec<u32> = sh.names.keys().copied().collect();
         sh.end_effects();
+        sh.new_herd();
         sh.xp_changed.extend(here.iter().copied());
         sh.wakes_changed.extend(here.iter().copied());
         sh.haste.clear();
