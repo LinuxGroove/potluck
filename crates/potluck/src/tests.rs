@@ -7192,6 +7192,85 @@ fn chat_hides_listed_words_keeps_younger_players_to_quick_lines_and_slows_floods
 }
 
 #[test]
+fn chats_list_hides_words_and_phrases_and_nothing_the_game_says() {
+    let words = crate::chat::Words::default();
+    for (said, shown) in [
+        ("a blow job, Blow-Jobs", "a **** ***, ****-****"),
+        ("they blow. Job done", "they blow. Job done"),
+        ("sh!t! f u c k you", "****! * * * * you"),
+        ("f.u.c.k, blow  job, blow - job, hand...job", "*.*.*.*, ****  ***, **** - ***, ****...***"),
+        ("wow!ass Hi!Great fuck!you", "wow!*** Hi!Great ********"),
+        ("he is a jerk, off you go", "he is a jerk, off you go"),
+        ("fuck", "****"),
+        ("you asss, as I said", "you ****, as I said"),
+        ("Bob has boobs and BOOOBS", "Bob has ***** and ******"),
+        ("grapes, a cocktail and a classic in Niger", "grapes, a cocktail and a classic in Niger"),
+        ("a Piston in Essex", "a Piston in Essex"),
+        ("", ""),
+    ] {
+        assert_eq!(words.mask(said), shown);
+    }
+    let list = crate::chat::Words::parse("=\n*\n# all\nBad Egg* # a phrase");
+    assert_eq!(list.mask("a bad eggs, bad  egg, bad"), "a *** ****, ***  ***, bad", "lines with no word hide nothing");
+    // everyday words that hold a listed one, start like one or fold near one
+    let everyday = "ace analog analysis analyst annals arsenal as assassin assemble assembly assess asset assign assist associate assume bass bob bobs \
+        booby boost brass bus button buttress canal circus class classic cockatoo cockpit cocktail compass cucumber cumin cumulus document dickens embarrass \
+        essay fagus flagship glass grape grass harass hello hoe hose Hitchcock Lancaster manual mass massive middlesex Moby molasses nudge pass passage passion \
+        peacock pension pest piston pistachio pistol prickly raccoon rapeseed rapid scrape scrap sextant shiitake shift ship shot sheet shut sixth slag snag spice spicy \
+        Sussex Essex Scunthorpe Penistone therapist title titan titanium tranquil trapeze unisex Uranus wagon wand witch Niger Nigeria niggle document";
+    for w in everyday.split_whitespace() {
+        assert_eq!(words.mask(w), w);
+    }
+    // names players see and write about
+    let mut names: Vec<String> = crate::blocks::game_ids().map(|b| crate::blocks::block(b).name.to_string()).collect();
+    names.extend(crate::items::ITEMS.iter().map(|i| i.name.to_string()));
+    names.extend(crate::chat::QUICK.iter().map(|q| q.to_string()));
+    home();
+    for c in crate::creations::Library::load().list.values() {
+        names.extend([c.manifest.name.clone(), c.manifest.about.clone()]);
+    }
+    for n in names {
+        assert_eq!(words.mask(&n), n);
+    }
+}
+
+/// The filter is each player's own to turn off, and on by default; a
+/// younger player's is always on, and the hidden words never reach them.
+#[test]
+fn only_players_who_arent_younger_can_turn_the_chat_filter_off() {
+    use crate::chat::{Chat, Line, Place, Say, Speaker};
+    use crate::settings::Settings;
+    let mut settings = Settings::default();
+    assert!(settings.hides_words(), "on by default");
+    let old: Settings = serde_json::from_str(r#"{"name":"Drew"}"#).unwrap();
+    assert!(old.hides_words(), "and for settings from before it");
+    settings.chat_filter = false;
+    assert!(!settings.hides_words());
+    assert_eq!(crate::chat::hide("oh shit", &settings), "oh shit");
+    settings.young = true;
+    assert!(settings.hides_words(), "never off for a younger player");
+    assert_eq!(crate::chat::hide("oh shit", &settings), "oh ****");
+
+    let mut chat = Chat::default();
+    let say = Say { text: "what a shit view".into(), place: Some(Place { name: "Fucking hill".into(), at: [10, 30, 10] }) };
+    let l = chat.hear(Speaker { id: 2, name: "Drew", young: false }, say, true, 0.0).unwrap();
+    assert_eq!((l.text.as_str(), l.place.as_ref().unwrap().name.as_str()), ("what a **** view", "******* hill"));
+    chat.keep(l.clone(), 0.0);
+    let shown = |chat: &Chat| (chat.read(&l).text, chat.places(1)[0].2.name.clone(), crate::chat::screen_lines(chat, 1)[0].2.contains("shit"));
+    assert_eq!(shown(&chat), ("what a **** view".into(), "******* hill".into(), false));
+    chat.unfiltered = true;
+    assert_eq!(shown(&chat), ("what a shit view".into(), "Fucking hill".into(), true), "at once, lines from before too");
+    chat.young = true;
+    assert_eq!(shown(&chat), ("what a **** view".into(), "******* hill".into(), false));
+    assert!(l.plain.is_some() && l.filtered().plain.is_none() && chat.outbox[0].plain.is_none(), "a bridge gets the filtered words");
+    let clean = chat.hear(Speaker { id: 2, name: "Drew", young: false }, Say { text: "hello".into(), place: None }, true, 1.0).unwrap();
+    assert!(clean.plain.is_none(), "nothing extra where nothing was hidden");
+    // a host with a list of its own that leaves a word out
+    let loose = Line { text: "oh shit".into(), plain: None, ..clean };
+    assert_eq!(chat.read(&loose).text, "oh ****");
+}
+
+#[test]
 fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_younger_players() {
     use crate::chat::{Chat, Line, Say, Source};
     use crate::net::{self, Event, Msg};
@@ -7249,8 +7328,15 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     assert_eq!(texts(&drew), ["Drew: hello everyone", "Cy: Hi!"]);
     assert_eq!(texts(&cy), ["Drew: hello everyone", "Cy: Hi!"]);
     assert!(cy.toasts.iter().any(|t| t.contains("quick lines")), "{:?}", cy.toasts);
+    // bad language: filtered for both, and what was typed only for Drew's game
+    say(&drew, "oh shit");
+    pump(&mut app, &mut [&mut drew, &mut cy], &|g| g.iter().all(|g| g.lines.len() >= 3));
+    let (theirs, youngs) = (drew.lines.pop().unwrap(), cy.lines.pop().unwrap());
+    assert_eq!((theirs.text.as_str(), youngs.text.as_str()), ("oh ****", "oh ****"));
+    assert_eq!(theirs.plain.map(|p| p.text).as_deref(), Some("oh shit"));
+    assert_eq!(youngs.plain, None);
     // a line from outside the world (a bridge, later) reaches Drew but not Cy
-    app.world_mut().resource_mut::<Chat>().inbox.push(Line { id: 0, name: "Kaden".into(), from: Source::Bridge("Fluxer".into()), text: "hi from outside".into(), place: None, young: false, to: None, at: 0 });
+    app.world_mut().resource_mut::<Chat>().inbox.push(Line { id: 0, name: "Kaden".into(), from: Source::Bridge("Fluxer".into()), text: "hi from outside".into(), place: None, young: false, to: None, plain: None, at: 0 });
     pump(&mut app, &mut [&mut drew, &mut cy], &|g| g[0].lines.len() >= 3);
     assert_eq!(drew.lines[2].who(), "Kaden on Fluxer");
     for _ in 0..20 {
@@ -7263,12 +7349,16 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     }
     assert_eq!(cy.lines.len(), 2, "younger players never get a bridge's lines");
     let out: Vec<String> = app.world().resource::<Chat>().outbox.iter().map(|l| l.text.clone()).collect();
-    assert_eq!(out, ["hello everyone"], "and their own never go out");
+    assert_eq!(out, ["hello everyone", "oh ****"], "and their own never go out");
     // whoever joins later gets the last lines, minus the bridge's when younger
     let mut kaden = join("Kaden", false);
     let mut dot = join("Dot", true);
-    pump(&mut app, &mut [&mut kaden, &mut dot], &|g| g[0].lines.len() >= 3 && g[1].lines.len() >= 2);
-    assert_eq!(kaden.lines.len(), 3);
+    pump(&mut app, &mut [&mut kaden, &mut dot], &|g| g[0].lines.len() >= 4 && g[1].lines.len() >= 3);
+    assert_eq!(kaden.lines.len(), 4);
+    assert!(kaden.lines.iter().any(|l| l.plain.is_some()) && dot.lines.iter().all(|l| l.plain.is_none()), "nor do hidden words reach a younger player who joins");
+    for young in [&cy, &dot] {
+        assert!(!serde_json::to_string(&young.lines).unwrap().contains("shit"), "in no part of a line");
+    }
     assert!(dot.lines.iter().all(|l| !matches!(l.from, Source::Bridge(_))), "{:?}", texts(&dot));
 }
 

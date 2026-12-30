@@ -1,14 +1,29 @@
-# Words chat hides (each letter becomes *). One a line; word* matches any
-# word starting with it. Look-alike spellings (sh1t, fuuuck) are folded
-# before matching, and runs of a letter squash to one on both sides, so a
-# word that squashes to an everyday one can't be listed ("ass" reads "as").
+# Words and phrases chat hides (each letter becomes *). One a line; word*
+# matches any word starting with it, and a line of several words is a phrase,
+# hidden where they come one after another ("blow job", "blow - job").
+# Look-alike spellings (sh1t, sh!t, fuuuck) are folded before matching, and
+# any letter may come once or many times, so "hello" would also hide "helo".
+# With = in front, a doubled letter has to be at least doubled: "=ass" hides
+# "ass" and "asss", never "as".
+# Always on for younger players; others can turn it off for themselves.
+# Leave out anything the game itself says (hoe, slag, chink in armor).
 # A starting list: have a person go through it before servers open to
 # strangers.
+
+# swearing
 fuck*
 fuk*
 fck*
 motherf*
-shit*
+shit
+shits*
+shite*
+=shitt*
+shitb*
+shitf*
+shith*
+shitl*
+shitp*
 bullshit*
 bitch*
 cunt*
@@ -26,5 +41,123 @@ slut*
 bastard*
 wank*
 twat*
-piss*
+=piss*
 bollock*
+f u c k
+s h i t
+c u n t
+b i t c h
+wtf
+stfu
+gtfo
+lmfao
+goddamn*
+=ass
+=asshat*
+=asswipe*
+=dumbass*
+=jackass*
+=smartass*
+butthole*
+prick
+knobhead*
+bellend*
+douche*
+skank*
+cocksuck*
+
+# sexual
+sex
+sexy
+sexting
+sexual*
+porn*
+nude
+nudes
+nudity
+penis
+penises
+vagina*
+=boob
+=boobs
+=boobies
+=tits
+titties
+titty
+boner*
+horny
+cum
+cumming
+cumshot*
+cum shot*
+jizz*
+semen
+anal
+anus
+clit
+clits
+clitoris
+scrotum*
+testicle*
+ballsack*
+nutsack*
+dildo*
+buttplug*
+butt plug*
+blowjob*
+blow job*
+handjob*
+hand job*
+rimjob*
+rim job*
+deepthroat*
+deep throat*
+jerk off
+jerking off
+suck my balls
+orgasm*
+orgy
+orgies
+masturbat*
+ejaculat*
+fellatio
+cunnilingus
+hentai
+milf*
+bdsm
+fetish*
+threesome*
+incest*
+prostitut*
+hooker*
+cuck
+cucks
+cuckold*
+rape
+raped
+rapes
+raping
+rapist*
+molest*
+pedo
+pedos
+pedophil*
+paedophil*
+
+# slurs
+=nigger*
+=nigga*
+faggot*
+fag
+fags
+retard
+retards
+retarded
+=gook
+=gooks
+kike*
+spic
+spics
+wetback*
+tranny*
+trannies

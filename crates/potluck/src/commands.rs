@@ -721,7 +721,7 @@ pub enum Answer {
     Pardon { who: String, by: u32 },
     Allow { who: String, on: bool, by: u32 },
     /// Words in everyone's chat.
-    Say { by: u32, words: String },
+    Say { by: u32, words: String, plain: Option<crate::chat::Plain> },
     /// A sound for one player.
     Sound { to: u32, name: &'static str },
     /// Something their own game does.
@@ -1117,7 +1117,8 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         }
         Command::Say(text) => {
             grown()?;
-            Ok(vec![Answer::Say { by: who.id, words: words(chat, &text) }])
+            let (words, plain) = chat.filter(&tidy(&text));
+            Ok(vec![Answer::Say { by: who.id, words, plain }])
         }
         Command::Tellraw { name, words: text } => {
             grown()?;
@@ -1293,14 +1294,16 @@ impl Chat {
             return Err(format!("Write something for {} after their name.", to.name));
         }
         self.slow(who.id, now)?;
+        let (text, plain) = self.filter(&text);
         let line = Line {
             id: self.take_id(),
             name: who.name.chars().take(20).collect(),
             from: Source::Player(who.id),
-            text: self.mask(&text),
+            text,
             place: None,
             young: false,
             to: Some(To { id: to.id, name: to.name.chars().take(20).collect() }),
+            plain: plain.filter(|_| !who.young),
             at: crate::hosting::now(),
         };
         self.replies.insert(to.id, who.id);
