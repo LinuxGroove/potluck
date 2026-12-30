@@ -25,8 +25,9 @@ pub struct Run {
     pub way: (f32, f32),
     /// `^` starts at the eyes, not the feet.
     eyes: bool,
-    /// It's where, or toward where, this younger or incognito player is:
-    /// nobody is sent to a place that comes from it.
+    /// It's where, or toward where, this younger or incognito player is, or
+    /// the way they look: nobody is sent to a place that comes from it, and
+    /// nothing is asked from there, as the answer would say where they are.
     pub hidden: Option<String>,
 }
 
@@ -35,6 +36,11 @@ impl Run {
     pub fn new(ask: &Asked) -> Run {
         let own = ask.here.iter().find(|p| p.id == ask.who.id && p.id != CONSOLE);
         Run { who: ask.who.id, at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None }
+    }
+
+    /// Whether something can be asked that goes by where this is.
+    fn asks_from_here(&self) -> Result<(), String> {
+        self.hidden.as_ref().map_or(Ok(()), |name| Err(format!("You can't test or look for anything from {name}.")))
     }
 
     /// Where coordinates come to from here.
@@ -110,6 +116,9 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<&'a Play
     if run.at.is_none() && s.needs_place() {
         return Err(NOWHERE.into());
     }
+    if s.needs_place() {
+        run.asks_from_here()?;
+    }
     let from = run.at.unwrap_or(Vec3::ZERO);
     let from = Vec3::new(s.at[0].unwrap_or(from.x), s.at[1].unwrap_or(from.y), s.at[2].unwrap_or(from.z));
     let is = |all: &[Is], hit: &dyn Fn(&str) -> bool| {
@@ -159,7 +168,7 @@ fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
         Step::As(who) => those(who, &run, ask)?.into_iter().map(|p| Run { who: p.id, ..run.clone() }).collect(),
         Step::At(who) => those(who, &run, ask)?.into_iter().map(|p| Run { at: Some(p.pos), way: p.way, hidden: hidden(p), ..run.clone() }).collect(),
         Step::PositionedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { at: Some(p.pos), hidden: hidden(p).or(run.hidden.clone()), ..run.clone() }).collect(),
-        Step::RotatedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { way: p.way, ..run.clone() }).collect(),
+        Step::RotatedAs(who) => those(who, &run, ask)?.into_iter().map(|p| Run { way: p.way, hidden: hidden(p).or(run.hidden.clone()), ..run.clone() }).collect(),
         Step::FacingOf(who, eyes) => {
             let up = Vec3::Y * if *eyes { crate::player::EYE } else { 0.0 };
             return those(who, &run, ask)?.into_iter().map(|p| Run { hidden: hidden(p).or(run.hidden.clone()), ..run.clone() }.toward(p.pos + up)).collect();
@@ -187,12 +196,21 @@ fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
         Step::If { not, test } => {
             let so = match test {
                 Test::Block(x, y, z, name) => {
+                    if [Some(*x), *y, Some(*z)].into_iter().flatten().any(|c| !matches!(c, Coord::At(_))) {
+                        run.asks_from_here()?;
+                    }
                     let at = run.place(*x, *y, *z)?.floor().as_ivec3();
                     // land that isn't here is neither one thing nor another
                     let Some(there) = (ask.block)(at) else { return Ok(vec![]) };
                     crate::blocks::by_name(name).is_some_and(|b| crate::blocks::base(there) == crate::blocks::base(b))
                 }
-                Test::Entity(who) => those(who, &run, ask).is_ok(),
+                Test::Entity(who) => {
+                    // finding nobody is an answer, and not being told isn't
+                    if matches!(who, Value::Select(s) if s.needs_place()) {
+                        run.asks_from_here()?;
+                    }
+                    those(who, &run, ask).is_ok()
+                }
             };
             if so != *not { vec![run] } else { vec![] }
         }
@@ -262,7 +280,8 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
 
 /// What a command is when it runs as somebody else: for yourself it's about
 /// you, and for them it's what an op may do to them. What's a player's own to
-/// say or ask for stays theirs.
+/// say or ask for stays theirs. Every command is named here, so a new one
+/// doesn't build until someone has said which it is.
 fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
     if run.who == ask.who.id {
         return Ok(cmd);
@@ -280,6 +299,37 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         Command::World(world) => Command::Send { name, world },
         Command::Lobby => Command::Send { name, world: crate::portals::LOBBY.into() },
         Command::Spectate | Command::Home | Command::Find | Command::Worlds | Command::Msg { .. } | Command::Reply(_) | Command::Party(_) | Command::Staff(_) => return Err("That one is only for yourself: nobody can do it as someone else.".into()),
-        other => other,
+        // these name who they're about, or are about the world
+        same @ (Command::TpAt { .. }
+        | Command::TpSend { .. }
+        | Command::ModeOf { .. }
+        | Command::Fly { .. }
+        | Command::Kit(_)
+        | Command::Heal(_)
+        | Command::Feed(_)
+        | Command::Give { .. }
+        | Command::Playsound { .. }
+        | Command::Send { .. }
+        | Command::Op(_)
+        | Command::Deop(_)
+        | Command::Kick { .. }
+        | Command::Ban { .. }
+        | Command::BanHandle(_)
+        | Command::Pardon(_)
+        | Command::Allow { .. }
+        | Command::Say(_)
+        | Command::Tellraw { .. }
+        | Command::Title { .. }
+        | Command::Time(_)
+        | Command::Weather { .. }
+        | Command::Season(_)
+        | Command::AiList
+        | Command::AiFind(_)
+        | Command::AiControl(_)
+        | Command::Log(_)
+        | Command::Help
+        | Command::HelpOf(_)
+        | Command::Step(_)
+        | Command::Passed(_)) => same,
     })
 }

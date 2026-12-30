@@ -627,7 +627,7 @@ pub fn run(
                     Some(p) if owner == Some(id) => crate::cmdlog::Person::owner(&p.name),
                     p => crate::cmdlog::Person::new(p.map_or("", |p| p.name.as_str()), net.handle_of(id).as_deref()),
                 };
-                let ask = crate::commands::Asked { who, text: &line, here: &here, owner, cheats, block: &|p| if staff { voxels.known(p) } else { voxels.shown(p) }, chat: allowed, now };
+                let ask = crate::commands::Asked { who, text: &line, here: &here, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));
