@@ -556,6 +556,11 @@ pub fn set_danger(id: &str, danger: crate::script::Danger) -> Result<(), String>
     change(id, |k| k.danger = danger).map(|_| ())
 }
 
+/// Sets a world's rules and how dangerous it is, as commands leave them.
+pub fn set_rules(id: &str, rules: crate::script::WorldRules, danger: crate::script::Danger) -> Result<(), String> {
+    change(id, |k| (k.rules, k.danger) = (rules, danger)).map(|_| ())
+}
+
 /// Turns one of a world's rules round (`world.rule`'s names), and says
 /// what they are now.
 pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, String> {

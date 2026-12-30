@@ -27,6 +27,7 @@
 
 mod carry;
 pub mod execute;
+pub mod settings;
 pub mod undo;
 
 pub use carry::{Done, Hands};
@@ -120,7 +121,14 @@ pub enum Command {
     Passed(usize),
     /// One block (`to` is None), or all of them between two places.
     Blocks { from: At, to: Option<At>, block: String, how: Fill },
-    /// Puts back what a command did to blocks.
+    /// Copies the box between two places to another, whose lowest corner is
+    /// `to`: `masked` leaves out the empty cells, `cut` takes the blocks
+    /// from where they were.
+    Clone { from: At, corner: At, to: At, masked: bool, cut: bool },
+    /// One of the world's settings (or, with no name, its rules): says what
+    /// it is, or sets it.
+    Setting { name: Option<&'static str>, to: Option<&'static str> },
+    /// Puts back what a command changed.
     Undo(undo::Which),
     /// What's been run here (`cmdlog`).
     Log(crate::cmdlog::Find),
@@ -151,6 +159,8 @@ const WEATHERS: Kind = Kind::Choice(&[("clear", &[]), ("rain", &[]), ("thunder",
 const SEASONS: Kind = Kind::Choice(&[("spring", &[]), ("summer", &[]), ("autumn", &["fall"]), ("winter", &[]), ("auto", &["calendar"])]);
 const MODES: Kind = Kind::Choice(&[("survival", &["s", "0"]), ("creative", &["c", "1"])]);
 const ON_OFF: Kind = Kind::Choice(&[("on", &["true"]), ("off", &["false"])]);
+const RULES: Kind = Kind::Choice(&[("fire_spreads", &[]), ("mob_griefing", &[]), ("pvp", &[]), ("keep_inventory", &[])]);
+const DANGERS: Kind = Kind::Choice(&[("peaceful", &[]), ("gentle", &["easy"]), ("normal", &[]), ("hard", &[])]);
 const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5", "10", "32", "64"] };
 
 /// What `/log` looks for.
@@ -258,7 +268,20 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
                 ),
             ),
         ),
-        ops("undo", "says what putting back the blocks a command changed would do; confirm then does it")
+        ops("clone", "copies the box between two places, up to 32,768 blocks, to a third: its lowest corner").then(
+            arg("X Y Z", Spot).then(
+                arg("X2 Y2 Z2", Spot).then(
+                    end("X3 Y3 Z3", Spot, |a| copy(a, false, false))
+                        .then(word("masked").about("leaving out the empty parts").runs(|a| copy(a, true, false)))
+                        .then(word("move").about("taking the blocks from where they were").runs(|a| copy(a, false, true))),
+                ),
+            ),
+        ),
+        ops("gamerule", "how the world's rules are set, or sets one")
+            .runs((|_| Command::Setting { name: None, to: None }) as Does)
+            .then(end("RULE", RULES, rule).then(end("on|off", ON_OFF, rule))),
+        ops("difficulty", "how dangerous the world is, or sets it").runs(danger).then(end("LEVEL", DANGERS, danger)),
+        ops("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
             .then(word("confirm").runs(|_| Command::Undo(undo::Which::Confirm)))
             .then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| back(a, false)).about("by its number in /log").then(word("force").runs(|a| back(a, true))))
@@ -304,6 +327,18 @@ fn coords(a: &Args, label: &str) -> (Coord, Option<Coord>, Coord) {
 fn set(a: &Args, how: Fill) -> Command {
     let to = a.spot("X2 Y2 Z2").map(|_| coords(a, "X2 Y2 Z2"));
     Command::Blocks { from: coords(a, "X Y Z"), to, block: a.text("BLOCK"), how }
+}
+
+fn copy(a: &Args, masked: bool, cut: bool) -> Command {
+    Command::Clone { from: coords(a, "X Y Z"), corner: coords(a, "X2 Y2 Z2"), to: coords(a, "X3 Y3 Z3"), masked, cut }
+}
+
+fn rule(a: &Args) -> Command {
+    Command::Setting { name: a.choice("RULE"), to: a.choice("on|off") }
+}
+
+fn danger(a: &Args) -> Command {
+    Command::Setting { name: Some(settings::DIFFICULTY), to: a.choice("LEVEL") }
 }
 
 fn back(a: &Args, force: bool) -> Command {
@@ -707,6 +742,8 @@ pub enum Answer {
     Powers { who: u32, op: bool, kept: Option<bool> },
     /// Blocks to change.
     Blocks { by: u32, job: undo::Job },
+    /// One of the world's settings: says it, or sets it.
+    Setting { by: u32, name: Option<&'static str>, to: Option<&'static str> },
     /// What `/undo` would do, or do it.
     Undo { by: u32, which: undo::Which },
     /// What's in the command log, for them.
@@ -1043,21 +1080,18 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             let a = place(from)?;
             let b = to.map_or(Ok(a), place)?;
             let (lo, hi) = (a.min(b), a.max(b));
-            // the bottom of the world stays
-            if lo.y <= crate::world::MIN_Y || hi.y >= crate::world::WY {
-                return Err(format!("The world goes from {} to {} high.", crate::world::MIN_Y + 1, crate::world::WY - 1));
-            }
-            let n = undo::volume(lo, hi);
-            if n > undo::MAX_CHANGE {
-                return Err(format!("That's {n} blocks, and 32,768 at once is the most."));
-            }
-            let (first, last) = (crate::world::key_of(lo.x, lo.z), crate::world::key_of(hi.x, hi.z));
-            let mut columns = (first.x..=last.x).flat_map(|x| (first.y..=last.y).map(move |z| IVec3::new(x, 0, z) * crate::world::CHUNK));
-            if columns.any(|c| (ask.block)(c).is_none()) {
-                return Err("Some of that is land that isn't loaded: someone has to be nearer.".into());
-            }
+            changeable(&ask, lo, hi)?;
             Ok(vec![Answer::Blocks { by: who.id, job: undo::Job::fill(lo, hi, block, how, own.is_some_and(|p| p.staff)) }])
         }
+        Command::Clone { from, corner, to, masked, cut } => {
+            let place = |at: At| run.block(at.0, at.1, at.2);
+            let (a, b, to) = (place(from)?, place(corner)?, place(to)?);
+            let (lo, hi) = (a.min(b), a.max(b));
+            changeable(&ask, lo, hi)?;
+            changeable(&ask, to, to + (hi - lo))?;
+            Ok(vec![Answer::Blocks { by: who.id, job: undo::Job::copy(lo, hi, to, masked, cut, own.is_some_and(|p| p.staff)) }])
+        }
+        Command::Setting { name, to } => Ok(vec![Answer::Setting { by: who.id, name, to }]),
         Command::Undo(undo::Which::By { name, .. }) if name.is_empty() => Err("Say whose: /undo by=NAME since=1h.".into()),
         Command::Undo(undo::Which::By { since: Some(-1), .. }) => Err("since: expected a time like 30m, 2h or 3d.".into()),
         Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which }]),
@@ -1236,6 +1270,24 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         }
         Command::AiControl(how) => Ok(vec![Answer::AiControl { who: who.id, how }]),
     }
+}
+
+/// Whether one command may change all of this box, or why not.
+fn changeable(ask: &Asked, lo: IVec3, hi: IVec3) -> Result<(), String> {
+    // the bottom of the world stays
+    if lo.y <= crate::world::MIN_Y || hi.y >= crate::world::WY {
+        return Err(format!("The world goes from {} to {} high.", crate::world::MIN_Y + 1, crate::world::WY - 1));
+    }
+    let n = undo::volume(lo, hi);
+    if n > undo::MAX_CHANGE {
+        return Err(format!("That's {n} blocks, and 32,768 at once is the most."));
+    }
+    let (first, last) = (crate::world::key_of(lo.x, lo.z), crate::world::key_of(hi.x, hi.z));
+    let mut columns = (first.x..=last.x).flat_map(|x| (first.y..=last.y).map(move |z| IVec3::new(x, 0, z) * crate::world::CHUNK));
+    if columns.any(|c| (ask.block)(c).is_none()) {
+        return Err("Some of that is land that isn't loaded: someone has to be nearer.".into());
+    }
+    Ok(())
 }
 
 /// Where someone goes for these coordinates, and what it's called.

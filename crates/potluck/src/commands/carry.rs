@@ -48,6 +48,14 @@ pub struct Hands<'a> {
     /// the commands that undoes.
     pub jobs: Vec<super::undo::Job>,
     pub undid: Vec<u64>,
+    /// The settings it changed, and what an undo left as they'd been
+    /// changed since.
+    pub settings: Vec<super::settings::Was>,
+    pub stayed: u32,
+    /// The kept world this is, whose settings are kept with it.
+    pub world: Option<&'a str>,
+    /// It's a server, whose settings are in its `server.toml`.
+    pub server: bool,
 }
 
 impl Hands<'_> {
@@ -322,10 +330,11 @@ impl Hands<'_> {
                 self.tell(by, why);
                 Done::not()
             }
+            Answer::Setting { by, name, to } => self.setting(by, name, to),
             Answer::Undo { by, which } => {
                 use super::undo::{confirm, show, Which, MAX_WORK};
                 let said = if which != Which::Confirm {
-                    show(self.log, self.voxels, which, self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), which, self.now).map(|(shown, text)| {
                         self.chat.undoing.insert(by, shown);
                         self.tell(by, text);
                     })
@@ -334,7 +343,11 @@ impl Hands<'_> {
                 } else if !self.jobs.is_empty() {
                     Err("Once is enough.".into())
                 } else {
-                    confirm(self.log, self.chat.undoing.remove(&by), self.now).map(|(jobs, undid)| (self.jobs, self.undid) = (jobs, undid))
+                    confirm(self.log, self.chat.undoing.remove(&by), self.set(), self.now).and_then(|back| {
+                        self.put_settings(back.set)?;
+                        (self.jobs, self.undid, self.stayed) = (back.jobs, back.undid, back.stayed);
+                        Ok(())
+                    })
                 };
                 match said {
                     Ok(()) => Done::all(0),

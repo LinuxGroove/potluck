@@ -7829,6 +7829,165 @@ fn every_command_leaves_an_entry_in_the_log() {
     }
 }
 
+/// Types a command as this game's own player, and gives what they're told
+/// once it's done.
+fn type_command(app: &mut App, line: &str) -> Vec<String> {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::chat::Chat;
+    app.world_mut().resource_mut::<crate::ui::Toasts>().0.clear();
+    app.world_mut().resource_mut::<Chat>().ran_nothing();
+    app.world_mut().resource_mut::<Chat>().commands.push(line.into());
+    let t = Instant::now();
+    loop {
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
+        if app.world().resource::<Chat>().work.is_empty() || t.elapsed() > Duration::from_secs(60) {
+            break;
+        }
+    }
+    app.world().resource::<crate::ui::Toasts>().0.iter().map(|(t, _)| t.clone()).collect()
+}
+
+/// `/clone` copies a box whole, onto itself too, with what's written and
+/// held in it, and `/undo` gives back the same world.
+#[test]
+fn clone_copies_a_box_and_undo_takes_it_back() {
+    use crate::blocks::{by_name, AIR};
+    use crate::holders::Note;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    let b = |n: &str| by_name(n).unwrap();
+    let says = |t: &str| Note { lines: vec![t.into()], things: vec![] };
+    let p = |x: i32, y: i32, z: i32| IVec3::new(x, y, z);
+    {
+        // stone, a door and a sign, and another sign where the copy goes
+        let mut v = app.world_mut().resource_mut::<Voxels>();
+        v.place(p(100, 100, 100), b("Stone"));
+        v.place(p(101, 100, 100), b("Oak door"));
+        v.place(p(102, 100, 100), b("Sign"));
+        v.set_note(p(102, 100, 100), says("Here"));
+        v.place(p(112, 100, 100), b("Sign"));
+        v.set_note(p(112, 100, 100), says("There"));
+        v.place(p(110, 101, 100), b("Sand"));
+        v.dropped.clear();
+    }
+    let before = app.world().resource::<Voxels>().encode();
+    let same = |app: &App| app.world().resource::<Voxels>().encode() == before;
+    let at = |app: &App, q: IVec3| app.world().resource::<Voxels>().at(q);
+    let note = |app: &App, q: IVec3| app.world().resource::<Voxels>().notes.get(&q).map(|n| n.lines[0].clone());
+    let undo = |app: &mut App| {
+        type_command(app, "/undo last");
+        type_command(app, "/undo confirm")
+    };
+
+    let said = type_command(&mut app, "/clone 102 101 100 100 100 100 110 100 100");
+    assert!(said[0].starts_with("Changed 5 blocks."), "{said:?}");
+    assert_eq!(at(&app, p(110, 100, 100)), b("Stone"));
+    for y in [100, 101] {
+        assert_eq!(at(&app, p(111, y, 100)), at(&app, p(101, y, 100)), "both halves of the door");
+    }
+    assert_ne!(at(&app, p(111, 101, 100)), AIR);
+    assert_eq!(note(&app, p(112, 100, 100)).as_deref(), Some("Here"), "the sign says what the first one does");
+    assert_eq!(at(&app, p(110, 101, 100)), AIR, "the empty parts too");
+    undo(&mut app);
+    assert_eq!(note(&app, p(112, 100, 100)).as_deref(), Some("There"));
+    assert!(same(&app), "as it was, signs and all");
+
+    // an undo of that undo copies it again
+    type_command(&mut app, "/undo 3");
+    type_command(&mut app, "/undo confirm");
+    assert_eq!(note(&app, p(112, 100, 100)).as_deref(), Some("Here"));
+    undo(&mut app);
+    assert!(same(&app));
+
+    // masked leaves what's under the empty parts
+    type_command(&mut app, "/clone 100 100 100 102 101 100 110 100 100 masked");
+    assert_eq!(at(&app, p(110, 101, 100)), b("Sand"));
+    undo(&mut app);
+    assert!(same(&app));
+
+    // moving one along overlaps itself
+    type_command(&mut app, "/clone 100 100 100 102 101 100 101 100 100 move");
+    assert_eq!([100, 101, 103].map(|x| at(&app, p(x, 100, 100))), [AIR, b("Stone"), b("Sign")]);
+    assert_eq!(note(&app, p(103, 100, 100)).as_deref(), Some("Here"));
+    assert!(app.world().resource::<Voxels>().dropped.is_empty(), "nothing falls out on the way");
+    undo(&mut app);
+    assert!(same(&app));
+
+    for (line, why) in [
+        ("/clone 0 60 0 200 60 200 0 90 0", "32,768"),
+        ("/clone 100 100 100 102 101 100 100 127 100", "The world goes from"),
+        ("/clone 100 100 100 102 101 100 9000 60 9000", "isn't loaded"),
+        ("/clone 9000 60 9000 9001 60 9000 100 100 100", "isn't loaded"),
+    ] {
+        let said = type_command(&mut app, line);
+        assert!(said[0].contains(why), "{line}: {said:?}");
+    }
+    assert!(same(&app));
+}
+
+/// Nobody finds hidden ores by copying the rock they're in.
+#[test]
+fn a_copy_of_hidden_ore_is_rock() {
+    use crate::blocks::by_name;
+    use crate::commands::undo::Job;
+    use crate::commands::{host, Answer, Asked, Player};
+    let here = |staff| [Player { id: 1, name: "Ada".into(), op: true, staff, ..Default::default() }];
+    for staff in [false, true] {
+        let here = here(staff);
+        let ask = Asked { who: crate::chat::Speaker { id: 1, name: "Ada", young: false }, text: "/clone 0 0 0 1 1 1 5 5 5", here: &here, owner: None, cheats: true, block: &|_| by_name("Stone"), chat: true, now: 0.0 };
+        let got = host(&mut crate::chat::Chat::default(), ask).unwrap();
+        assert!(matches!(got.as_slice(), [Answer::Blocks { job: Job::Copy { sees, .. }, .. }] if *sees == staff), "{got:?}");
+    }
+}
+
+/// `/gamerule` and `/difficulty` say how the world is set and set it, a kept
+/// world keeps it, and `/undo` puts it back unless it's changed since.
+#[test]
+fn commands_set_the_worlds_rules_and_undo_puts_them_back() {
+    use crate::script::{Danger, Scripts};
+    home();
+    let id = crate::worlds::make(None).unwrap().id;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.insert_resource(crate::worlds::Current { id: Some(id.clone()), ..Default::default() });
+    let now = |app: &App| {
+        let s = app.world().resource::<Scripts>();
+        let kept = crate::worlds::list().into_iter().find(|k| k.id == id).unwrap();
+        assert_eq!((kept.rules, kept.danger), (s.world_rules(), s.danger()), "the kept world has the same");
+        (s.world_rules().pvp, s.danger())
+    };
+    assert_eq!(type_command(&mut app, "/gamerule"), ["fire_spreads is on, mob_griefing is on, pvp is off, keep_inventory is off."]);
+    assert_eq!(type_command(&mut app, "/difficulty"), ["difficulty is gentle."]);
+    let said = type_command(&mut app, "/gamerule pvp on");
+    assert_eq!(said, ["pvp is on now. It was off.", "/undo 3 puts it back."]);
+    assert_eq!(type_command(&mut app, "/gamerule pvp on"), ["pvp is on already."]);
+    type_command(&mut app, "/difficulty hard");
+    assert_eq!(now(&app), (true, Danger::Hard));
+
+    let shown = type_command(&mut app, "/undo by=Ken since=1h");
+    assert!(shown[0].contains("sets pvp to off") && shown[0].contains("sets difficulty to gentle") && !shown[0].contains("block"), "{shown:?}");
+    assert_eq!(now(&app), (true, Danger::Hard), "only said so far");
+    let done = type_command(&mut app, "/undo confirm");
+    assert!(done[0].starts_with("Put back: pvp is off, difficulty is gentle."), "{done:?}");
+    assert_eq!(now(&app), (false, Danger::Gentle));
+
+    // changed since: it stays, unless forced
+    type_command(&mut app, "/difficulty hard");
+    let id = type_command(&mut app, "/difficulty normal")[1].split(' ').nth(1).unwrap().parse::<u64>().unwrap();
+    let first = id - 1;
+    assert!(type_command(&mut app, &format!("/undo {first}"))[0].contains("1 changed since"));
+    type_command(&mut app, "/undo confirm");
+    assert_eq!(now(&app).1, Danger::Normal);
+    type_command(&mut app, &format!("/undo {first} force"));
+    type_command(&mut app, "/undo confirm");
+    assert_eq!(now(&app).1, Danger::Gentle);
+}
+
 /// `/fill` and `/setblock` change what they say, and `/undo` gives back the
 /// same world, byte for byte, signs and doors and all; and an undo can be
 /// undone too.
@@ -7930,7 +8089,7 @@ fn undo_gives_back_the_same_world() {
 fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     use crate::blocks::by_name;
     use crate::cmdlog::{CommandLog, Person, Sent};
-    use crate::commands::undo::{confirm, show, How, Job, Which, Work};
+    use crate::commands::undo::{confirm, show, How, Job, Back, Which, Work};
     let (rock, ore) = (by_name("Stone").unwrap(), crate::blocks::game_ids().find(|b| crate::underground::is_ore(*b)).unwrap());
     let mut v = Voxels::empty(1);
     v.ores = Some(77);
@@ -7949,7 +8108,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     let ken = || Person::new("Ken", None);
     let mut go = |v: &mut Voxels, jobs: Vec<Job>, undid: Vec<u64>| {
         let id = log.start(&Sent { by: ken(), via: "chat", command: Some("fill"), gated: true, line: "/fill", pos: None, to: vec![] }).unwrap();
-        let mut w = Work::new(id, log.clone(), ken(), 1, None, crate::commands::Done::all(0), jobs, undid);
+        let mut w = Work::new(id, log.clone(), ken(), 1, None, crate::commands::Done::all(0), jobs, undid, vec![], 0);
         while !w.step(v) {}
         w.end()
     };
@@ -7960,9 +8119,10 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     // and turning it into what it looks like is no change anyone's told of
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
-    let (shown, said) = show(&log, &v, Which::Last { force: false }, 0.0).unwrap();
+    let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
+    let (shown, said) = show(&log, &v, set, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
-    let (jobs, undid) = confirm(&log, Some(shown), 1.0).unwrap();
+    let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
     assert_eq!(v.at(mid), ore);
     assert!(go(&mut v, find(true), vec![]).starts_with("Changed 1 block."));
@@ -7978,7 +8138,7 @@ fn a_command_about_many_answers_once() {
     let (mut clock, mut heard, log) = (crate::render::Clock::default(), crate::sound::Heard::default(), crate::cmdlog::CommandLog::default());
     let mut voxels = Voxels::empty(1);
     let mut each = |lines: Vec<Vec<Answer>>, refused: &[&str]| {
-        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, jobs: vec![], undid: vec![] };
+        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, jobs: vec![], undid: vec![], settings: vec![], stayed: 0, world: None, server: false };
         let done = hands.each(1, lines, refused.iter().map(|w| w.to_string()).collect());
         (done, std::mem::take(&mut toasts.0).into_iter().map(|(t, _)| t).collect::<Vec<_>>())
     };
@@ -15674,7 +15834,9 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "FILTERS" => "failed",
             "SOUND" => "chime",
             "TICKS" | "TIME" => "100",
-            "X" | "Y" | "Z" | "X2" | "Y2" | "Z2" | "YAW" | "PITCH" => "0",
+            "X" | "Y" | "Z" | "X2" | "Y2" | "Z2" | "X3" | "Y3" | "Z3" | "YAW" | "PITCH" => "0",
+            "RULE" => "pvp",
+            "LEVEL" => "hard",
             "ID" => "1",
             "BY" => "by=Cy",
             "BLOCK" | "OLD" => "Stone",
@@ -16063,7 +16225,7 @@ fn a_younger_players_words_go_only_to_friends_whatever_the_command() {
     ];
     // and those that take none
     let wordless = [
-        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "undo", "log", "time", "weather", "season", "ai",
+        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "time", "weather", "season", "ai",
     ];
     let named: Vec<&str> = lines.iter().map(|l| l[1..].split(' ').next().unwrap()).chain(wordless).collect();
     for c in crate::commands::list() {
