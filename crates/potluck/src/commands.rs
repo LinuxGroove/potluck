@@ -967,7 +967,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
         }
         Command::BanHandle(typed) => {
             let handle = handle_of(&typed)?;
-            Ok(vec![Answer::BanHandle { handle, by: who.id, host }])
+            Ok(vec![Answer::BanHandle { handle, by: who.id, host: owns }])
         }
         Command::Pardon(name) => Ok(vec![Answer::Pardon { who: name, by: who.id }]),
         Command::Allow { who: typed, on } => {
