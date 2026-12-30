@@ -716,8 +716,8 @@ pub enum Answer {
     Kick { who: u32, by: u32, why: String },
     /// Someone here is kept out from now on.
     Ban { who: u32, by: u32, why: String },
-    /// A handle is, whoever has it.
-    BanHandle { handle: String, by: u32 },
+    /// A handle is, whoever has it, unless it's another op's; the host may ban those too.
+    BanHandle { handle: String, by: u32, host: bool },
     Pardon { who: String, by: u32 },
     Allow { who: String, on: bool, by: u32 },
     /// Words in everyone's chat.
@@ -895,6 +895,8 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
     let host = owner == Some(who.id);
     let owns = host || own.is_some_and(|p| p.staff);
     let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
+    // only the host puts words in front of a younger player, as they get no private lines
+    let readable = |p: &Player, hint: &str| if p.young && !host && p.id != who.id { Err(format!("You can't write to {}{hint}.", p.name)) } else { Ok(()) };
     // younger players write to nobody but in quick lines, their own world's guests too
     let grown = || if who.young { Err("Younger players chat with quick lines.".to_string()) } else { Ok(()) };
     // what an op writes others read, so it goes through chat's list as chat does
@@ -1085,6 +1087,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             sendable(them)?;
             if !why.is_empty() {
                 grown()?;
+                readable(them, ": leave the reason out")?;
             }
             Ok(vec![Answer::Kick { who: them.id, by: who.id, why: words(chat, &why) }])
         }
@@ -1093,6 +1096,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             sendable(them)?;
             if !why.is_empty() {
                 grown()?;
+                readable(them, ": leave the reason out")?;
             }
             if them.ai.is_some() {
                 return Err("AI players have no handle to ban: /ai stop sends them away.".into());
@@ -1101,7 +1105,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         }
         Command::BanHandle(typed) => {
             let handle = handle_of(&typed)?;
-            Ok(vec![Answer::BanHandle { handle, by: who.id }])
+            Ok(vec![Answer::BanHandle { handle, by: who.id, host: owns }])
         }
         Command::Pardon(name) => Ok(vec![Answer::Pardon { who: name, by: who.id }]),
         Command::Allow { who: typed, on } => {
@@ -1115,6 +1119,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         Command::Tellraw { name, words: text } => {
             grown()?;
             let them = find(&name)?;
+            readable(them, "")?;
             let mut out = vec![Answer::Own { who: them.id, what: Do::Told { by: who.name.chars().take(20).collect(), words: words(chat, &text) } }];
             if them.id != who.id {
                 out.push(Answer::Tell { who: who.id, text: format!("Told {}.", them.name) });
@@ -1124,6 +1129,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         Command::Title { name, words: text } => {
             grown()?;
             let them = find(&name)?;
+            readable(them, "")?;
             let mut out = vec![Answer::Own { who: them.id, what: Do::Title(words(chat, &text)) }];
             if them.id != who.id {
                 out.push(Answer::Tell { who: who.id, text: format!("Put it on {}'s screen.", them.name) });
