@@ -570,6 +570,10 @@ pub struct GameShared {
     pub might: BTreeMap<(u32, String), f32>,
     /// Players whose XP changed since the host last looked.
     pub xp_changed: BTreeSet<u32>,
+    /// Players whose place to wake changed since the host last looked.
+    pub wakes_changed: BTreeSet<u32>,
+    /// What `/effect` gave each player here: (player, effect).
+    pub effects: BTreeMap<(u32, &'static str), crate::commands::players::Effect>,
     /// Players whose goals changed since the host last looked.
     pub goals_changed: BTreeSet<u32>,
     /// What each creation may still give each player (`world.reward`): the
@@ -730,6 +734,11 @@ pub(crate) fn carried_thing(name: &str) -> mlua::Result<Thing> {
     Ok(t)
 }
 
+/// What was in a kit, as players are told.
+pub fn kit_words(got: &[(Thing, u32)]) -> String {
+    got.iter().map(|(t, n)| if *n > 1 { format!("{n} {}", items::name(*t)) } else { items::name(*t).to_string() }).collect::<Vec<_>>().join(", ")
+}
+
 /// How many for give and take: a whole number from 1 to `MAX_GIVE`, 1 if left out.
 fn how_many(n: Option<f64>) -> mlua::Result<u32> {
     match n {
@@ -853,7 +862,7 @@ pub struct UiState {
     /// Players who just arrived, to be shown what's up for everyone.
     joined: Vec<u32>,
     next_ask: u32,
-    time: f64,
+    pub time: f64,
 }
 
 impl UiState {
@@ -973,6 +982,9 @@ pub struct Store {
     /// Each player's XP, by name (`world.reward`, world 0.22).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub xp: BTreeMap<String, u32>,
+    /// Where each player wakes after a fall, by name (`/spawnpoint`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wakes: BTreeMap<String, [f32; 3]>,
     /// The goals each player has done, by name (`world.achieve`, world 0.36),
     /// each as its creation and its own id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -5712,6 +5724,44 @@ impl Scripts {
         xp_level(sh.names.get(&pid).and_then(|n| sh.store.xp.get(n)).copied().unwrap_or(0)).0
     }
 
+    /// How much XP the world keeps for this name.
+    pub fn xp_of(&self, name: &str) -> u32 {
+        self.shared.lock().unwrap().store.xp.get(name).copied().unwrap_or(0)
+    }
+
+    /// Sets it (an op's `/xp`), and tells their game if they're here.
+    pub fn set_xp(&mut self, name: &str, xp: u32) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.store.xp.insert(name.to_string(), xp);
+        sh.store.dirty = true;
+        let here: Vec<u32> = sh.names.iter().filter(|(_, n)| *n == name).map(|(id, _)| *id).collect();
+        sh.xp_changed.extend(here);
+    }
+
+    /// What the host has a player here carrying.
+    pub fn pocket_of(&self, player: u32) -> Slots {
+        self.shared.lock().unwrap().pockets.get(&player).map(|p| p.slots.clone()).unwrap_or_default()
+    }
+
+    /// How many of a thing the host keeps for someone who's away, if it
+    /// keeps anything for that name.
+    pub fn kept_of(&self, name: &str, t: Thing) -> Option<u32> {
+        self.shared.lock().unwrap().store.carried.get(name).map(|c| c.slots().count(t))
+    }
+
+    /// Puts things in what's kept for someone who's away, or (under 0)
+    /// takes them out: how many.
+    pub fn change_kept(&mut self, name: &str, t: Thing, n: i64) -> u32 {
+        let mut sh = self.shared.lock().unwrap();
+        let Some(kept) = sh.store.carried.get_mut(name) else { return 0 };
+        let mut slots = kept.slots();
+        let k = n.unsigned_abs().min(u32::MAX as u64) as u32;
+        let done = if n > 0 { slots.give(t, k) } else if slots.take(t, k) { k } else { 0 };
+        *kept = Carried::of(&slots);
+        sh.store.dirty = true;
+        done
+    }
+
     /// Each player's XP, for those whose XP changed (or who just came).
     pub fn xp_changes(&mut self) -> Vec<(u32, u32)> {
         let mut sh = self.shared.lock().unwrap();
@@ -5779,16 +5829,16 @@ impl Scripts {
     }
 
     /// Gives a survival player what the world's starting kit says (an op's
-    /// `/kit`, or the first time they play here): the names of what went
-    /// in, empty when there's no kit or nothing fit.
-    pub fn give_kit(&mut self, player: u32) -> Vec<String> {
+    /// `/kit`, or the first time they play here): what went in, empty when
+    /// there's no kit or nothing fit.
+    pub fn give_kit(&mut self, player: u32) -> Vec<(Thing, u32)> {
         let kit = self.shared.lock().unwrap().kit.clone();
         let mut got = vec![];
         for line in kit {
             let Some((thing, n)) = parse_kit_line(&line) else { continue };
             let k = self.give_to(player, thing, n);
             if k > 0 {
-                got.push(if k > 1 { format!("{k} {}", items::name(thing)) } else { items::name(thing).to_string() });
+                got.push((thing, k));
             }
         }
         got
@@ -5796,7 +5846,7 @@ impl Scripts {
 
     /// Gives the starting kit to each survival player here who hasn't had it
     /// (by name, kept with the world): who got it and what.
-    pub fn give_new_kits(&mut self) -> Vec<(u32, Vec<String>)> {
+    pub fn give_new_kits(&mut self) -> Vec<(u32, Vec<(Thing, u32)>)> {
         let due: Vec<(u32, String)> = {
             let sh = self.shared.lock().unwrap();
             if sh.kit.is_empty() {
@@ -6335,17 +6385,21 @@ impl Scripts {
                 sh.perks_changed.remove(&p.id);
                 sh.xp_left.retain(|k, _| k.0 != p.id);
                 sh.xp_changed.remove(&p.id);
+                sh.wakes_changed.remove(&p.id);
+                sh.effects.retain(|k, _| k.0 != p.id);
                 sh.goals_changed.remove(&p.id);
             }
             for p in &joined {
                 sh.names.insert(p.id, p.name.clone());
                 // their XP from before, if they've played here
                 sh.xp_changed.insert(p.id);
+                sh.wakes_changed.insert(p.id);
                 sh.goals_changed.insert(p.id);
                 sh.stages.tell(p.id);
             }
             sh.ui.joined.extend(joined.iter().map(|p| p.id));
             sh.ui.time = time;
+            sh.run_effects();
         }
         self.behaving.retain(|i, _| herd.bodies.contains_key(i));
         self.fly_shots(voxels, herd, &players, time, step);

@@ -757,21 +757,26 @@ pub fn run(
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
                 let by = person(pid);
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, jobs: vec![], undid: vec![], settings: vec![], stayed: 0, world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, jobs: vec![], undid: vec![], beside: Default::default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
                 match said {
                     Ok((lines, refused, entry)) => {
                         let done = hands.each(pid, lines, refused);
-                        let (jobs, undid, settings, stayed) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.undid), std::mem::take(&mut hands.settings), hands.stayed);
+                        let (jobs, undid, beside) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.undid), std::mem::take(&mut hands.beside));
                         match entry {
                             // it isn't over until its blocks are changed
                             Entry::Started(id) if !jobs.is_empty() => {
                                 let console = console_line.filter(|_| pid == CONSOLE);
-                                chat.work.push_back(crate::commands::undo::Work::new(id, log.clone(), by, pid, console, done, jobs, undid, settings, stayed));
+                                chat.work.push_back(crate::commands::undo::Work::new(id, log.clone(), by, pid, console, done, jobs, undid, beside));
                             }
-                            Entry::Started(id) if !settings.is_empty() => {
+                            Entry::Started(id) if !beside.is_empty() => {
                                 use crate::commands::undo::{keep, Undo};
-                                let kept = keep(&log, id, &by, &Undo::new(Default::default(), vec![], settings));
-                                hands.tell(pid, if kept { format!("/undo {id} puts it back.") } else { "What it was couldn't be written down, so this can't be undone.".into() });
+                                let kept = keep(&log, id, &by, &Undo::new(Default::default(), vec![], &beside));
+                                // giving things is no harm to be reminded of
+                                if !kept {
+                                    hands.tell(pid, "What it was couldn't be written down, so this can't be undone.");
+                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.kept.iter().any(|k| k.was != crate::commands::players::Is::Unset) {
+                                    hands.tell(pid, format!("/undo {id} puts it back."));
+                                }
                                 log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });
                             }
                             entry => entry.end(&log, done),

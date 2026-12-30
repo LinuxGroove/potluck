@@ -391,7 +391,10 @@ impl Book {
             Some(d) => undo_files(d).into_iter().find(|(u, _)| u.id == id).and_then(|(_, p)| fs::read(p).ok()),
             None => self.undos.iter().find(|(u, _)| u.id == id).map(|(_, bytes)| bytes.clone()),
         };
-        bytes.and_then(|b| serde_json::from_reader(flate2::read::GzDecoder::new(&b[..])).ok()).ok_or_else(|| format!("What command {id} changed can't be read."))
+        let mut undo: crate::commands::undo::Undo = bytes.and_then(|b| serde_json::from_reader(flate2::read::GzDecoder::new(&b[..])).ok()).ok_or_else(|| format!("What command {id} changed can't be read."))?;
+        undo.moved.iter_mut().for_each(|m| m.who = self.people.show(&m.who));
+        undo.kept.iter_mut().for_each(|k| k.who = self.people.show(&k.who));
+        Ok(undo)
     }
 
     /// A command is undone, or stands again; and if it was an undo itself,
@@ -529,10 +532,14 @@ impl CommandLog {
 
     /// Keeps what a command changed, for `/undo`.
     pub fn keep_undo(&self, id: u64, by: &Person, undo: &crate::commands::undo::Undo) -> io::Result<()> {
-        let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
-        serde_json::to_writer(&mut gz, undo)?;
-        let bytes = gz.finish()?;
         let mut b = self.book.lock().unwrap();
+        // people are numbers here too
+        let mut undo = undo.clone();
+        undo.moved.iter_mut().for_each(|m| m.who = b.people.hide(&m.who));
+        undo.kept.iter_mut().for_each(|k| k.who = b.people.hide(&k.who));
+        let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+        serde_json::to_writer(&mut gz, &undo)?;
+        let bytes = gz.finish()?;
         let u = Undoes { id, by: b.number(by)?, at: crate::hosting::now(), is_undo: !undo.undid.is_empty(), undone: false };
         match b.dir.clone() {
             Some(dir) => {

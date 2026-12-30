@@ -298,6 +298,11 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         Command::Mode { survival } => Command::ModeOf { survival, name },
         Command::Fly { name: n, on } if n.is_empty() => Command::Fly { name, on },
         Command::Kit(n) if n.is_empty() => Command::Kit(name),
+        Command::Clear { name: n, item, n: count } if n.is_empty() => Command::Clear { name, item, n: count },
+        Command::Xp { name: n, how } if n.is_empty() => Command::Xp { name, how },
+        Command::Effect { name: n, what, seconds, power } if n.is_empty() => Command::Effect { name, what, seconds, power },
+        Command::EndEffect { name: n, what } if n.is_empty() => Command::EndEffect { name, what },
+        Command::Spawnpoint { name: n, at } if n.is_empty() => Command::Spawnpoint { name, at },
         Command::Heal(n) if n.is_empty() => Command::Heal(name),
         Command::Feed(n) if n.is_empty() => Command::Feed(name),
         Command::Playsound { sound, name: n } if n.is_empty() => Command::Playsound { sound, name },
@@ -310,6 +315,11 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         | Command::ModeOf { .. }
         | Command::Fly { .. }
         | Command::Kit(_)
+        | Command::Clear { .. }
+        | Command::Xp { .. }
+        | Command::Effect { .. }
+        | Command::EndEffect { .. }
+        | Command::Spawnpoint { .. }
         | Command::Heal(_)
         | Command::Feed(_)
         | Command::Give { .. }

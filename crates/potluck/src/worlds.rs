@@ -1002,6 +1002,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         }
     }
     me.bed = None;
+    me.wake = None;
     // the title island's creations run too, so what they showed or asked
     // there (the gardeners' welcome) doesn't come along
     me.pieces.clear();

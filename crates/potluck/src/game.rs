@@ -796,6 +796,7 @@ pub fn host_step(
                     }
                 } else {
                     // a bed: lie down, if it's night
+                    scripts.slept(pid);
                     let say = if night(clock.time) {
                         beds.0.insert(pid, player.pos);
                         if players.len() > 1 { "In bed. Morning comes once everyone's asleep" } else { "Good night" }
@@ -1017,7 +1018,7 @@ pub fn host_step(
         if got.is_empty() {
             continue;
         }
-        let line = format!("Your starting kit: {}.", got.join(", "));
+        let line = format!("Your starting kit: {}.", crate::script::kit_words(&got));
         if pid == my_id && me.is_some() {
             toasts.push(line);
         } else {
@@ -1088,6 +1089,13 @@ pub fn host_step(
             me.as_mut().unwrap().xp = Some(xp);
         } else {
             net.send_to(pid, crate::net::Msg::Xp(xp));
+        }
+    }
+    for (pid, at) in scripts.wake_changes() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().wake = at.map(Vec3::from_array);
+        } else {
+            net.send_to(pid, crate::net::Msg::Do(crate::commands::Do::Wake(at)));
         }
     }
     for (pid, done) in scripts.goal_changes() {
@@ -3109,7 +3117,9 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
         // everyone here hears their XP in this world, and digs as usual
         // till its creations say otherwise
         let here: Vec<u32> = sh.names.keys().copied().collect();
+        sh.end_effects();
         sh.xp_changed.extend(here.iter().copied());
+        sh.wakes_changed.extend(here.iter().copied());
         sh.haste.clear();
         sh.haste_changed.extend(here.iter().copied());
         sh.perks.clear();

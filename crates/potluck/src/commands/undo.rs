@@ -8,7 +8,8 @@
 //! and that's kept beside the command log by the command's number
 //! (`cmdlog::CommandLog::keep_undo`).
 //!
-//! The world's settings (`settings`) change at once, and are kept the same way.
+//! The world's settings (`settings`), what players have (`pockets`) and what's
+//! set about them (`players`) change at once, and are kept the same way.
 //!
 //! Undoing is a command like any other: it's noted too, so it can be undone.
 
@@ -18,6 +19,8 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::players::{self, Is, Kept};
+use super::pockets::{self, Moved};
 use super::settings::{Set, Was};
 use crate::blocks::{self, BlockId, AIR};
 use crate::cmdlog::{CommandLog, Person, Undoes, Went};
@@ -83,6 +86,26 @@ impl Noting {
     }
 }
 
+/// What a command changed that isn't blocks.
+#[derive(Clone, Debug, Default)]
+pub struct Beside {
+    pub settings: Vec<Was>,
+    /// Things and XP given and taken.
+    pub moved: Vec<Moved>,
+    /// Effects, and where players wake.
+    pub kept: Vec<Kept>,
+    /// How much an undo left, as it had been changed since.
+    pub stayed: u32,
+    /// What else an undo couldn't put back, and why.
+    pub why: Vec<String>,
+}
+
+impl Beside {
+    pub fn is_empty(&self) -> bool {
+        self.settings.is_empty() && self.moved.is_empty() && self.kept.is_empty()
+    }
+}
+
 /// What a command changed, as it's kept.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Undo {
@@ -103,12 +126,19 @@ pub struct Undo {
     /// The world's settings it changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<Was>,
+    /// What it gave players and took from them. The log keeps whose it was
+    /// by number, as it does everyone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
+    /// What it set about players, by number too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<Kept>,
 }
 
 impl Undo {
-    pub fn new(n: Noting, undid: Vec<u64>, settings: Vec<Was>) -> Undo {
+    pub fn new(n: Noting, undid: Vec<u64>, beside: &Beside) -> Undo {
         let notes = |all: Vec<(IVec3, Note)>| all.into_iter().map(|(p, n)| (p.to_array(), n)).collect();
-        let mut out = Undo { undid, settings, held: notes(n.held), left: notes(n.left), ..default() };
+        let mut out = Undo { undid, settings: beside.settings.clone(), moved: beside.moved.clone(), kept: beside.kept.clone(), held: notes(n.held), left: notes(n.left), ..default() };
         for c in &n.cells {
             for id in [c.was, c.now] {
                 if !out.names.iter().any(|(b, _)| *b == id) {
@@ -306,16 +336,16 @@ pub struct Work {
     pub jobs: Vec<Job>,
     /// The commands this undoes.
     pub undid: Vec<u64>,
-    /// The settings that were put back.
-    pub settings: Vec<Was>,
-    /// What had changed since, and stayed.
-    pub stayed: u32,
+    /// What else was put back.
+    pub beside: Beside,
+    /// The blocks that had changed since, and stayed.
+    stayed: u32,
     noted: Noting,
 }
 
 impl Work {
-    pub fn new(id: u64, log: CommandLog, by: Person, who: u32, console: Option<u64>, done: super::Done, jobs: Vec<Job>, undid: Vec<u64>, settings: Vec<Was>, stayed: u32) -> Work {
-        Work { id, log, by, who, console, done, jobs, undid, settings, stayed, noted: Noting::default() }
+    pub fn new(id: u64, log: CommandLog, by: Person, who: u32, console: Option<u64>, done: super::Done, jobs: Vec<Job>, undid: Vec<u64>, beside: Beside) -> Work {
+        Work { id, log, by, who, console, done, jobs, undid, beside, stayed: 0, noted: Noting::default() }
     }
 
     /// Goes on for a little of this frame. True once it's all done.
@@ -348,13 +378,18 @@ impl Work {
 
     /// Writes down what it changed, and says how it went.
     pub fn end(self) -> String {
-        let Work { id, log, by, undid, settings, noted, stayed, done, .. } = self;
+        let Work { id, log, by, undid, beside, noted, done, .. } = self;
+        let stayed = self.stayed + beside.stayed;
         let (noted, undoing) = (noted.net(), !undid.is_empty());
         let count = noted.cells.iter().filter(|c| !c.quiet).count() as u32;
-        let set = super::settings::said(&settings);
-        let changed = count + settings.len() as u32;
-        let nothing = noted.cells.is_empty() && settings.is_empty();
-        let kept = nothing || keep(&log, id, &by, &Undo::new(noted, undid.clone(), settings));
+        let set = super::settings::said(&beside.settings);
+        let mut moved = pockets::did(&beside.moved);
+        for k in players::said(&beside.kept, "set") {
+            moved = if moved.is_empty() { k } else { format!("{moved}, {k}") };
+        }
+        let changed = count + (beside.settings.len() + beside.moved.len() + beside.kept.len()) as u32;
+        let nothing = noted.cells.is_empty() && beside.is_empty();
+        let kept = nothing || keep(&log, id, &by, &Undo::new(noted, undid.clone(), &beside));
         // one that put nothing back leaves what it was about as it is
         let undid = if nothing { vec![] } else { undid };
         log.finish_undo(id, Went { ok: done.ok, count: changed + done.count, why: None }, undid);
@@ -362,14 +397,25 @@ impl Work {
         let mut text = match (count, undoing) {
             (0, false) => "Nothing changed: it's like that already.".to_string(),
             (n, false) => format!("Changed {}.", blocks(n)),
+            (0, true) if set.is_empty() && !moved.is_empty() => String::new(),
             (0, true) if set.is_empty() => "There was nothing to put back.".to_string(),
             (0, true) => format!("Put back: {set}."),
             (n, true) if set.is_empty() => format!("Put back {}.", blocks(n)),
             (n, true) => format!("Put back {}, and {set}.", blocks(n)),
         };
-        if stayed > 0 {
-            text += &format!(" {stayed} changed since, and stayed.");
+        let mut add = |more: &str| {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text += more;
+        };
+        if !moved.is_empty() {
+            add(&format!("{}{}.", moved[..1].to_uppercase(), &moved[1..]));
         }
+        if stayed > 0 {
+            add(&format!("{stayed} changed since, and stayed."));
+        }
+        beside.why.iter().for_each(|w| add(w));
         if !kept {
             text += " What was there couldn't be written down, so this can't be undone.";
         } else if changed > 0 {
@@ -412,8 +458,12 @@ pub struct Shown {
     at: f64,
 }
 
+/// How much of something someone has, and how something about them is, or why
+/// that can't be told (None for someone who isn't here).
+pub type Of<'a> = (&'a dyn Fn(&str, Option<&str>) -> Result<u32, String>, &'a dyn Fn(&str, &str) -> Option<Is>);
+
 /// Finds what to undo and says what that would do.
-pub fn show(log: &CommandLog, v: &Voxels, set: Set, which: Which, now: f64) -> Result<(Shown, String), String> {
+pub fn show(log: &CommandLog, v: &Voxels, set: Set, (has, is): Of, which: Which, now: f64) -> Result<(Shown, String), String> {
     let mut all = log.undos();
     all.retain(|u| match &which {
         Which::One { id, .. } => u.id == *id,
@@ -427,7 +477,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, which: Which, now: f64) -> R
         }
         Which::One { id, force } => {
             match all.first() {
-                None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
+                None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, players' pockets, XP, effects and spawn points, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
                 Some(Undoes { undone: true, .. }) => return Err(format!("Command {id} is undone already.")),
                 _ => {}
             }
@@ -450,10 +500,12 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, which: Which, now: f64) -> R
     // each as the world is once the ones before it are back
     let mut then: HashMap<IVec3, (BlockId, Option<Note>)> = HashMap::new();
     let (mut back, mut stay) = (0u32, 0u32);
-    let mut then_set = set;
+    let (mut then_set, mut moved, mut kept) = (set, vec![], vec![]);
     for id in &ids {
         let undo = log.undo(*id)?;
         stay += then_set.back(&undo.settings, force).len() as u32;
+        moved.extend(undo.moved.iter().rev().cloned());
+        kept.extend(undo.kept.iter().rev().cloned());
         let [held, left] = undo.notes();
         for c in undo.back() {
             let there = then.get(&c.p).cloned().or_else(|| Some((v.known(c.p)?, v.notes.get(&c.p).cloned())));
@@ -470,12 +522,23 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, which: Which, now: f64) -> R
         _ => format!("Undoing {} commands", ids.len()),
     };
     let mut then: Vec<String> = set.changes(&then_set).iter().map(|w| format!("sets {} to {}", w.name, w.now)).collect();
-    if back > 0 || then.is_empty() {
+    let (moved, mut why) = pockets::back(&moved, has);
+    then.extend(pockets::would(&moved));
+    let (kept, stays, more) = players::back(&kept, is, force);
+    then.extend(players::said(&kept, "sets"));
+    stay += stays;
+    why.extend(more);
+    if then.is_empty() && back == 0 && !why.is_empty() {
+        then.push("puts nothing back".into());
+    } else if back > 0 || then.is_empty() {
         then.insert(0, format!("puts back {back} block{}", if back == 1 { "" } else { "s" }));
     }
     let mut text = format!("{what} {}.", then.join(", and "));
     if stay > 0 {
         text += &format!(" {stay} changed since and would stay; add force to put those back too.");
+    }
+    for w in why {
+        text += &format!(" {w}");
     }
     text += " /undo confirm does it.";
     Ok((Shown { ids, force, at: now }, text))
@@ -486,6 +549,12 @@ pub struct Back {
     pub jobs: Vec<Job>,
     /// How the world is to be set.
     pub set: Set,
+    /// What was given and taken, the newest first.
+    pub moved: Vec<Moved>,
+    /// What was set about players, the newest first.
+    pub kept: Vec<Kept>,
+    /// What's changed since goes back too.
+    pub force: bool,
     /// How many settings had changed since, and stay.
     pub stayed: u32,
     /// The commands it undoes.
@@ -500,11 +569,13 @@ pub fn confirm(log: &CommandLog, shown: Option<Shown>, mut set: Set, now: f64) -
     if let Some(id) = shown.ids.iter().find(|id| !all.iter().any(|u| u.id == **id && !u.undone)) {
         return Err(format!("Command {id} is undone already."));
     }
-    let (mut jobs, mut stayed) = (vec![], 0);
+    let (mut jobs, mut moved, mut kept, mut stayed) = (vec![], vec![], vec![], 0);
     for id in &shown.ids {
         let undo = log.undo(*id)?;
         stayed += set.back(&undo.settings, shown.force).len() as u32;
+        moved.extend(undo.moved.iter().rev().cloned());
+        kept.extend(undo.kept.iter().rev().cloned());
         jobs.push(Job::back(&undo, shown.force));
     }
-    Ok(Back { jobs, set, stayed, undid: shown.ids })
+    Ok(Back { jobs, set, moved, kept, force: shown.force, stayed, undid: shown.ids })
 }
