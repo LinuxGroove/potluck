@@ -7735,6 +7735,145 @@ fn every_command_leaves_an_entry_in_the_log() {
     }
 }
 
+/// `/fill` and `/setblock` change what they say, and `/undo` gives back the
+/// same world, byte for byte, signs and doors and all; and an undo can be
+/// undone too.
+#[test]
+fn undo_gives_back_the_same_world() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::{by_name, AIR};
+    use crate::chat::Chat;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    fn run(app: &mut App, line: &str) -> Vec<String> {
+        app.world_mut().resource_mut::<crate::ui::Toasts>().0.clear();
+        app.world_mut().resource_mut::<Chat>().ran_nothing();
+        app.world_mut().resource_mut::<Chat>().commands.push(line.into());
+        let t = Instant::now();
+        loop {
+            app.world_mut().run_system_once(crate::chat::run).unwrap();
+            if app.world().resource::<Chat>().work.is_empty() || t.elapsed() > Duration::from_secs(60) {
+                break;
+            }
+        }
+        app.world().resource::<crate::ui::Toasts>().0.iter().map(|(t, _)| t.clone()).collect()
+    }
+    let b = |n: &str| by_name(n).unwrap();
+    let at = |app: &App, x: i32, y: i32, z: i32| app.world().resource::<Voxels>().at(IVec3::new(x, y, z));
+    // something of everything in the way: a door, a sign that says something
+    // and a shelf with something on it
+    let sign = IVec3::new(103, 100, 100);
+    {
+        let mut v = app.world_mut().resource_mut::<Voxels>();
+        v.place(IVec3::new(101, 100, 100), b("Oak door"));
+        v.place(sign, b("Sign"));
+        v.set_note(sign, crate::holders::Note { lines: vec!["Mind the gap".into()], things: vec![] });
+        v.dropped.clear();
+    }
+    let before = app.world().resource::<Voxels>().encode();
+    let same = |app: &App| app.world().resource::<Voxels>().encode() == before;
+
+    assert_eq!(run(&mut app, "/fill 100 100 100 109 105 109 Stone"), ["Changed 600 blocks. /undo 1 puts what was there back."]);
+    assert!(!same(&app) && at(&app, 105, 103, 105) == b("Stone") && at(&app, 110, 103, 105) == AIR);
+    assert!(app.world().resource::<Voxels>().dropped.is_empty(), "the sign is kept with the undo");
+    assert_eq!(run(&mut app, "/undo confirm"), ["There's nothing to confirm: /undo last, or /undo and a command's number, first."]);
+    let shown = run(&mut app, "/undo last");
+    assert!(shown.len() == 1 && shown[0].starts_with("Undoing command 1 puts back 600 blocks."), "{shown:?}");
+    assert!(!same(&app), "asking changes nothing");
+    assert_eq!(run(&mut app, "/undo confirm"), ["Put back 600 blocks. /undo 4 puts it back."]);
+    assert!(same(&app), "the same world, byte for byte");
+    assert_eq!(app.world().resource::<Voxels>().notes[&sign].lines, ["Mind the gap"]);
+    assert_eq!(run(&mut app, "/undo 1"), ["Command 1 is undone already."]);
+    // the undo undone, and then the first can be undone again
+    run(&mut app, "/undo 4");
+    run(&mut app, "/undo confirm");
+    assert_eq!(at(&app, 105, 103, 105), b("Stone"));
+    run(&mut app, "/undo 1");
+    run(&mut app, "/undo confirm");
+    assert!(same(&app));
+
+    // the sides alone, only what's empty, and only what's one block
+    run(&mut app, "/fill 100 110 100 104 114 104 Stone hollow");
+    assert_eq!((at(&app, 100, 112, 102), at(&app, 102, 112, 102)), (b("Stone"), AIR));
+    assert_eq!(run(&mut app, "/fill 100 110 100 104 114 104 Sand keep")[0].split('.').next(), Some("Changed 27 blocks"));
+    assert_eq!(run(&mut app, "/fill 100 110 100 104 114 104 Glass replace Sand")[0].split('.').next(), Some("Changed 27 blocks"));
+    assert_eq!(run(&mut app, "/fill 100 110 100 104 114 104 Dirt outline")[0].split('.').next(), Some("Changed 98 blocks"));
+    assert_eq!(at(&app, 102, 112, 102), b("Glass"));
+    run(&mut app, "/setblock 102 112 102 Gravel");
+    // someone builds over some of it by hand: that stays, unless forced
+    app.world_mut().resource_mut::<Voxels>().set(IVec3::new(100, 110, 100), b("Glass"));
+    let shown = run(&mut app, "/undo by=ken since=1h");
+    assert!(shown[0].contains("Undoing 5 commands") && shown[0].contains("add force"), "{shown:?}");
+    let done = run(&mut app, "/undo confirm");
+    assert!(done[0].contains("changed since, and stayed"), "{done:?}");
+    assert_eq!((at(&app, 100, 110, 100), at(&app, 100, 112, 102), at(&app, 102, 112, 102)), (b("Glass"), AIR, AIR));
+    app.world_mut().resource_mut::<Voxels>().set(IVec3::new(100, 110, 100), AIR);
+    assert!(same(&app));
+
+    // what it won't do
+    for (line, why) in [
+        ("/fill 0 60 0 200 60 200 Stone", "32,768"),
+        ("/fill 0 -128 0 1 -128 1 Stone", "The world goes from"),
+        ("/setblock 9000 60 9000 Stone", "isn't loaded"),
+        ("/undo by=Nobody", "nothing like that"),
+        ("/undo since=1h", "Say whose"),
+        ("/undo by=Ken since=soon", "since: expected"),
+        ("/undo 999", "nothing to put back for command 999"),
+        ("/setblock 100 100 100 Air", "Nothing changed"),
+    ] {
+        let said = run(&mut app, line);
+        assert!(said.len() == 1 && said[0].contains(why), "{line}: {said:?}");
+    }
+    assert!(same(&app));
+}
+
+/// A buried ore a server keeps to itself doesn't show in what `/fill` and
+/// `/undo` say, and an undo still puts it back.
+#[test]
+fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
+    use crate::blocks::by_name;
+    use crate::cmdlog::{CommandLog, Person, Sent};
+    use crate::commands::undo::{confirm, show, How, Job, Which, Work};
+    let (rock, ore) = (by_name("Stone").unwrap(), crate::blocks::game_ids().find(|b| crate::underground::is_ore(*b)).unwrap());
+    let mut v = Voxels::empty(1);
+    v.ores = Some(77);
+    let mid = IVec3::new(4, 40, 4);
+    for x in 0..9 {
+        for y in 36..45 {
+            for z in 0..9 {
+                v.set(IVec3::new(x, y, z), rock);
+            }
+        }
+    }
+    v.set(mid, ore);
+    let looks = v.shown(mid).unwrap();
+    assert_ne!(looks, ore);
+    let log = CommandLog::default();
+    let ken = || Person::new("Ken", None);
+    let mut go = |v: &mut Voxels, jobs: Vec<Job>, undid: Vec<u64>| {
+        let id = log.start(&Sent { by: ken(), via: "chat", command: Some("fill"), gated: true, line: "/fill", pos: None, to: vec![] }).unwrap();
+        let mut w = Work::new(id, log.clone(), ken(), 1, None, crate::commands::Done::all(0), jobs, undid);
+        while !w.step(v) {}
+        w.end()
+    };
+    // looking for it finds nothing, unless you may know
+    let find = |sees| vec![Job::fill(mid - 1, mid + 1, by_name("Glass").unwrap(), How::Only(ore), sees)];
+    assert!(go(&mut v, find(false), vec![]).starts_with("Nothing changed"));
+    assert_eq!(v.at(mid), ore);
+    // and turning it into what it looks like is no change anyone's told of
+    assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
+    assert_eq!(v.at(mid), looks);
+    let (shown, said) = show(&log, &v, Which::Last { force: false }, 0.0).unwrap();
+    assert!(said.contains("puts back 0 blocks"), "{said}");
+    let (jobs, undid) = confirm(&log, Some(shown), 1.0).unwrap();
+    assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
+    assert_eq!(v.at(mid), ore);
+    assert!(go(&mut v, find(true), vec![]).starts_with("Changed 1 block."));
+}
+
 /// A command about several players answers once: how many it worked for and
 /// the first reason it didn't. About one, it answers as it always does.
 #[test]
@@ -7743,8 +7882,9 @@ fn a_command_about_many_answers_once() {
     home();
     let (mut chat, mut net, mut toasts, mut scripts) = (crate::chat::Chat::default(), crate::net::Net::default(), crate::ui::Toasts::default(), crate::script::Scripts::default());
     let (mut clock, mut heard, log) = (crate::render::Clock::default(), crate::sound::Heard::default(), crate::cmdlog::CommandLog::default());
+    let mut voxels = Voxels::empty(1);
     let mut each = |lines: Vec<Vec<Answer>>, refused: &[&str]| {
-        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0 };
+        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, jobs: vec![], undid: vec![] };
         let done = hands.each(1, lines, refused.iter().map(|w| w.to_string()).collect());
         (done, std::mem::take(&mut toasts.0).into_iter().map(|(t, _)| t).collect::<Vec<_>>())
     };
@@ -15374,7 +15514,7 @@ fn execute_runs_a_command_as_and_where_others_are() {
         assert!(goes(line).unwrap_err().contains("can't teleport"), "{line}");
     }
     // nor found by what's round them, or by which way they look
-    let from_cy = ["at Cy if block ~ ~-1 ~ stone", "at Cy unless block ~ ~-1 ~ stone", "positioned as Cy if entity @a[distance=..5]", "at Cy unless entity @a[distance=1..5]", "at Cy at @p run heal", "at Cy positioned ~5 ~ ~ if block ~ ~ ~ stone", "facing entity Cy if block ^ ^ ^5 stone", "rotated as Cy positioned ^ ^ ^10 if block ~ ~ ~ stone", "at Cy run heal @a[distance=..5]", "at Cy run log near=5"];
+    let from_cy = ["at Cy if block ~ ~-1 ~ stone", "at Cy unless block ~ ~-1 ~ stone", "positioned as Cy if entity @a[distance=..5]", "at Cy unless entity @a[distance=1..5]", "at Cy at @p run heal", "at Cy positioned ~5 ~ ~ if block ~ ~ ~ stone", "facing entity Cy if block ^ ^ ^5 stone", "rotated as Cy positioned ^ ^ ^10 if block ~ ~ ~ stone", "at Cy run heal @a[distance=..5]", "at Cy run log near=5", "at Cy run setblock ~ ~ ~ Stone", "positioned as Cy run fill ~ ~ ~ 1 2 3 Stone"];
     for line in from_cy {
         assert!(ask(1, CONSOLE, &format!("/execute {line}")).unwrap_err().contains("Where Cy is"), "{line}");
     }
@@ -15440,8 +15580,10 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "FILTERS" => "failed",
             "SOUND" => "chime",
             "TICKS" | "TIME" => "100",
-            "X" | "Y" | "Z" | "YAW" | "PITCH" => "0",
-            "BLOCK" => "Stone",
+            "X" | "Y" | "Z" | "X2" | "Y2" | "Z2" | "YAW" | "PITCH" => "0",
+            "ID" => "1",
+            "BY" => "by=Cy",
+            "BLOCK" | "OLD" => "Stone",
             "AXES" => "xyz",
             "COMMAND" => "heal",
             w => w.split('|').next().unwrap(),
