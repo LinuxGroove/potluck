@@ -38,12 +38,7 @@ function Glowbug:tick(dt: number)
 			self:hop(knobs.bob)
 		end
 	end
-	local p = world.nearest_player(self.position, 8)
-	if p and self:distance_to(p.position) > 2 then
-		self:walk_to(p.position + vector.create(world.random(-1, 1), 0, world.random(-1, 1)), 1.2)
-	else
-		self:wander(1)
-	end
+	self:wander(1)
 end
 
 function Glowbug:hit(player)

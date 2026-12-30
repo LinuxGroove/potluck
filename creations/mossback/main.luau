@@ -78,13 +78,8 @@ function Mossback:tick(dt: number)
 		return
 	end
 
-	-- wander the paddock, and come over to say hello to anyone close by
-	local friend = world.nearest_player(self.position, 6)
-	if friend and self:distance_to(friend.position) > 2.5 then
-		self:walk_to(friend.position, knobs.speed * 0.6)
-	else
-		self:wander()
-	end
+	-- wander the paddock, minding its own business
+	self:wander()
 
 	-- mossbacks leave flowers where they've been
 	self.stroll += dt

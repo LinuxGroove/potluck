@@ -1,10 +1,20 @@
 --!strict
--- Pup: friendly pups on the hill where everyone starts. They trot after
--- whoever's close. Interact and they run off to fetch, then come back.
+-- Pup: friendly pups on the hill where everyone starts. Wild ones mind
+-- their own business. Offer one cooked meat and it's yours: Interact and
+-- it follows you, Interact again and it stays put. Interact holding a
+-- treat and it runs off to fetch, then comes back. Tamed pups are kept
+-- with the world (store), since the game brings pups back by `count`.
 
 local world = require("@potluck/world")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.1")
+local store = require("@potluck/store")
+
+local TREATS = { "Cooked meat", "Raw meat", "Cooked fish" }
+
+-- who the tamed pups belong to, kept with the world
+local owners = (store.get("owners") :: { string }?) or {}
+local claimed = 0
 
 local knobs = tweak {
 	coat = { "#c58b4e", label = "Coat color", order = 1 },
@@ -41,6 +51,13 @@ function Pup:spawned()
 	self.fetching = nil
 	self.back_to = nil
 	self.sit = 0
+	self.owner = nil
+	self.follow = false
+	-- one that was tamed before the world last stopped is again
+	if claimed < #owners then
+		claimed += 1
+		self.owner = owners[claimed]
+	end
 end
 
 function Pup:tick(dt: number)
@@ -68,26 +85,76 @@ function Pup:tick(dt: number)
 		end
 		return
 	end
-	local friend = world.nearest_player(self.position, 10)
-	if friend and self:distance_to(friend.position) > 3 then
-		self:walk_to(friend.position, 3.4)
-	elseif friend then
+	-- only a tamed pup that's been asked to follows, and only its owner
+	if self.owner and self.follow then
+		local me = nil
+		for _, p in world.players() do
+			if p.name == self.owner then
+				me = p
+			end
+		end
+		if me and self:distance_to(me.position) < 40 then
+			if self:distance_to(me.position) > 3 then
+				self:walk_to(me.position, 3.4)
+			else
+				self:stop()
+				self:face(me.position)
+			end
+			return
+		end
+	end
+	if self.owner then
 		self:stop()
-		self:face(friend.position)
 	else
 		self:wander()
 	end
 end
 
+local function keep(owner: string)
+	table.insert(owners, owner)
+	claimed = #owners
+	store.set("owners", owners)
+end
+
 function Pup:used(player)
-	-- off it goes, the way you're facing it, then back to you
-	local away = self.position - player.position
-	local len = math.max(0.1, math.sqrt(away.x * away.x + away.z * away.z))
-	local dir = vector.create(away.x / len, 0, away.z / len)
-	self.fetching = self.position + dir * knobs.fetch
-	self.back_to = player.position
-	self:walk_to(self.fetching, 5)
-	self:say("Arf!")
+	local held = world.held(player)
+	if not self.owner then
+		if held and table.find(TREATS, held) and world.take(player, held, 1) then
+			self.owner = player.name
+			self.follow = true
+			keep(player.name)
+			self:say("Woof! Woof!")
+			sound.play("yip", { at = self })
+			self:hop(0.5)
+		else
+			self:face(player.position)
+			self:say("It sniffs your hand. Got a treat?")
+		end
+		return
+	end
+	if self.owner ~= player.name then
+		self:say("Grrr. It's someone else's pup.")
+		return
+	end
+	if held and table.find(TREATS, held) then
+		-- off it goes, the way you're facing it, then back to you
+		local away = self.position - player.position
+		local len = math.max(0.1, math.sqrt(away.x * away.x + away.z * away.z))
+		local dir = vector.create(away.x / len, 0, away.z / len)
+		self.fetching = self.position + dir * knobs.fetch
+		self.back_to = player.position
+		self:walk_to(self.fetching, 5)
+		self:say("Arf!")
+		sound.play("yip", { at = self })
+		return
+	end
+	self.follow = not self.follow
+	if self.follow then
+		self:say("Arf! Coming!")
+	else
+		self:say("Arf. Staying here.")
+		self:stop()
+	end
 	sound.play("yip", { at = self })
 end
 
