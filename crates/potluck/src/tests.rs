@@ -15584,7 +15584,7 @@ fn ops_send_players_off_and_keep_them_out() {
     app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
     app.update();
     let port = free_port();
-    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { ops: vec!["bo".into()], ..Default::default() } }).unwrap();
     type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
     let join = |name: &str| -> Line {
         let (tx, rx) = channel();
@@ -15637,6 +15637,14 @@ fn ops_send_players_off_and_keep_them_out() {
     until(&mut app, &drew, "not an op", toast("Ada is an op"));
     says(&drew, "/kick Ken");
     until(&mut app, &drew, "not the host", toast("Ken's world"));
+    // nor one who isn't here, by the handle the server's settings name
+    says(&drew, "/ban handle @Bo");
+    until(&mut app, &drew, "an op who's away", toast("@bo is an op"));
+    assert!(app.world().resource::<Net>().door.refuses(Some("bo"), "Bo").is_none());
+    ken(&mut app, "/ban handle @Bo");
+    app.update();
+    app.update();
+    assert!(app.world().resource::<Net>().door.refuses(Some("bo"), "Bo").is_some(), "it's Ken's world");
     says(&cy, "/kick Drew");
     until(&mut app, &cy, "only ops", toast("Only ops"));
     says(&drew, "/kick Cy Enough now");
@@ -15673,6 +15681,16 @@ fn what_ops_write_on_others_screens_follows_chats_rules() {
     let here = [at(1, "Ken", true), at(2, "Drew", false)];
     let mut chat = Chat::default();
     chat.use_words("blast");
+    // only the world's host puts words in front of a younger player
+    let with_young = [at(1, "Ken", true), Player { young: true, ..at(2, "Drew", false) }];
+    for line in ["/title Drew Hello", "/tellraw Drew Hello", "/kick Drew Hello", "/ban Drew Hello", "/title @a[name=Drew] Hello"] {
+        for (owner, may) in [(Some(1), true), (Some(9), false), (None, false)] {
+            let got = host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: line, here: &with_young, owner, cheats: false, block: &|_| None, chat: true, now: 0.0 });
+            assert_eq!(got.is_ok(), may, "{line} {owner:?}");
+            assert!(may || got.unwrap_err().contains("can't write to Drew"), "{line}");
+        }
+    }
+    assert!(host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: "/kick Drew", here: &with_young, owner: None, cheats: false, block: &|_| None, chat: true, now: 0.0 }).is_ok(), "sending them off needs no words");
     let mut ask = |young: bool, text: &str| host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young }, text, here: &here, owner: Some(1), cheats: false, block: &|_| None, chat: true, now: 0.0 });
     for line in ["/title Drew Blast off", "/tellraw Drew Blast off", "/say Blast off", "/kick Drew Blast off", "/ban Drew Blast off"] {
         let words = match ask(false, line).unwrap().swap_remove(0) {
