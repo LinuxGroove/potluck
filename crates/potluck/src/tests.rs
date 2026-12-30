@@ -7916,6 +7916,40 @@ fn clone_copies_a_box_and_undo_takes_it_back() {
     undo(&mut app);
     assert!(same(&app));
 
+    // a blank sign that gets words is blank again after, and words somebody
+    // has written since stay, unless they're forced away
+    app.world_mut().resource_mut::<Voxels>().set_note(p(112, 100, 100), Note::default());
+    type_command(&mut app, "/clone 102 100 100 102 100 100 112 100 100");
+    assert_eq!(note(&app, p(112, 100, 100)).as_deref(), Some("Here"));
+    undo(&mut app);
+    assert_eq!((at(&app, p(112, 100, 100)), note(&app, p(112, 100, 100))), (b("Sign"), None));
+    type_command(&mut app, "/clone 102 100 100 102 100 100 112 100 100");
+    app.world_mut().resource_mut::<Voxels>().set_note(p(112, 100, 100), says("Mine"));
+    let shown = type_command(&mut app, "/undo last");
+    assert!(shown[0].contains("puts back 0 blocks") && shown[0].contains("1 changed since"), "{shown:?}");
+    let done = type_command(&mut app, "/undo confirm");
+    assert!(done[0].contains("1 changed since, and stayed"), "{done:?}");
+    assert_eq!(note(&app, p(112, 100, 100)).as_deref(), Some("Mine"));
+    type_command(&mut app, "/undo last force");
+    type_command(&mut app, "/undo confirm");
+    assert_eq!(note(&app, p(112, 100, 100)), None);
+    app.world_mut().resource_mut::<Voxels>().set_note(p(112, 100, 100), says("There"));
+    assert!(same(&app));
+
+    // a box that cuts a door in half copies and moves the whole of it, and
+    // undoing takes both halves
+    type_command(&mut app, "/clone 101 100 100 101 100 100 106 100 100 move");
+    for y in [100, 101] {
+        assert_eq!(at(&app, p(101, y, 100)), AIR, "no half is left behind");
+        assert_ne!(at(&app, p(106, y, 100)), AIR);
+    }
+    undo(&mut app);
+    assert!(same(&app));
+    type_command(&mut app, "/clone 101 101 100 101 101 100 106 101 100");
+    assert_ne!(at(&app, p(106, 100, 100)), AIR);
+    undo(&mut app);
+    assert!(same(&app));
+
     for (line, why) in [
         ("/clone 0 60 0 200 60 200 0 90 0", "32,768"),
         ("/clone 100 100 100 102 101 100 100 127 100", "The world goes from"),
@@ -7962,9 +7996,12 @@ fn commands_set_the_worlds_rules_and_undo_puts_them_back() {
         (s.world_rules().pvp, s.danger())
     };
     assert_eq!(type_command(&mut app, "/gamerule"), ["fire_spreads is on, mob_griefing is on, pvp is off, keep_inventory is off."]);
+    for rule in crate::script::WorldRules::NAMES {
+        assert!(type_command(&mut app, &format!("/gamerule {rule}"))[0].starts_with(&format!("{rule} is ")), "every rule can be typed");
+    }
     assert_eq!(type_command(&mut app, "/difficulty"), ["difficulty is gentle."]);
     let said = type_command(&mut app, "/gamerule pvp on");
-    assert_eq!(said, ["pvp is on now. It was off.", "/undo 3 puts it back."]);
+    assert_eq!(said, ["pvp is on now. It was off.", "/undo 7 puts it back."]);
     assert_eq!(type_command(&mut app, "/gamerule pvp on"), ["pvp is on already."]);
     type_command(&mut app, "/difficulty hard");
     assert_eq!(now(&app), (true, Danger::Hard));

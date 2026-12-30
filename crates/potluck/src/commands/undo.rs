@@ -54,6 +54,13 @@ pub struct Noting {
     pub cells: Vec<Cell>,
     /// What blocks that went were holding.
     pub held: Vec<(IVec3, Note)>,
+    /// What the blocks there hold now it's over.
+    pub left: Vec<(IVec3, Note)>,
+}
+
+/// What each was holding first.
+fn first(held: &[(IVec3, Note)]) -> HashMap<IVec3, Note> {
+    held.iter().rev().cloned().collect()
 }
 
 impl Noting {
@@ -70,8 +77,9 @@ impl Noting {
             }
         }
         // one that's the same block again may hold something else now
-        cells.retain(|c| c.was != c.now || self.held.iter().any(|(p, _)| *p == c.p));
-        Noting { cells, held: self.held }
+        let (held, left) = (first(&self.held), first(&self.left));
+        cells.retain(|c| c.was != c.now || held.get(&c.p) != left.get(&c.p));
+        Noting { cells, ..self }
     }
 }
 
@@ -88,6 +96,10 @@ pub struct Undo {
     cells: Vec<(i32, i32, i32, u32, BlockId, BlockId, bool)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     held: Vec<([i32; 3], Note)>,
+    /// What the blocks it put down held once it was done, to tell whether
+    /// somebody has written on one since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Vec<([i32; 3], Note)>,
     /// The world's settings it changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<Was>,
@@ -95,7 +107,8 @@ pub struct Undo {
 
 impl Undo {
     pub fn new(n: Noting, undid: Vec<u64>, settings: Vec<Was>) -> Undo {
-        let mut out = Undo { undid, settings, held: n.held.into_iter().map(|(p, n)| (p.to_array(), n)).collect(), ..default() };
+        let notes = |all: Vec<(IVec3, Note)>| all.into_iter().map(|(p, n)| (p.to_array(), n)).collect();
+        let mut out = Undo { undid, settings, held: notes(n.held), left: notes(n.left), ..default() };
         for c in &n.cells {
             for id in [c.was, c.now] {
                 if !out.names.iter().any(|(b, _)| *b == id) {
@@ -108,6 +121,11 @@ impl Undo {
             }
         }
         out
+    }
+
+    /// What each cell held before, and what it held after.
+    fn notes(&self) -> [HashMap<IVec3, Note>; 2] {
+        [&self.held, &self.left].map(|all| all.iter().rev().map(|(p, n)| (IVec3::from_array(*p), n.clone())).collect())
     }
 
     /// Every cell, with blocks by the numbers they
@@ -152,7 +170,7 @@ pub enum Job {
     /// is what was there, with what it held.
     Copy { lo: IVec3, hi: IVec3, to: IVec3, masked: bool, cut: bool, sees: bool, taken: Vec<(BlockId, Option<Note>)>, at: i64 },
     /// Puts back what a command changed.
-    Back { cells: Vec<Cell>, held: HashMap<IVec3, Note>, force: bool, at: usize },
+    Back { cells: Vec<Cell>, held: HashMap<IVec3, Note>, left: HashMap<IVec3, Note>, force: bool, at: usize },
 }
 
 impl Job {
@@ -165,7 +183,8 @@ impl Job {
     }
 
     pub fn back(undo: &Undo, force: bool) -> Job {
-        Job::Back { cells: undo.back(), held: undo.held.iter().rev().map(|(p, n)| (IVec3::from_array(*p), n.clone())).collect(), force, at: 0 }
+        let [held, left] = undo.notes();
+        Job::Back { cells: undo.back(), held, left, force, at: 0 }
     }
 
     /// How many blocks a new command may come to change with this.
@@ -209,6 +228,14 @@ impl Job {
                         taken.push((there.unwrap_or(AIR), v.notes.get(&p).cloned()));
                     }
                     1 if *cut => {
+                        // half a door or bed the box cuts through takes the
+                        // other half along, as breaking one does
+                        if let Some((off, other)) = blocks::partner(v.at(p)) {
+                            let q = p + IVec3::from_array(off);
+                            if (q.cmplt(*lo).any() || q.cmpgt(*hi).any()) && v.at(q) == other {
+                                v.set(q, AIR);
+                            }
+                        }
                         v.set(p, AIR);
                     }
                     1 => *at = n * 2,
@@ -230,12 +257,12 @@ impl Job {
                     _ => return false,
                 }
             }
-            Job::Back { cells, held, force, at } => {
+            Job::Back { cells, held, left, force, at } => {
                 let Some(c) = cells.get(*at).copied() else { return false };
                 *at += 1;
                 v.ensure(crate::world::key_of(c.p.x, c.p.z));
-                if *force || v.at(c.p) == c.now {
-                    if c.was == c.now {
+                if *force || (v.at(c.p) == c.now && v.notes.get(&c.p) == left.get(&c.p)) {
+                    if v.at(c.p) == c.was && v.notes.get(&c.p) != held.get(&c.p) {
                         v.set(c.p, AIR);
                     }
                     // what nobody was told of, they aren't now
@@ -308,6 +335,12 @@ impl Work {
             }
         };
         self.noted = v.noting.take().unwrap_or_default();
+        if over {
+            let mut at: Vec<IVec3> = self.noted.cells.iter().map(|c| c.p).filter(|p| v.notes.contains_key(p)).collect();
+            at.sort_unstable_by_key(|p| p.to_array());
+            at.dedup();
+            self.noted.left = at.into_iter().map(|p| (p, v.notes[&p].clone())).collect();
+        }
         // what they held is kept with the undo, and isn't anyone's to pick up
         v.dropped.truncate(dropped);
         over
@@ -415,16 +448,17 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, which: Which, now: f64) -> R
     }
     let ids: Vec<u64> = all.iter().map(|u| u.id).collect();
     // each as the world is once the ones before it are back
-    let mut then: HashMap<IVec3, BlockId> = HashMap::new();
+    let mut then: HashMap<IVec3, (BlockId, Option<Note>)> = HashMap::new();
     let (mut back, mut stay) = (0u32, 0u32);
     let mut then_set = set;
     for id in &ids {
         let undo = log.undo(*id)?;
         stay += then_set.back(&undo.settings, force).len() as u32;
+        let [held, left] = undo.notes();
         for c in undo.back() {
-            let there = then.get(&c.p).copied().or_else(|| v.known(c.p));
-            if force || there.is_none_or(|b| b == c.now) {
-                then.insert(c.p, c.was);
+            let there = then.get(&c.p).cloned().or_else(|| Some((v.known(c.p)?, v.notes.get(&c.p).cloned())));
+            if force || there.is_none_or(|(b, n)| b == c.now && n.as_ref() == left.get(&c.p)) {
+                then.insert(c.p, (c.was, held.get(&c.p).cloned()));
                 back += u32::from(!c.quiet);
             } else {
                 stay += u32::from(!c.quiet);
