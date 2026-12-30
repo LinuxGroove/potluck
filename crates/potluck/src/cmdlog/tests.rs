@@ -207,7 +207,7 @@ fn what_commands_changed_is_kept_a_month() {
     let ken = Person::new("Ken", None);
     let run = |log: &CommandLog, undid: Vec<u64>| {
         let id = log.start(&sent("Ken", "/fill", true, &[])).unwrap();
-        log.keep_undo(id, &ken, &Undo::new(Default::default(), undid.clone(), vec![])).unwrap();
+        log.keep_undo(id, &ken, &Undo::new(Default::default(), undid.clone(), &Default::default())).unwrap();
         log.finish_undo(id, ok(), undid);
         id
     };

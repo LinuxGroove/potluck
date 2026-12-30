@@ -48,10 +48,8 @@ pub struct Hands<'a> {
     /// the commands that undoes.
     pub jobs: Vec<super::undo::Job>,
     pub undid: Vec<u64>,
-    /// The settings it changed, and what an undo left as they'd been
-    /// changed since.
-    pub settings: Vec<super::settings::Was>,
-    pub stayed: u32,
+    /// What it changed that isn't blocks.
+    pub beside: super::undo::Beside,
     /// The kept world this is, whose settings are kept with it.
     pub world: Option<&'a str>,
     /// It's a server, whose settings are in its `server.toml`.
@@ -125,11 +123,11 @@ impl Hands<'_> {
         }
     }
 
-    fn name(&self, id: u32) -> String {
+    pub(super) fn name(&self, id: u32) -> String {
         self.here.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default()
     }
 
-    fn survival(&self, id: u32) -> bool {
+    pub(super) fn survival(&self, id: u32) -> bool {
         self.here.iter().any(|p| p.id == id && p.survival)
     }
 
@@ -272,6 +270,8 @@ impl Hands<'_> {
             }
             Answer::Kit { to, by } => self.kit(to, by),
             Answer::Give { to, thing, n, by } => self.give(to, thing, n, by),
+            Answer::Clear { to, thing, n, by } => self.clear(to, thing, n, by),
+            Answer::Xp { to, how, by } => self.xp(to, how, by),
             Answer::Time { who, how } => {
                 let text = match how {
                     TimeHow::Query => format!("The time is {} of {}.", super::ticks_of(self.clock.time), DAY_TICKS as u32),
@@ -334,7 +334,7 @@ impl Hands<'_> {
             Answer::Undo { by, which } => {
                 use super::undo::{confirm, show, Which, MAX_WORK};
                 let said = if which != Which::Confirm {
-                    show(self.log, self.voxels, self.set(), which, self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), &|who, thing| self.has(who, thing), which, self.now).map(|(shown, text)| {
                         self.chat.undoing.insert(by, shown);
                         self.tell(by, text);
                     })
@@ -345,7 +345,8 @@ impl Hands<'_> {
                 } else {
                     confirm(self.log, self.chat.undoing.remove(&by), self.set(), self.now).and_then(|back| {
                         self.put_settings(back.set)?;
-                        (self.jobs, self.undid, self.stayed) = (back.jobs, back.undid, back.stayed);
+                        self.put_moved(by, &back.moved);
+                        (self.jobs, self.undid, self.beside.stayed) = (back.jobs, back.undid, back.stayed);
                         Ok(())
                     })
                 };
@@ -379,44 +380,6 @@ impl Hands<'_> {
                 Done::all(0)
             }
         }
-    }
-
-    fn give(&mut self, to: u32, thing: crate::items::Thing, n: u32, by: u32) -> Done {
-        let who = self.name(to);
-        let what = crate::items::name(thing);
-        if !self.survival(to) {
-            self.tell(by, format!("{who} is in creative: they have everything already."));
-            return Done::not();
-        }
-        let got = self.scripts.give_to(to, thing, n);
-        if got == 0 {
-            self.tell(by, format!("{who} has no room for {what}."));
-            return Done::not();
-        }
-        if to != by {
-            let from = self.name(by);
-            self.tell(to, format!("{from} gave you {got} {what}."));
-        }
-        self.tell(by, if got < n { format!("Gave {who} {got} {what}: that's all that fit.") } else { format!("Gave {who} {got} {what}.") });
-        Done::all(got)
-    }
-
-    fn kit(&mut self, to: u32, by: u32) -> Done {
-        let who = self.name(to);
-        if !self.survival(to) {
-            self.tell(by, format!("{who} is in creative: they have everything already."));
-            return Done::not();
-        }
-        let got = self.scripts.give_kit(to);
-        if got.is_empty() {
-            self.tell(by, format!("There's no kit to give {who}, or no room for it."));
-            return Done::not();
-        }
-        if to != by {
-            self.tell(to, format!("Your starting kit: {}.", got.join(", ")));
-        }
-        self.tell(by, format!("Gave {who} the kit: {}.", got.join(", ")));
-        Done::all(got.len() as u32)
     }
 
     /// The worlds on this server, as `/worlds` says them.

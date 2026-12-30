@@ -8025,6 +8025,100 @@ fn commands_set_the_worlds_rules_and_undo_puts_them_back() {
     assert_eq!(now(&app).1, Danger::Gentle);
 }
 
+/// `/give`, `/kit`, `/clear` and `/xp` move what they say, and `/undo` moves
+/// it back as far as it can, whether the player's here or away.
+#[test]
+fn undo_puts_right_what_commands_gave_and_took() {
+    use crate::items::by_name;
+    use crate::script::{Carried, Scripts};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    let (bread, stone) = (by_name("Bread").unwrap(), by_name("Stone").unwrap());
+    {
+        let mut s = app.world_mut().resource_mut::<Scripts>();
+        s.set_pockets(me, true, &[(0, stone, 40)], 0, None);
+        let mut sh = s.shared.lock().unwrap();
+        sh.names.insert(me, "Ken".into());
+        sh.kit = vec!["Wooden axe".into(), "Bread 4".into()];
+    }
+    let has = |app: &App, t| app.world().resource::<Scripts>().pocket_of(me).count(t);
+    let xp = |app: &App| app.world().resource::<Scripts>().xp_of("Ken");
+    let undo = |app: &mut App, what: &str| {
+        let shown = type_command(app, &format!("/undo {what}"));
+        (shown[0].clone(), type_command(app, "/undo confirm")[0].clone())
+    };
+
+    // given, and some used since: only what's left goes back
+    assert_eq!(type_command(&mut app, "/give Ken Bread 5"), ["Gave Ken 5 Bread."]);
+    assert!(app.world_mut().resource_mut::<Scripts>().take_from(me, bread, 2));
+    let (shown, done) = undo(&mut app, "last");
+    assert_eq!(shown, "Undoing command 1 takes 3 Bread from Ken. Ken hasn't got 2 Bread of it any more. /undo confirm does it.");
+    assert!(done.starts_with("Took 3 Bread from Ken. Ken hasn't got 2 Bread of it any more. /undo "), "{done}");
+    assert_eq!((has(&app, bread), has(&app, stone)), (0, 40));
+    // and undoing that gives back what it took, no more
+    undo(&mut app, "3");
+    assert_eq!(has(&app, bread), 3);
+
+    // everything taken comes back
+    let said = type_command(&mut app, "/clear");
+    assert_eq!(said[0], "Took 43 things from Ken.");
+    assert!(said[1].starts_with("/undo "), "{said:?}");
+    assert_eq!((has(&app, bread), has(&app, stone)), (0, 0));
+    assert_eq!(type_command(&mut app, "/clear Ken Stone"), ["Ken isn't carrying any Stone."]);
+    undo(&mut app, "last");
+    assert_eq!((has(&app, bread), has(&app, stone)), (3, 40));
+    type_command(&mut app, "/clear Ken Stone 15");
+    assert_eq!((has(&app, bread), has(&app, stone)), (3, 25));
+    undo(&mut app, "last");
+    type_command(&mut app, "/kit");
+    assert_eq!(has(&app, bread), 7);
+    undo(&mut app, "last");
+    assert_eq!((has(&app, bread), has(&app, stone)), (3, 40));
+
+    // XP, and what's earned since stays
+    assert_eq!(type_command(&mut app, "/xp query"), ["Ken has 0 XP, level 0."]);
+    assert_eq!(type_command(&mut app, "/xp set Ken 3 levels")[0], "Ken has 60 XP, level 3 now.");
+    app.world_mut().resource_mut::<Scripts>().set_xp("Ken", 65);
+    undo(&mut app, "last");
+    assert_eq!(xp(&app), 5);
+    type_command(&mut app, "/xp add Ken 1 levels");
+    assert_eq!(xp(&app), 15, "as far into the next level");
+    type_command(&mut app, "/xp add Ken -1000");
+    assert_eq!(xp(&app), 0);
+    undo(&mut app, "last");
+    assert_eq!(xp(&app), 15);
+
+    // someone who's gone has it put right in what's kept for them
+    {
+        use crate::cmdlog::{CommandLog, Person, Sent};
+        use crate::commands::{pockets::Moved, undo::{Beside, Undo}};
+        let ken = || Person::owner("Ken");
+        let log = app.world().resource::<CommandLog>();
+        let id = log.start(&Sent { by: ken(), via: "chat", command: Some("give"), gated: true, line: "/give Bo Bread 5", pos: None, to: vec![] }).unwrap();
+        let moved = vec![Moved { who: "Bo".into(), thing: Some("Bread".into()), n: 5 }];
+        log.keep_undo(id, &ken(), &Undo::new(Default::default(), vec![], &Beside { moved, ..Default::default() })).unwrap();
+    }
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.contains("puts nothing back. Bo's pockets can't be reached now."), "{shown}");
+    assert!(done.starts_with("There was nothing to put back. Bo's"), "{done}");
+    let slots = crate::items::Slots::from_filled(&[(0, bread, 8)]);
+    app.world_mut().resource_mut::<Scripts>().shared.lock().unwrap().store.carried.insert("Bo".into(), Carried::of(&slots));
+    let (_, done) = undo(&mut app, "last");
+    assert!(done.starts_with("Took 5 Bread from Bo."), "{done}");
+    assert_eq!(app.world().resource::<Scripts>().kept_of("Bo", bread), Some(3));
+
+    // in creative nothing's counted, so nothing's moved
+    app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
+    app.world_mut().resource_mut::<Scripts>().set_pockets(me, false, &[], u32::MAX, None);
+    for line in ["/clear", "/xp add Ken 5"] {
+        assert!(type_command(&mut app, line)[0].starts_with("Ken is in creative"), "{line}");
+    }
+}
+
 /// `/fill` and `/setblock` change what they say, and `/undo` gives back the
 /// same world, byte for byte, signs and doors and all; and an undo can be
 /// undone too.
@@ -8145,7 +8239,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     let ken = || Person::new("Ken", None);
     let mut go = |v: &mut Voxels, jobs: Vec<Job>, undid: Vec<u64>| {
         let id = log.start(&Sent { by: ken(), via: "chat", command: Some("fill"), gated: true, line: "/fill", pos: None, to: vec![] }).unwrap();
-        let mut w = Work::new(id, log.clone(), ken(), 1, None, crate::commands::Done::all(0), jobs, undid, vec![], 0);
+        let mut w = Work::new(id, log.clone(), ken(), 1, None, crate::commands::Done::all(0), jobs, undid, Default::default());
         while !w.step(v) {}
         w.end()
     };
@@ -8157,7 +8251,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, &|_, _| None, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
@@ -8175,7 +8269,7 @@ fn a_command_about_many_answers_once() {
     let (mut clock, mut heard, log) = (crate::render::Clock::default(), crate::sound::Heard::default(), crate::cmdlog::CommandLog::default());
     let mut voxels = Voxels::empty(1);
     let mut each = |lines: Vec<Vec<Answer>>, refused: &[&str]| {
-        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, jobs: vec![], undid: vec![], settings: vec![], stayed: 0, world: None, server: false };
+        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, jobs: vec![], undid: vec![], beside: Default::default(), world: None, server: false };
         let done = hands.each(1, lines, refused.iter().map(|w| w.to_string()).collect());
         (done, std::mem::take(&mut toasts.0).into_iter().map(|(t, _)| t).collect::<Vec<_>>())
     };
@@ -14787,7 +14881,7 @@ fn a_starting_kit_goes_to_each_new_survival_player_once() {
     let given = scripts.give_new_kits();
     assert_eq!(given.len(), 1, "only the survival player: {given:?}");
     assert_eq!(given[0].0, 7);
-    assert_eq!(given[0].1, vec!["Wooden axe".to_string(), "4 Bread".to_string()]);
+    assert_eq!(crate::script::kit_words(&given[0].1), "Wooden axe, 4 Bread");
     assert!(scripts.give_new_kits().is_empty(), "once only");
     // the record goes with the world, so a second visit gets nothing either
     assert!(scripts.shared.lock().unwrap().store.kitted.contains("ada"));
@@ -15874,6 +15968,7 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "X" | "Y" | "Z" | "X2" | "Y2" | "Z2" | "X3" | "Y3" | "Z3" | "YAW" | "PITCH" => "0",
             "RULE" => "pvp",
             "LEVEL" => "hard",
+            "AMOUNT" => "10",
             "ID" => "1",
             "BY" => "by=Cy",
             "BLOCK" | "OLD" => "Stone",
@@ -16262,7 +16357,7 @@ fn a_younger_players_words_go_only_to_friends_whatever_the_command() {
     ];
     // and those that take none
     let wordless = [
-        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "time", "weather", "season", "ai",
+        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "clear", "xp", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "time", "weather", "season", "ai",
     ];
     let named: Vec<&str> = lines.iter().map(|l| l[1..].split(' ').next().unwrap()).chain(wordless).collect();
     for c in crate::commands::list() {

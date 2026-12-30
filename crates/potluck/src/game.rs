@@ -1017,7 +1017,7 @@ pub fn host_step(
         if got.is_empty() {
             continue;
         }
-        let line = format!("Your starting kit: {}.", got.join(", "));
+        let line = format!("Your starting kit: {}.", crate::script::kit_words(&got));
         if pid == my_id && me.is_some() {
             toasts.push(line);
         } else {

@@ -94,7 +94,7 @@ impl Hands<'_> {
         }
         self.scripts.set_rules(to.rules);
         self.scripts.set_danger(to.danger);
-        self.settings.extend(changed);
+        self.beside.settings.extend(changed);
         Ok(())
     }
 

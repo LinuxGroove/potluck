@@ -730,6 +730,11 @@ pub(crate) fn carried_thing(name: &str) -> mlua::Result<Thing> {
     Ok(t)
 }
 
+/// What was in a kit, as players are told.
+pub fn kit_words(got: &[(Thing, u32)]) -> String {
+    got.iter().map(|(t, n)| if *n > 1 { format!("{n} {}", items::name(*t)) } else { items::name(*t).to_string() }).collect::<Vec<_>>().join(", ")
+}
+
 /// How many for give and take: a whole number from 1 to `MAX_GIVE`, 1 if left out.
 fn how_many(n: Option<f64>) -> mlua::Result<u32> {
     match n {
@@ -5712,6 +5717,44 @@ impl Scripts {
         xp_level(sh.names.get(&pid).and_then(|n| sh.store.xp.get(n)).copied().unwrap_or(0)).0
     }
 
+    /// How much XP the world keeps for this name.
+    pub fn xp_of(&self, name: &str) -> u32 {
+        self.shared.lock().unwrap().store.xp.get(name).copied().unwrap_or(0)
+    }
+
+    /// Sets it (an op's `/xp`), and tells their game if they're here.
+    pub fn set_xp(&mut self, name: &str, xp: u32) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.store.xp.insert(name.to_string(), xp);
+        sh.store.dirty = true;
+        let here: Vec<u32> = sh.names.iter().filter(|(_, n)| *n == name).map(|(id, _)| *id).collect();
+        sh.xp_changed.extend(here);
+    }
+
+    /// What the host has a player here carrying.
+    pub fn pocket_of(&self, player: u32) -> Slots {
+        self.shared.lock().unwrap().pockets.get(&player).map(|p| p.slots.clone()).unwrap_or_default()
+    }
+
+    /// How many of a thing the host keeps for someone who's away, if it
+    /// keeps anything for that name.
+    pub fn kept_of(&self, name: &str, t: Thing) -> Option<u32> {
+        self.shared.lock().unwrap().store.carried.get(name).map(|c| c.slots().count(t))
+    }
+
+    /// Puts things in what's kept for someone who's away, or (under 0)
+    /// takes them out: how many.
+    pub fn change_kept(&mut self, name: &str, t: Thing, n: i64) -> u32 {
+        let mut sh = self.shared.lock().unwrap();
+        let Some(kept) = sh.store.carried.get_mut(name) else { return 0 };
+        let mut slots = kept.slots();
+        let k = n.unsigned_abs().min(u32::MAX as u64) as u32;
+        let done = if n > 0 { slots.give(t, k) } else if slots.take(t, k) { k } else { 0 };
+        *kept = Carried::of(&slots);
+        sh.store.dirty = true;
+        done
+    }
+
     /// Each player's XP, for those whose XP changed (or who just came).
     pub fn xp_changes(&mut self) -> Vec<(u32, u32)> {
         let mut sh = self.shared.lock().unwrap();
@@ -5779,16 +5822,16 @@ impl Scripts {
     }
 
     /// Gives a survival player what the world's starting kit says (an op's
-    /// `/kit`, or the first time they play here): the names of what went
-    /// in, empty when there's no kit or nothing fit.
-    pub fn give_kit(&mut self, player: u32) -> Vec<String> {
+    /// `/kit`, or the first time they play here): what went in, empty when
+    /// there's no kit or nothing fit.
+    pub fn give_kit(&mut self, player: u32) -> Vec<(Thing, u32)> {
         let kit = self.shared.lock().unwrap().kit.clone();
         let mut got = vec![];
         for line in kit {
             let Some((thing, n)) = parse_kit_line(&line) else { continue };
             let k = self.give_to(player, thing, n);
             if k > 0 {
-                got.push(if k > 1 { format!("{k} {}", items::name(thing)) } else { items::name(thing).to_string() });
+                got.push((thing, k));
             }
         }
         got
@@ -5796,7 +5839,7 @@ impl Scripts {
 
     /// Gives the starting kit to each survival player here who hasn't had it
     /// (by name, kept with the world): who got it and what.
-    pub fn give_new_kits(&mut self) -> Vec<(u32, Vec<String>)> {
+    pub fn give_new_kits(&mut self) -> Vec<(u32, Vec<(Thing, u32)>)> {
         let due: Vec<(u32, String)> = {
             let sh = self.shared.lock().unwrap();
             if sh.kit.is_empty() {

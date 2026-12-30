@@ -27,6 +27,7 @@
 
 mod carry;
 pub mod execute;
+pub mod pockets;
 pub mod settings;
 pub mod undo;
 
@@ -40,6 +41,7 @@ use potluck_commands::{arg, word, Args, Env, Gate, Kind, Node, Tree};
 pub use potluck_commands::{Coord, Failure, Help, Tab, Why};
 use potluck_commands::Value;
 use execute::{Run, Step, Test};
+use pockets::XpHow;
 
 use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
@@ -128,6 +130,10 @@ pub enum Command {
     /// One of the world's settings (or, with no name, its rules): says what
     /// it is, or sets it.
     Setting { name: Option<&'static str>, to: Option<&'static str> },
+    /// Takes what someone carries: all of it, one thing, or so many.
+    Clear { name: String, item: String, n: Option<u32> },
+    /// Someone's XP: says it, or changes it.
+    Xp { name: String, how: pockets::XpHow },
     /// Puts back what a command changed.
     Undo(undo::Which),
     /// What's been run here (`cmdlog`).
@@ -163,6 +169,11 @@ const RULES: Kind = Kind::Choice(&[("fire_spreads", &[]), ("mob_griefing", &[]),
 const DANGERS: Kind = Kind::Choice(&[("peaceful", &[]), ("gentle", &["easy"]), ("normal", &[]), ("hard", &[])]);
 const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5", "10", "32", "64"] };
 
+/// XP or levels, for `/xp`.
+const AMOUNT: Kind = Kind::Whole { min: 0, max: 1_000_000, offer: &["0", "10", "100"] };
+const ADDED: Kind = Kind::Whole { min: -1_000_000, max: 1_000_000, offer: &["10", "100", "1000"] };
+const UNITS: Kind = Kind::Choice(&[("points", &[]), ("levels", &[])]);
+
 /// What `/log` looks for.
 const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true)]);
 
@@ -196,6 +207,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
     fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
         arg(label, kind).runs(does)
     }
+    let ask_xp: Does = |a| xp(a, |_, _| XpHow::Query);
     let ask_time: Does = |_| Command::Time(TimeHow::Query);
     Tree::new([
         cmd("msg", "only they see them").or(&["tell", "w", "whisper"]).alone().then(arg("NAME", Player).then(end("words", Text, |a| Command::Msg { to: a.text("NAME"), words: a.text("words") }))),
@@ -235,6 +247,13 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         owner("deop", "makes them not an op; only the world's owner can").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
         ops("give", "puts N of an item in their pockets").then(arg("NAME", Players).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
         ops("kit", "gives them (or you) the world's starting kit").runs(|a| Command::Kit(a.text("NAME"))).then(end("NAME", Players, |a| Command::Kit(a.text("NAME")))),
+        ops("clear", "empties their pockets, or yours; or takes only ITEM, or N of it")
+            .runs(clear)
+            .then(end("NAME", Players, clear).then(end("ITEM", Item, clear).then(end("N", COUNT, clear)))),
+        ops("xp", "how much XP they have; give or take some, or set it")
+            .then(word("add").then(arg("NAME", Players).then(end("AMOUNT", ADDED, |a| xp(a, XpHow::Add)).then(end("points|levels", UNITS, |a| xp(a, XpHow::Add))))))
+            .then(word("set").then(arg("NAME", Players).then(end("AMOUNT", AMOUNT, |a| xp(a, XpHow::Set)).then(end("points|levels", UNITS, |a| xp(a, XpHow::Set))))))
+            .then(word("query").runs(ask_xp).then(end("NAME", Players, ask_xp))),
         ops("heal", "fills their health, or yours").runs(|a| Command::Heal(a.text("NAME"))).then(end("NAME", Players, |a| Command::Heal(a.text("NAME")))),
         ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Players, |a| Command::Feed(a.text("NAME")))),
         // where someone is isn't the game's to change, so not a cheat
@@ -417,6 +436,14 @@ fn playsound(a: &Args) -> Command {
 
 fn give(a: &Args) -> Command {
     Command::Give { to: a.text("NAME"), item: a.text("ITEM"), n: a.whole("N").unwrap_or(1) as u32 }
+}
+
+fn clear(a: &Args) -> Command {
+    Command::Clear { name: a.text("NAME"), item: a.text("ITEM"), n: a.whole("N").map(|n| n as u32) }
+}
+
+fn xp(a: &Args, how: fn(i64, bool) -> XpHow) -> Command {
+    Command::Xp { name: a.text("NAME"), how: how(a.whole("AMOUNT").unwrap_or(0), a.choice("points|levels") == Some("levels")) }
 }
 
 fn fly(a: &Args) -> Command {
@@ -770,6 +797,9 @@ pub enum Answer {
     Give { to: u32, thing: crate::items::Thing, n: u32, by: u32 },
     /// The world's starting kit for a player (the host's word on `/kit`).
     Kit { to: u32, by: u32 },
+    /// Takes what someone carries: everything, or one thing.
+    Clear { to: u32, thing: Option<crate::items::Thing>, n: Option<u32>, by: u32 },
+    Xp { to: u32, how: XpHow, by: u32 },
     /// Full health (`feed` false) or a full belly, as the host says.
     Vital { to: u32, by: u32, feed: bool },
     /// Whether an op lets someone fly.
@@ -1207,6 +1237,14 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             Ok(vec![Answer::Give { to: them.id, thing, n, by: who.id }])
         }
         Command::Kit(name) => Ok(vec![Answer::Kit { to: find(&name)?.id, by: who.id }]),
+        Command::Clear { name, item, n } => {
+            let thing = match item.as_str() {
+                "" => None,
+                i => Some(crate::items::by_name(i).ok_or_else(|| format!("There's no {} to take.", i.chars().take(30).collect::<String>()))?),
+            };
+            Ok(vec![Answer::Clear { to: find(&name)?.id, thing, n, by: who.id }])
+        }
+        Command::Xp { name, how } => Ok(vec![Answer::Xp { to: find(&name)?.id, how, by: who.id }]),
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),
         Command::Fly { name, on } if name.is_empty() || own.is_some_and(|p| named(here, &name).is_some_and(|n| n.id == p.id)) => {

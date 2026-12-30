@@ -476,6 +476,7 @@ Several commands undone at once go newest first.
 - Undoing an undo makes the first command stand again, and it can be undone again.
 - `/clone` has `masked` and `move`, and copies what signs say and shelves hold. An op without a developer's powers copies a hidden ore as the rock it looks like.
 - `/gamerule` and `/difficulty` are undone too, by the same `/undo`. A kept world keeps them as its Change page does, at once, so a crash that loses the blocks since the last save doesn't lose these, nor can `/undo` reach them after it. A server's last until it starts again, since `server.toml` is its owner's to write. Collaborative mode isn't a rule here: it decides who may bring code in, so it stays on the Change page. `command_feedback` waits for functions, which are what would need it.
+- What `/give`, `/kit`, `/clear` and `/xp` moved is kept as so many of a thing in or out of someone's pockets, by their number. An undo moves as many the other way, as far as they still have them, and says what's gone. Someone who's away has it put right in what a server keeps for them; a creative player has nothing counted, so nothing's moved. `/clear` takes what's carried, not armor being worn, which is the Armor creation's to keep.
 - An undo that finds everything changed since puts nothing back, and leaves the command standing, so `force` can still undo it.
 - A hidden ore that a `/fill` took is kept and put back, but never counted in what's said.
 
