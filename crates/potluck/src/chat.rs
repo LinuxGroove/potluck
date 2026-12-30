@@ -596,8 +596,8 @@ pub fn run(
                 let flood = if console { Ok(()) } else { chat.slow_command(pid, now) };
                 let sender = here.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
                 let who = Speaker { id: pid, name: &sender, young: if owner == Some(pid) { !console && young } else { net.young_of(pid) } };
-                // a guest hears "cheats are off" as "only ops can"
-                let cheats = pid != net.my_id || net.cheats;
+                // what everyone may do isn't a cheat for a guest who's no op
+                let cheats = net.cheats || !here.iter().any(|p| p.id == pid && p.op);
                 let person = |id: u32| match here.iter().find(|p| p.id == id) {
                     Some(_) if id == CONSOLE => crate::cmdlog::Person::console(),
                     Some(p) if owner == Some(id) => crate::cmdlog::Person::owner(&p.name),
@@ -611,10 +611,10 @@ pub fn run(
                     }
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, log: &log, here: &here, owner, quiet: None, now };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now };
                 match said {
-                    Ok((lines, failed, entry)) => {
-                        let done = hands.each(pid, lines, failed);
+                    Ok((lines, refused, entry)) => {
+                        let done = hands.each(pid, lines, refused);
                         entry.end(&log, done);
                     }
                     Err(why) if why.is_empty() => {}
@@ -710,9 +710,9 @@ impl Entry {
 }
 
 /// Reads and decides a command, with the log written before anything is
-/// done: what to do for each player it's about, how many of them were
+/// done: what to do for each player it's about, why any of them were
 /// refused, and what to tell the log after; or why not.
-fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<Vec<crate::commands::Answer>>, usize, Entry), String> {
+fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands::Asked, person: &dyn Fn(u32) -> crate::cmdlog::Person) -> Result<(Vec<Vec<crate::commands::Answer>>, Vec<String>, Entry), String> {
     use crate::cmdlog::{Sent, Went};
     use crate::commands::{Answer, Done};
     let line = ask.text;
@@ -765,7 +765,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
             }
             Err(why.clone())
         }
-        None => Ok((lines, refused.len(), id.map_or(Entry::Public { by, via, name: heard.name, to }, Entry::Started))),
+        None => Ok((lines, refused, id.map_or(Entry::Public { by, via, name: heard.name, to }, Entry::Started))),
     }
 }
 
@@ -777,9 +777,9 @@ fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::pla
         .remote_players()
         .iter()
         .map(|p| {
-            let (op, kept) = (net.op_of(p.id), net.kept_of(p.id));
+            let (op, kept) = (p.op, net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
-            let fly = op || net.fly_of(p.id).unwrap_or(!survival);
+            let fly = net.op_of(p.id) || net.fly_of(p.id).unwrap_or(!survival);
             Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();

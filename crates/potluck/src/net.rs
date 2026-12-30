@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 93;
+pub const PROTOCOL: u32 = 94;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -611,6 +611,8 @@ pub struct HostNet {
     says: Vec<(u32, crate::chat::Say)>,
     /// Commands players typed, for `chat::run`.
     commands: Vec<(u32, String)>,
+    /// Players sent off (`Net::send_off`), let go of on the next frame.
+    sent_off: Vec<u32>,
     /// Players welcomed since chat last looked, for its history.
     welcomed: Vec<u32>,
     /// Where connections tell the world about themselves, and the next
@@ -748,11 +750,13 @@ pub struct Net {
     /// Players asking to go through a portal, by its id or name (the
     /// pause menu, `/world`, creations' `portals.send`), for `travel`.
     pub portal_asks: Vec<(u32, String)>,
+    /// Who the world's ops keep out and let in (`/ban`, `/allow`).
+    pub door: crate::door::Door,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![], door: Default::default() }
     }
 }
 
@@ -777,6 +781,7 @@ impl HostNet {
             sent: (0, 0, 0.0),
             says: vec![],
             commands: vec![],
+            sent_off: vec![],
             welcomed: vec![],
             tx,
             next,
@@ -998,6 +1003,15 @@ impl Net {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
                 let _ = o.send(frame_msg(&Msg::Go { address: address.to_string(), note: note.to_string(), world: String::new(), ticket: None }));
             }
+        }
+    }
+
+    /// Tells a player why they can't stay, and lets go of their connection:
+    /// a changed game that doesn't leave by itself is out all the same.
+    pub fn send_off(&mut self, pid: u32, why: &str) {
+        self.send_to(pid, Msg::Refused(why.to_string()));
+        if let Role::Host(h) = &mut self.role {
+            h.sent_off.push(pid);
         }
     }
 
@@ -1305,6 +1319,12 @@ pub fn host_net(
     // blocks a player may not change go back as they were, to them alone
     let mut undo: Vec<(u32, Vec<(i32, i32, i32, crate::blocks::BlockId)>)> = vec![];
     let mut events: std::collections::VecDeque<Event> = events.into();
+    // whoever was sent off is gone, whatever their game still says
+    if let Role::Host(h) = &mut net.role {
+        for id in std::mem::take(&mut h.sent_off) {
+            events.push_front(Event::Gone(id));
+        }
+    }
     while let Some(ev) = events.pop_front() {
         match ev {
             Event::Joined(id, out) => {
@@ -1362,7 +1382,8 @@ pub fn host_net(
                     events.push_front(Event::Msg(id, hello));
                 }
                 Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket, base } => {
-                    let Role::Host(h) = &mut net.role else { continue };
+                    let Net { role, door, .. } = &mut *net;
+                    let Role::Host(h) = role else { continue };
                     let here = h.players.values().filter(|p| p.welcomed).count() + usize::from(me.is_some());
                     let ais_here = h.players.values().filter(|p| p.welcomed && p.ai).count();
                     let ai_now = h.now;
@@ -1391,11 +1412,12 @@ pub fn host_net(
                     }
                     let peer = h.players.get(&id).and_then(|p| p.link.as_ref()).map(|l| l.peer.clone());
                     // who came from home: the market's pass for this world and this player's key
-                    let rules = match (&peer, &h.p2p) {
+                    let mut rules = match (&peer, &h.p2p) {
                         (Some(_), Some(p2p)) => p2p.rules.clone(),
                         (Some(_), None) => continue,
                         (None, _) => h.rules.clone(),
                     };
+                    rules.allow.extend_from_slice(door.allowed());
                     let Some(p) = h.players.get_mut(&id) else { continue };
                     let Some(out) = p.out.clone() else { continue };
                     if p.welcomed {
@@ -1421,6 +1443,11 @@ pub fn host_net(
                             },
                         }
                     };
+                    // and nobody this world's ops keep out
+                    let admitted = admitted.and_then(|who| match door.refuses(who.1.as_deref(), &who.0) {
+                        Some(why) if !is_ai => Err(why),
+                        _ => Ok(who),
+                    });
                     let (shown, handle, young, party) = match admitted {
                         Ok(w) => w,
                         Err(why) => {

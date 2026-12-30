@@ -177,7 +177,7 @@ On a home world with no market, `name:Ken` entries still work for operators, wit
 
 ### Younger players
 
-These rules hold for every tier, because they protect people rather than gate powers. Only the world's host sends a younger player anywhere or goes to them. They get no private messages. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter. `/staff on` doesn't lift this in the game (question 6).
+These rules hold for every tier, because they protect people rather than gate powers. Only the world's host sends a younger player anywhere or goes to them. They get no private messages. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game (question 6).
 
 ## 6. Selectors and context
 
@@ -206,7 +206,7 @@ A selector is a question, not a list of names. A base picks the candidates, filt
 | `creation` (ours) | `creation=bedwars` |
 | `sort`, `limit` | `sort=nearest,limit=3` |
 
-Order: scope, base, cheap filters, scores and tags, `data` last (the slowest), then sort and limit. A selector sees only what's loaded. Finding nobody is a failure with a count of 0, not an error. Hidden watchers (`Remote.watch`) and incognito players are left out for everyone but operators and staff.
+Order: scope, base, cheap filters, scores and tags, `data` last (the slowest), then sort and limit. A selector sees only what's loaded. Finding nobody is a failure with a count of 0, and whoever typed it hears "That finds nobody here."; a function carries on past it as past any other failure. Hidden watchers (`Remote.watch`) and incognito players are left out for everyone but operators and staff.
 
 ### Context
 

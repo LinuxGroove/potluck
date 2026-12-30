@@ -7621,7 +7621,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     // several at once: each hears it, Drew once how it went, and the log says who
     say(&drew, "/gamemode survival @a[name=!Ken]");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| survival(k) && !g[0].toasts.is_empty());
-    assert_eq!(drew.toasts, ["Done for 1 of 3 players."], "Drew and Cy are kept in it already");
+    assert_eq!(drew.toasts, ["Done for 1 of 3 players. The first refused: Drew is kept in survival already."], "Drew and Cy are kept in it already");
     drew.toasts.clear();
     assert!(survival(&kaden));
     say(&drew, "/gamemode creative Kaden");
@@ -7713,6 +7713,33 @@ fn every_command_leaves_an_entry_in_the_log() {
         [crate::commands::Do::Lines(l)] => assert!(l.len() == 1 && l[0].0 == "#7 Ken" && l[0].1.starts_with("/time set noon"), "{l:?}"),
         other => panic!("{other:?}"),
     }
+}
+
+/// A command about several players answers once: how many it worked for and
+/// the first reason it didn't. About one, it answers as it always does.
+#[test]
+fn a_command_about_many_answers_once() {
+    use crate::commands::{Answer, Done, Hands};
+    home();
+    let (mut chat, mut net, mut toasts, mut scripts) = (crate::chat::Chat::default(), crate::net::Net::default(), crate::ui::Toasts::default(), crate::script::Scripts::default());
+    let (mut clock, mut heard, log) = (crate::render::Clock::default(), crate::sound::Heard::default(), crate::cmdlog::CommandLog::default());
+    let mut each = |lines: Vec<Vec<Answer>>, refused: &[&str]| {
+        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0 };
+        let done = hands.each(1, lines, refused.iter().map(|w| w.to_string()).collect());
+        (done, std::mem::take(&mut toasts.0).into_iter().map(|(t, _)| t).collect::<Vec<_>>())
+    };
+    let works = || vec![Answer::Fly { who: 2, allowed: Some(true) }];
+    // a pardon for nobody says who's banned, and one nobody needs fails
+    let says = || vec![Answer::Pardon { who: String::new(), by: 1 }];
+    let fails = || vec![Answer::Pardon { who: "Zed".into(), by: 1 }];
+    let (done, alone) = each(vec![fails()], &[]);
+    assert!(!done.ok && alone.len() == 1 && alone[0].contains("Zed"), "{alone:?}");
+    assert_eq!(each(vec![works(), says()], &[]), (Done::all(1), vec!["Done for all 2 players.".to_string()]));
+    assert_eq!(each(vec![works(), works()], &["You can't teleport to Cy.", "Nor to Di."]), (Done::all(2), vec!["Done for 2 of 4 players. The first refused: You can't teleport to Cy.".to_string()]));
+    // what went wrong as it was done is a reason too
+    assert_eq!(each(vec![says(), works(), fails()], &[]), (Done::all(1), vec![format!("Done for 2 of 3 players. The first refused: {}", alone[0])]));
+    // and it's only quiet while it's about many
+    assert_eq!(each(vec![says()], &[]).1.len(), 1);
 }
 
 /// A command is never a line of chat, and has a length and a count of its
@@ -15276,6 +15303,7 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "ITEM" => "Stone",
             "N" => "5",
             "FILTERS" => "failed",
+            "SOUND" => "chime",
             "TICKS" | "TIME" => "100",
             w => w.split('|').next().unwrap(),
         }
@@ -15292,6 +15320,149 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
         let refused = said(2, "Drew", &l).expect_err(&l);
         assert!(refused.starts_with("Only "), "{l}: {refused}");
         assert!(!said(1, "Ken", &l).is_err_and(|e| e.starts_with("Only ") || e.contains("expected")), "{l} is a real line, for an op");
+    }
+}
+
+/// `/kick`, `/ban` and `/pardon` over real connections: whoever's sent off
+/// is out whatever their game does, a ban holds and a pardon lifts it. An
+/// op a world made can do it with cheats off, but not to another op.
+#[test]
+fn ops_send_players_off_and_keep_them_out() {
+    use crate::net::{self, Event, Msg, Net};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { ops: vec!["bo".into()], ..Default::default() } }).unwrap();
+    type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
+    let join = |name: &str| -> Line {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        (to, rx)
+    };
+    // runs the host until this player hears something that fits
+    fn until<T>(app: &mut App, l: &Line, what: &str, fits: impl Fn(Event) -> Option<T>) -> T {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(got) = l.1.try_iter().filter_map(net::decode).find_map(&fits) {
+                return got;
+            }
+        }
+        panic!("never heard: {what}");
+    }
+    let welcome = |e| if let Event::Msg(_, Msg::Welcome { id, .. }) = e { Some(id) } else { None };
+    let refused = |e| if let Event::Msg(_, Msg::Refused(why)) = e { Some(why) } else { None };
+    let toast = |has: &'static str| move |e| if let Event::Msg(_, Msg::Toast(t)) = e { t.contains(has).then_some(t) } else { None };
+    let ken = |app: &mut App, line: &str| app.world_mut().resource_mut::<crate::chat::Chat>().commands.push(line.into());
+    let here = |app: &App| app.world().resource::<Net>().remote_players().iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+
+    let drew = join("Drew");
+    let drew_id = until(&mut app, &drew, "Drew's welcome", welcome);
+    let cy = join("Cy");
+    until(&mut app, &cy, "Cy's welcome", welcome);
+    let ada = join("Ada");
+    let ada_id = until(&mut app, &ada, "Ada's welcome", welcome);
+    {
+        let mut n = app.world_mut().resource_mut::<Net>();
+        n.cheats = false;
+        n.set_powers(drew_id, true, None);
+        n.set_powers(ada_id, true, None);
+    }
+    let says = |l: &Line, line: &str| l.0.send(net::frame_msg(&Msg::Command(line.into()))).unwrap();
+    // words and sounds reach who they're for
+    says(&drew, "/tellraw Cy Mind the step");
+    until(&mut app, &cy, "the words", |e| if let Event::Msg(_, Msg::Do(crate::commands::Do::Told { by, words })) = e { Some((by, words)) } else { None });
+    says(&drew, "/say Hello all");
+    until(&mut app, &cy, "the line", |e| if let Event::Msg(_, Msg::Chat(l)) = e { l.iter().any(|l| l.name == "Drew" && l.text == "Hello all").then_some(()) } else { None });
+    says(&drew, "/playsound chime Cy");
+    until(&mut app, &cy, "the chime", |e| if let Event::Msg(_, Msg::Sound(p)) = e { (p.name == "chime").then_some(()) } else { None });
+    // an op without cheats may send a player off, not change the game
+    says(&drew, "/time set noon");
+    until(&mut app, &drew, "no cheats", toast("Cheats are off"));
+    says(&drew, "/kick Ada");
+    until(&mut app, &drew, "not an op", toast("Ada is an op"));
+    says(&drew, "/kick Ken");
+    until(&mut app, &drew, "not the host", toast("Ken's world"));
+    // nor one who isn't here, by the handle the server's settings name
+    says(&drew, "/ban handle @Bo");
+    until(&mut app, &drew, "an op who's away", toast("@bo is an op"));
+    assert!(app.world().resource::<Net>().door.refuses(Some("bo"), "Bo").is_none());
+    ken(&mut app, "/ban handle @Bo");
+    app.update();
+    app.update();
+    assert!(app.world().resource::<Net>().door.refuses(Some("bo"), "Bo").is_some(), "it's Ken's world");
+    says(&cy, "/kick Drew");
+    until(&mut app, &cy, "only ops", toast("Only ops"));
+    says(&drew, "/kick Cy Enough now");
+    assert_eq!(until(&mut app, &cy, "the kick", refused), "You were sent out of this world: Enough now");
+    // Cy's game did nothing about it, and is out all the same
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    assert_eq!(here(&app), ["Drew", "Ada"]);
+    // but may come back, until banned
+    let cy = join("Cy");
+    until(&mut app, &cy, "Cy's welcome again", welcome);
+    ken(&mut app, "/ban Cy");
+    assert_eq!(until(&mut app, &cy, "the ban", refused), "You're banned from this world.");
+    let cy = join("Cy");
+    assert_eq!(until(&mut app, &cy, "still banned", refused), "You're banned from this world.");
+    ken(&mut app, "/pardon Cy");
+    app.update();
+    app.update();
+    let cy = join("Cy");
+    until(&mut app, &cy, "a pardon", welcome);
+    // and it's Ken's world: ops go too
+    ken(&mut app, "/kick @a[name=Ada]");
+    until(&mut app, &ada, "Ada's kick", refused);
+    until(&mut app, &ada, "the end of Ada's line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    assert_eq!(here(&app), ["Drew", "Cy"]);
+}
+
+/// Words an op puts in front of someone are chat: starred like it, not a
+/// younger player's to write, and unseen where a parent turned chat off.
+#[test]
+fn what_ops_write_on_others_screens_follows_chats_rules() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{host, own, Answer, Asked, Do, Here, Player};
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
+    let here = [at(1, "Ken", true), at(2, "Drew", false)];
+    let mut chat = Chat::default();
+    chat.use_words("blast");
+    // only the world's host puts words in front of a younger player
+    let with_young = [at(1, "Ken", true), Player { young: true, ..at(2, "Drew", false) }];
+    for line in ["/title Drew Hello", "/tellraw Drew Hello", "/kick Drew Hello", "/ban Drew Hello", "/title @a[name=Drew] Hello"] {
+        for (owner, may) in [(Some(1), true), (Some(9), false), (None, false)] {
+            let got = host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: line, here: &with_young, owner, cheats: false, chat: true, now: 0.0 });
+            assert_eq!(got.is_ok(), may, "{line} {owner:?}");
+            assert!(may || got.unwrap_err().contains("can't write to Drew"), "{line}");
+        }
+    }
+    assert!(host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: "/kick Drew", here: &with_young, owner: None, cheats: false, chat: true, now: 0.0 }).is_ok(), "sending them off needs no words");
+    let mut ask = |young: bool, text: &str| host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young }, text, here: &here, owner: Some(1), cheats: false, chat: true, now: 0.0 });
+    for line in ["/title Drew Blast off", "/tellraw Drew Blast off", "/say Blast off", "/kick Drew Blast off", "/ban Drew Blast off"] {
+        let words = match ask(false, line).unwrap().swap_remove(0) {
+            Answer::Own { who: 2, what: Do::Title(w) | Do::Told { words: w, .. } } | Answer::Say { words: w, .. } | Answer::Kick { why: w, .. } | Answer::Ban { why: w, .. } => w,
+            a => panic!("{line}: {a:?}"),
+        };
+        assert_eq!(words, "***** off", "{line}");
+        assert!(ask(true, line).unwrap_err().contains("quick lines"), "{line}");
+    }
+    assert!(matches!(ask(true, "/kick Drew").unwrap().as_slice(), [Answer::Kick { .. }]));
+    assert!(ask(false, "/playsound chimes Drew").unwrap_err().contains("one of the game's sounds"));
+    assert!(ask(false, "/allow remove @Ada").is_ok() && ask(false, "/allow two words").unwrap_err().contains("handle"));
+
+    let (mut chat, mut settings, mut me) = (Chat::default(), crate::settings::Settings::default(), crate::player::Me::default());
+    for muted in [true, false] {
+        chat.muted = muted;
+        for what in [Do::Title("Go".into()), Do::Told { by: "Ken".into(), words: "Go".into() }] {
+            own(what, Here { chat: &mut chat, settings: &mut settings, me: &mut me, fly: false, now: 0.0 });
+        }
+        assert_eq!((me.stage.card.is_some(), chat.lines.len()), (!muted, usize::from(!muted)));
     }
 }
 

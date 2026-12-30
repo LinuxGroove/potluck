@@ -10,6 +10,8 @@ pub enum Kind {
     Whole { min: i64, max: i64, offer: &'static [&'static str] },
     /// One of these words; each with others that mean the same.
     Choice(&'static [(&'static str, &'static [&'static str])]),
+    /// One of many words, too many to say in full: a sound, say.
+    Named { all: &'static [&'static str], what: &'static str },
     /// The rest of the line.
     Text,
     /// Someone here: a name, or for ops a selector that picks one.
@@ -209,6 +211,7 @@ impl Kind {
                 let t = w.to_lowercase();
                 all.iter().find(|(n, others)| *n == t || others.contains(&t.as_str())).map_or(Err(Why::Wrong), |(n, _)| one(Value::Choice(n)))
             }
+            Kind::Named { all, .. } => all.iter().find(|n| n.eq_ignore_ascii_case(w)).map_or(Err(Why::Wrong), |n| one(Value::Choice(n))),
             Kind::Text => Ok(vec![(Value::Text(rest.trim_end().to_string()), rest.len())]),
             Kind::Span { min, max } => ticks(w).filter(|t| (*min..=*max).contains(t)).map_or(Err(Why::Wrong), |t| one(Value::Ticks(t))),
             Kind::Filters(all) => {
@@ -303,6 +306,7 @@ impl Kind {
         match self {
             Kind::Whole { min, max, .. } => format!("a whole number from {min} to {max}"),
             Kind::Choice(all) => either(&all.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>()),
+            Kind::Named { what, .. } => what.to_string(),
             Kind::Text => "some words".into(),
             Kind::Filters(all) => either(&all.iter().map(|(w, takes)| if *takes { format!("{w}=...") } else { w.to_string() }).collect::<Vec<_>>()),
             Kind::Player | Kind::Players => "someone here".into(),
@@ -321,6 +325,7 @@ impl Kind {
         match self {
             Kind::Whole { offer, .. } => offer.iter().filter(|o| begins(o)).map(|o| o.to_string()).collect(),
             Kind::Choice(all) => all.iter().filter(|(n, _)| begins(n)).map(|(n, _)| n.to_string()).collect(),
+            Kind::Named { all, .. } => all.iter().filter(|n| begins(n)).map(|n| n.to_string()).collect(),
             Kind::Player | Kind::Players if t.starts_with('@') => if env.may(Gate::World) { crate::select::offers(typed.trim_start()) } else { vec![] },
             Kind::Player | Kind::Players => env.players().into_iter().filter(|p| begins(p)).collect(),
             Kind::Item => env.items(typed),
