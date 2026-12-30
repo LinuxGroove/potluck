@@ -956,6 +956,9 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             Ok(vec![Answer::Own { who: who.id, what: Do::Lines(lines) }])
         }
         Command::Log(find) => {
+            if find.near.is_some() {
+                run.asks_from_here()?;
+            }
             Ok(vec![Answer::Log { who: who.id, find: find.look(run.at)? }])
         }
         Command::Passed(n) => Ok(vec![Answer::Tell { who: who.id, text: if n == 1 { "That's so.".into() } else { format!("That's so {n} times.") } }]),

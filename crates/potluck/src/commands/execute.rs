@@ -38,9 +38,17 @@ impl Run {
         Run { who: ask.who.id, at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None }
     }
 
-    /// Whether something can be asked that goes by where this is.
-    fn asks_from_here(&self) -> Result<(), String> {
-        self.hidden.as_ref().map_or(Ok(()), |name| Err(format!("You can't test or look for anything from {name}.")))
+    /// Whether something can be asked or done that goes by where this is.
+    pub fn asks_from_here(&self) -> Result<(), String> {
+        self.hidden.as_ref().map_or(Ok(()), |name| Err(format!("Where {name} is stays theirs: only this world's host can use it.")))
+    }
+
+    /// The block at these coordinates, unless that would say where somebody is.
+    pub fn block(&self, x: Coord, y: Option<Coord>, z: Coord) -> Result<IVec3, String> {
+        if [Some(x), y, Some(z)].into_iter().flatten().any(|c| !matches!(c, Coord::At(_))) {
+            self.asks_from_here()?;
+        }
+        Ok(self.place(x, y, z)?.floor().as_ivec3())
     }
 
     /// Where coordinates come to from here.
@@ -196,10 +204,7 @@ fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
         Step::If { not, test } => {
             let so = match test {
                 Test::Block(x, y, z, name) => {
-                    if [Some(*x), *y, Some(*z)].into_iter().flatten().any(|c| !matches!(c, Coord::At(_))) {
-                        run.asks_from_here()?;
-                    }
-                    let at = run.place(*x, *y, *z)?.floor().as_ivec3();
+                    let at = run.block(*x, *y, *z)?;
                     // land that isn't here is neither one thing nor another
                     let Some(there) = (ask.block)(at) else { return Ok(vec![]) };
                     crate::blocks::by_name(name).is_some_and(|b| crate::blocks::base(there) == crate::blocks::base(b))

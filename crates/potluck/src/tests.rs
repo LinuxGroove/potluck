@@ -15374,9 +15374,9 @@ fn execute_runs_a_command_as_and_where_others_are() {
         assert!(goes(line).unwrap_err().contains("can't teleport"), "{line}");
     }
     // nor found by what's round them, or by which way they look
-    let from_cy = ["at Cy if block ~ ~-1 ~ stone", "at Cy unless block ~ ~-1 ~ stone", "positioned as Cy if entity @a[distance=..5]", "at Cy unless entity @a[distance=1..5]", "at Cy at @p run heal", "at Cy positioned ~5 ~ ~ if block ~ ~ ~ stone", "facing entity Cy if block ^ ^ ^5 stone", "rotated as Cy positioned ^ ^ ^10 if block ~ ~ ~ stone", "at Cy run heal @a[distance=..5]"];
+    let from_cy = ["at Cy if block ~ ~-1 ~ stone", "at Cy unless block ~ ~-1 ~ stone", "positioned as Cy if entity @a[distance=..5]", "at Cy unless entity @a[distance=1..5]", "at Cy at @p run heal", "at Cy positioned ~5 ~ ~ if block ~ ~ ~ stone", "facing entity Cy if block ^ ^ ^5 stone", "rotated as Cy positioned ^ ^ ^10 if block ~ ~ ~ stone", "at Cy run heal @a[distance=..5]", "at Cy run log near=5"];
     for line in from_cy {
-        assert!(ask(1, CONSOLE, &format!("/execute {line}")).unwrap_err().contains("from Cy"), "{line}");
+        assert!(ask(1, CONSOLE, &format!("/execute {line}")).unwrap_err().contains("Where Cy is"), "{line}");
     }
     assert!(ask(1, CONSOLE, "/execute rotated as Cy run tp ^ ^ ^5").unwrap_err().contains("can't teleport"));
     // but the world's own host may
