@@ -146,7 +146,9 @@ impl Door {
         &self.lists.allow
     }
 
-    pub fn ban(&mut self, who: Banned) -> Result<(), String> {
+    pub fn ban(&mut self, mut who: Banned) -> Result<(), String> {
+        // a pass has the handle as its owner writes it; the lists keep it lowercase
+        who.handle = who.handle.map(|h| handle(&h).unwrap_or(h));
         let mut lists = self.lists.clone();
         // the newest word on somebody is the one that counts
         lists.ban.retain(|b| b.handle != who.handle || who.handle.is_none() && !same(&b.name, &who.name));
@@ -258,6 +260,14 @@ mod tests {
         assert_eq!(Door::server(dir.clone()).allowed(), ["ada"]);
         // a ban takes them off the list
         d.ban(who(Some("ada"), "Ada")).unwrap();
+        assert!(d.allowed().is_empty());
+        // however the market spells it, one handle is banned once and comes back
+        d.ban(who(Some("Ada"), "Ada")).unwrap();
+        d.ban(who(Some("ADA"), "Ada")).unwrap();
+        assert_eq!(d.banned(), "Banned here: Ada (@ada), Cy (not signed in).");
+        d.pardon("Ada").unwrap();
+        d.allow("ada", true).unwrap();
+        d.ban(who(Some("Ada"), "Ada")).unwrap();
         assert!(d.allowed().is_empty());
         // two who shared a name are told apart
         d.ban(who(Some("ada_b"), "Ada")).unwrap();
