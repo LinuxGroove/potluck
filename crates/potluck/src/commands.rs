@@ -28,6 +28,7 @@
 
 mod carry;
 pub mod execute;
+pub mod undo;
 
 pub use carry::{Done, Hands};
 
@@ -118,12 +119,29 @@ pub enum Command {
     Step(Step),
     /// A line that only tested something: how many times it was so.
     Passed(usize),
+    /// One block (`to` is None), or all of them between two places.
+    Blocks { from: At, to: Option<At>, block: String, how: Fill },
+    /// Puts back what a command did to blocks.
+    Undo(undo::Which),
     /// What's been run here (`cmdlog`).
     Log(crate::cmdlog::Find),
     /// How one command is typed.
     HelpOf(String),
     /// A Potluck developer's powers here, and why; or none.
     Staff(Option<String>),
+}
+
+/// Coordinates as typed.
+pub type At = (Coord, Option<Coord>, Coord);
+
+/// Which blocks `/fill` changes, as typed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fill {
+    All,
+    Keep,
+    Hollow,
+    Outline,
+    Only(String),
 }
 
 /// The most `/give` puts in at once.
@@ -138,6 +156,9 @@ const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5
 
 /// What `/log` looks for.
 const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true)]);
+
+/// What `/undo` looks for.
+const UNDO: Kind = Kind::Filters(&[("by", true), ("since", true), ("force", false)]);
 
 /// The game's sounds, for `/playsound`.
 static SOUNDS: LazyLock<Vec<&'static str>> = LazyLock::new(|| crate::sound::SOUNDS.iter().map(|s| s.0).collect());
@@ -225,6 +246,29 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(end("SOUND", Kind::Named { all: SOUNDS.as_slice(), what: "one of the game's sounds" }, playsound).then(end("NAME", Players, playsound))),
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Players).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
         execute(),
+        ops("setblock", "puts a block there")
+            .then(arg("X Y Z", Spot).then(end("BLOCK", Kind::Block, |a| set(a, Fill::All)).then(word("keep").about("only if nothing's there").runs(|a| set(a, Fill::Keep))))),
+        ops("fill", "fills the box between two places, up to 32,768 blocks").then(
+            arg("X Y Z", Spot).then(
+                arg("X2 Y2 Z2", Spot).then(
+                    end("BLOCK", Kind::Block, |a| set(a, Fill::All))
+                        .then(word("keep").about("only where nothing is").runs(|a| set(a, Fill::Keep)))
+                        .then(word("hollow").about("the sides, with nothing inside").runs(|a| set(a, Fill::Hollow)))
+                        .then(word("outline").about("the sides, leaving what's inside").runs(|a| set(a, Fill::Outline)))
+                        .then(word("replace").then(end("OLD", Kind::Block, |a| set(a, Fill::Only(a.text("OLD")))).about("only where OLD is"))),
+                ),
+            ),
+        ),
+        ops("undo", "says what putting back the blocks a command changed would do; confirm then does it")
+            .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
+            .then(word("confirm").runs(|_| Command::Undo(undo::Which::Confirm)))
+            .then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| back(a, false)).about("by its number in /log").then(word("force").runs(|a| back(a, true))))
+            .then(end("BY", UNDO, |a| Command::Undo(undo::Which::By {
+                name: a.filter("BY", "by").unwrap_or("").to_string(),
+                // a time that can't be read is told of when it's decided
+                since: a.filter("BY", "since").map(|s| crate::cmdlog::seconds(s).unwrap_or(-1)),
+                force: a.filter("BY", "force").is_some(),
+            })).about("all by someone: by=NAME since=1h")),
         // the market says who may (`Net::vouched`), never this world
         word("staff")
             .needs(Gate::Staff)
@@ -256,6 +300,15 @@ fn spot(a: &Args, label: &str) -> Command {
 
 fn coords(a: &Args, label: &str) -> (Coord, Option<Coord>, Coord) {
     a.spot(label).unwrap_or((Coord::On(0.0), None, Coord::On(0.0)))
+}
+
+fn set(a: &Args, how: Fill) -> Command {
+    let to = a.spot("X2 Y2 Z2").map(|_| coords(a, "X2 Y2 Z2"));
+    Command::Blocks { from: coords(a, "X Y Z"), to, block: a.text("BLOCK"), how }
+}
+
+fn back(a: &Args, force: bool) -> Command {
+    Command::Undo(undo::Which::One { id: a.whole("ID").unwrap_or(0) as u64, force })
 }
 
 fn who(a: &Args) -> Value {
@@ -651,6 +704,10 @@ pub enum Answer {
     Go { who: u32, going: Going },
     /// Someone is an op now, or isn't, and the mode they're kept in.
     Powers { who: u32, op: bool, kept: Option<bool> },
+    /// Blocks to change.
+    Blocks { by: u32, job: undo::Job },
+    /// What `/undo` would do, or do it.
+    Undo { by: u32, which: undo::Which },
     /// What's in the command log, for them.
     Log { who: u32, find: crate::cmdlog::Look },
     /// A Potluck developer's powers begin or end.
@@ -955,6 +1012,38 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             }
             Ok(vec![Answer::Own { who: who.id, what: Do::Lines(lines) }])
         }
+        Command::Blocks { from, to, block, how } => {
+            let named = |n: &str| crate::blocks::by_name(n).ok_or_else(|| format!("There's no block called {}.", n.chars().take(30).collect::<String>()));
+            let block = named(&block)?;
+            let how = match how {
+                Fill::All => undo::How::All,
+                Fill::Keep => undo::How::Keep,
+                Fill::Hollow => undo::How::Hollow,
+                Fill::Outline => undo::How::Outline,
+                Fill::Only(old) => undo::How::Only(named(&old)?),
+            };
+            let place = |at: At| run.block(at.0, at.1, at.2);
+            let a = place(from)?;
+            let b = to.map_or(Ok(a), place)?;
+            let (lo, hi) = (a.min(b), a.max(b));
+            // the bottom of the world stays
+            if lo.y <= crate::world::MIN_Y || hi.y >= crate::world::WY {
+                return Err(format!("The world goes from {} to {} high.", crate::world::MIN_Y + 1, crate::world::WY - 1));
+            }
+            let n = undo::volume(lo, hi);
+            if n > undo::MAX_CHANGE {
+                return Err(format!("That's {n} blocks, and 32,768 at once is the most."));
+            }
+            let (first, last) = (crate::world::key_of(lo.x, lo.z), crate::world::key_of(hi.x, hi.z));
+            let mut columns = (first.x..=last.x).flat_map(|x| (first.y..=last.y).map(move |z| IVec3::new(x, 0, z) * crate::world::CHUNK));
+            if columns.any(|c| (ask.block)(c).is_none()) {
+                return Err("Some of that is land that isn't loaded: someone has to be nearer.".into());
+            }
+            Ok(vec![Answer::Blocks { by: who.id, job: undo::Job::fill(lo, hi, block, how, own.is_some_and(|p| p.staff)) }])
+        }
+        Command::Undo(undo::Which::By { name, .. }) if name.is_empty() => Err("Say whose: /undo by=NAME since=1h.".into()),
+        Command::Undo(undo::Which::By { since: Some(-1), .. }) => Err("since: expected a time like 30m, 2h or 3d.".into()),
+        Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which }]),
         Command::Log(find) => {
             if find.near.is_some() {
                 run.asks_from_here()?;

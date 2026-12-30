@@ -43,6 +43,11 @@ pub struct Hands<'a> {
     /// The last thing they'd have heard while quiet.
     pub unsaid: String,
     pub now: f64,
+    pub voxels: &'a mut crate::world::Voxels,
+    /// What it changes in the world, for `chat::run` to see through, and
+    /// the commands that undoes.
+    pub jobs: Vec<super::undo::Job>,
+    pub undid: Vec<u64>,
 }
 
 impl Hands<'_> {
@@ -303,6 +308,41 @@ impl Hands<'_> {
                 let text = self.net.ai_control(how);
                 self.tell(who, text);
                 Done::all(0)
+            }
+            Answer::Blocks { by, job } => {
+                use super::undo::{MAX_CHANGE, MAX_WORK};
+                let why = if self.chat.work.len() >= MAX_WORK {
+                    "The world's still busy with the last ones: wait a moment."
+                } else if self.jobs.iter().map(|j| j.size()).sum::<i64>() + job.size() > MAX_CHANGE {
+                    "That's more than 32,768 blocks at once."
+                } else {
+                    self.jobs.push(job);
+                    return Done::all(0);
+                };
+                self.tell(by, why);
+                Done::not()
+            }
+            Answer::Undo { by, which } => {
+                use super::undo::{confirm, show, Which, MAX_WORK};
+                let said = if which != Which::Confirm {
+                    show(self.log, self.voxels, which, self.now).map(|(shown, text)| {
+                        self.chat.undoing.insert(by, shown);
+                        self.tell(by, text);
+                    })
+                } else if self.chat.work.len() >= MAX_WORK || self.chat.work.iter().any(|w| !w.undid.is_empty()) {
+                    Err("The world's still busy with the last ones: wait a moment.".into())
+                } else if !self.jobs.is_empty() {
+                    Err("Once is enough.".into())
+                } else {
+                    confirm(self.log, self.chat.undoing.remove(&by), self.now).map(|(jobs, undid)| (self.jobs, self.undid) = (jobs, undid))
+                };
+                match said {
+                    Ok(()) => Done::all(0),
+                    Err(why) => {
+                        self.tell(by, why);
+                        Done::not()
+                    }
+                }
             }
             Answer::Home { who } => {
                 self.scripts.command(who, "home");

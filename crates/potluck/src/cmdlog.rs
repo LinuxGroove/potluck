@@ -32,6 +32,12 @@ pub const FOLDER: &str = "commands";
 const PEOPLE: &str = "people.json";
 /// Days a file is kept.
 const KEEP_DAYS: i64 = 90;
+/// What commands changed, for `/undo`: a folder in `FOLDER`, a file a command.
+const UNDO: &str = "undo";
+/// Days those are kept.
+pub const KEEP_UNDO_DAYS: i64 = 30;
+/// How many are where there's no folder.
+const KEEP_UNDOS: usize = 50;
 /// Lines kept where there's no folder (a world that isn't kept).
 const KEEP_LINES: usize = 1000;
 /// Commands `/log` shows at once.
@@ -81,6 +87,12 @@ struct Entry {
     /// Why it didn't work (a gated one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     why: Option<String>,
+    /// The commands it undid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    undid: Vec<u64>,
+    /// The command that undid it, as `search` finds it: never written.
+    #[serde(skip)]
+    undone: u64,
     /// The first command since the last save, for `lost`: `id` is the last.
     #[serde(default, skip_serializing_if = "is_zero")]
     from: u64,
@@ -249,6 +261,8 @@ struct Book {
     unsaved: Option<(u64, u64)>,
     people: People,
     lines: VecDeque<String>,
+    /// What commands changed, where there's no folder for it.
+    undos: VecDeque<(Undoes, Vec<u8>)>,
     /// Commands refused for coming too fast, by whom, not written yet.
     floods: HashMap<u32, u64>,
 }
@@ -309,6 +323,19 @@ impl Book {
         self.put(Entry { state: "opened".into(), ..Default::default() })?;
         if let Some((from, id)) = lost {
             self.put(Entry { state: "lost".into(), from, id, ..Default::default() })?;
+            // and what they changed was never there to put back
+            let mut gone: Vec<_> = undo_files(dir).into_iter().filter(|(u, _)| (from..=id).contains(&u.id)).collect();
+            gone.sort_by_key(|(u, _)| std::cmp::Reverse(u.id));
+            for (u, _) in gone {
+                // what one had undone stands again
+                for undid in self.undo(u.id).map(|x| x.undid).unwrap_or_default() {
+                    self.undid(undid, false);
+                }
+                let Some((_, path)) = undo_files(dir).into_iter().find(|(f, _)| f.id == u.id) else { continue };
+                if let Err(e) = fs::remove_file(path) {
+                    warn!("Couldn't let go of what command {} changed: {e}", u.id);
+                }
+            }
         }
         tidy(dir.to_path_buf(), self.day);
         Ok(())
@@ -356,6 +383,36 @@ impl Book {
         self.prev = hash(&line);
         self.follow(&e);
         Ok(())
+    }
+
+    /// What a command changed.
+    fn undo(&self, id: u64) -> Result<crate::commands::undo::Undo, String> {
+        let bytes = match &self.dir {
+            Some(d) => undo_files(d).into_iter().find(|(u, _)| u.id == id).and_then(|(_, p)| fs::read(p).ok()),
+            None => self.undos.iter().find(|(u, _)| u.id == id).map(|(_, bytes)| bytes.clone()),
+        };
+        bytes.and_then(|b| serde_json::from_reader(flate2::read::GzDecoder::new(&b[..])).ok()).ok_or_else(|| format!("What command {id} changed can't be read."))
+    }
+
+    /// A command is undone, or stands again; and if it was an undo itself,
+    /// what it had undone goes the other way.
+    fn undid(&mut self, id: u64, undone: bool) {
+        for u in self.undo(id).map(|x| x.undid).unwrap_or_default() {
+            self.undid(u, !undone);
+        }
+        let marked = match &self.dir {
+            Some(d) => match undo_files(d).into_iter().find(|(u, _)| u.id == id) {
+                Some((u, path)) => fs::rename(&path, d.join(UNDO).join(Undoes { undone, ..u }.file())),
+                None => Ok(()),
+            },
+            None => {
+                self.undos.iter_mut().filter(|(u, _)| u.id == id).for_each(|(u, _)| u.undone = undone);
+                Ok(())
+            }
+        };
+        if let Err(e) = marked {
+            warn!("Couldn't mark command {id} as undone: {e}");
+        }
     }
 
     fn entry(&mut self, s: &Sent, state: &str) -> io::Result<Entry> {
@@ -435,9 +492,18 @@ impl CommandLog {
 
     /// How one that started went.
     pub fn finish(&self, id: u64, went: Went) {
+        self.finish_undo(id, went, vec![]);
+    }
+
+    /// The same, for one that undid others.
+    pub fn finish_undo(&self, id: u64, went: Went, undid: Vec<u64>) {
+        // one that was an undo itself leaves what it undid done again
+        for u in &undid {
+            self.book.lock().unwrap().undid(*u, true);
+        }
         let mut b = self.book.lock().unwrap();
         let why = went.why.map(|w| b.people.hide(&w));
-        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, ..Default::default() }) {
+        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, ..Default::default() }) {
             warn!("The command log couldn't say how command {id} went: {e}");
         }
     }
@@ -459,6 +525,53 @@ impl CommandLog {
         if let Ok(n) = b.number(by) {
             *b.floods.entry(n).or_default() += 1;
         }
+    }
+
+    /// Keeps what a command changed, for `/undo`.
+    pub fn keep_undo(&self, id: u64, by: &Person, undo: &crate::commands::undo::Undo) -> io::Result<()> {
+        let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+        serde_json::to_writer(&mut gz, undo)?;
+        let bytes = gz.finish()?;
+        let mut b = self.book.lock().unwrap();
+        let u = Undoes { id, by: b.number(by)?, at: crate::hosting::now(), is_undo: !undo.undid.is_empty(), undone: false };
+        match b.dir.clone() {
+            Some(dir) => {
+                make(&dir)?;
+                let dir = dir.join(UNDO);
+                make(&dir)?;
+                let tmp = dir.join(format!("{id}.tmp"));
+                fs::write(&tmp, bytes)?;
+                fs::rename(&tmp, dir.join(u.file()))?;
+            }
+            None => {
+                b.undos.push_back((u, bytes));
+                if b.undos.len() > KEEP_UNDOS {
+                    b.undos.pop_front();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every command whose changes are kept, newest first.
+    pub fn undos(&self) -> Vec<Undoes> {
+        let b = self.book.lock().unwrap();
+        let mut all: Vec<Undoes> = match &b.dir {
+            Some(d) => undo_files(d).into_iter().map(|(u, _)| u).collect(),
+            None => b.undos.iter().map(|(u, _)| *u).collect(),
+        };
+        all.sort_by_key(|u| std::cmp::Reverse(u.id));
+        all
+    }
+
+    /// What one changed.
+    pub fn undo(&self, id: u64) -> Result<crate::commands::undo::Undo, String> {
+        self.book.lock().unwrap().undo(id)
+    }
+
+    /// Everyone by that name, or that handle, by their numbers.
+    pub fn called(&self, name: &str) -> Vec<u32> {
+        self.book.lock().unwrap().people.called(name)
     }
 
     /// Looks through it on another thread: lines to show, newest first.
@@ -507,6 +620,43 @@ pub fn follow(mut log: ResMut<CommandLog>, current: Res<crate::worlds::Current>)
 }
 
 // ---------- on disk ----------
+
+/// A command whose changes are kept: all of it is in the file's name, so
+/// finding one reads no files.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Undoes {
+    pub id: u64,
+    pub by: u32,
+    pub at: i64,
+    /// It's an `/undo` itself.
+    pub is_undo: bool,
+    pub undone: bool,
+}
+
+impl Undoes {
+    fn file(&self) -> String {
+        format!("{}-{}-{}{}{}.gz", self.id, self.by, self.at, if self.is_undo { "-undo" } else { "" }, if self.undone { "-undone" } else { "" })
+    }
+
+    fn read(name: &str) -> Option<Undoes> {
+        let mut parts = name.strip_suffix(".gz")?.split('-');
+        let mut u = Undoes { id: parts.next()?.parse().ok()?, by: parts.next()?.parse().ok()?, at: parts.next()?.parse().ok()?, is_undo: false, undone: false };
+        for p in parts {
+            match p {
+                "undo" => u.is_undo = true,
+                "undone" => u.undone = true,
+                _ => return None,
+            }
+        }
+        Some(u)
+    }
+}
+
+/// The files of what commands changed, in a log's folder.
+fn undo_files(dir: &Path) -> Vec<(Undoes, PathBuf)> {
+    let files = fs::read_dir(dir.join(UNDO)).into_iter().flatten().flatten();
+    files.filter_map(|f| Some((Undoes::read(f.file_name().to_str()?)?, f.path()))).collect()
+}
 
 /// The folder, in a world's that's there: a deleted world stays deleted.
 fn make(dir: &Path) -> io::Result<()> {
@@ -579,6 +729,11 @@ fn read_day(path: &Path) -> io::Result<String> {
 /// Packs the days before this one, and lets go of the oldest, on a thread.
 fn tidy(dir: PathBuf, today: i64) {
     std::thread::spawn(move || {
+        for (_, path) in undo_files(&dir).into_iter().filter(|(u, _)| u.at.div_euclid(86400) < today - KEEP_UNDO_DAYS) {
+            if let Err(e) = fs::remove_file(&path) {
+                warn!("Couldn't put away {}: {e}", path.display());
+            }
+        }
         for (day, path) in days(&dir).into_iter().filter(|(d, _)| *d < today) {
             let done = if day < today - KEEP_DAYS {
                 fs::remove_file(&path)
@@ -674,7 +829,7 @@ impl Find {
 }
 
 /// `90s`, `30m`, `2h` or `3d` of real time, in seconds.
-fn seconds(s: &str) -> Option<i64> {
+pub fn seconds(s: &str) -> Option<i64> {
     let s = s.trim().to_lowercase();
     let (n, per) = [('s', 1.0), ('m', 60.0), ('h', 3600.0), ('d', 86400.0)].iter().find_map(|(c, per)| s.strip_suffix(*c).map(|n| (n, *per)))?;
     n.parse::<f64>().ok().filter(|n| (0.0..1e6).contains(n)).map(|n| (n * per) as i64)
@@ -701,6 +856,8 @@ fn search(days: impl Iterator<Item = (i64, String)>, people: &People, look: &Loo
     // what came of ones that started the day before
     let mut done: HashMap<u64, Entry> = HashMap::new();
     let mut lost: Vec<(u64, u64)> = vec![];
+    // which command undid which, but not where that was undone too
+    let mut undone: HashMap<u64, u64> = HashMap::new();
     for (day, text) in days {
         if look.since.is_some_and(|t| day < t.div_euclid(86400)) {
             break;
@@ -711,12 +868,15 @@ fn search(days: impl Iterator<Item = (i64, String)>, people: &People, look: &Loo
                 "lost" => lost.push((e.from, e.id)),
                 // the end of one that says when it started
                 "done" if e.by.is_none() => {
+                    if !undone.contains_key(&e.id) {
+                        undone.extend(e.undid.iter().map(|u| (*u, e.id)));
+                    }
                     done.insert(e.id, e);
                     continue;
                 }
                 "started" => {
                     if let Some(d) = done.remove(&e.id) {
-                        (e.ok, e.count, e.why, e.state) = (d.ok, d.count, d.why, d.state);
+                        (e.ok, e.count, e.why, e.state, e.undid) = (d.ok, d.count, d.why, d.state, d.undid);
                     }
                 }
                 "done" => {}
@@ -726,6 +886,7 @@ fn search(days: impl Iterator<Item = (i64, String)>, people: &People, look: &Loo
             if e.state == "lost" || !look.takes(&e, by.as_deref()) {
                 continue;
             }
+            e.undone = undone.get(&e.id).copied().unwrap_or(0);
             // only what changes a world can be lost with it
             let gone = e.gated && e.ok != Some(false) && lost.iter().any(|(a, b)| (*a..=*b).contains(&e.id));
             out.push((e, gone));
@@ -763,6 +924,12 @@ fn words(e: &Entry, gone: bool, people: &People) -> String {
         (Some(false), None) if e.command.is_some() => ": didn't work".into(),
         _ => String::new(),
     };
+    let how = match e.undid.as_slice() {
+        [] => how,
+        [one] => format!("{how}, undid #{one}"),
+        many => format!("{how}, undid {} commands", many.len()),
+    };
+    let how = if e.undone > 0 { format!("{how}, undone by #{}", e.undone) } else { how };
     format!("{what}{how}{}", if gone { ", lost when the world went back to its last save" } else { "" })
 }
 
