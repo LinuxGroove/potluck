@@ -168,10 +168,15 @@ impl Hands<'_> {
                 self.tell(by, if signed { format!("Banned {name}. /pardon {name} lets them back.") } else { format!("Banned the name {name}. They aren't signed in to the market, so another name gets them back in.") });
                 Done::all(1)
             }
-            Answer::BanHandle { handle, by } => {
+            Answer::BanHandle { handle, by, host } => {
                 let here = self.here.iter().find(|p| self.net.handle_of(p.id).is_some_and(|h| h.eq_ignore_ascii_case(&handle)));
                 if let Some(p) = here {
                     self.tell(by, format!("{} is here: /ban {}.", p.name, p.name));
+                    return Done::not();
+                }
+                // an op who's away is still an op, as `/ban NAME` has it for one who's here
+                if !host && self.net.rules().is_some_and(|r| r.is_op(Some(&handle), "")) {
+                    self.tell(by, format!("@{handle} is an op: only whoever owns this world can ban them."));
                     return Done::not();
                 }
                 let ban = crate::door::Banned { handle: Some(handle.clone()), by: self.name(by), at: crate::hosting::now(), ..Default::default() };

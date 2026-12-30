@@ -177,7 +177,7 @@ On a home world with no market, `name:Ken` entries still work for operators, wit
 
 ### Younger players
 
-These rules hold for every tier, because they protect people rather than gate powers. Only the world's host sends a younger player anywhere or goes to them. They get no private messages. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter. `/staff on` doesn't lift this in the game (question 6).
+These rules hold for every tier, because they protect people rather than gate powers. Only the world's host sends a younger player anywhere or goes to them. They get no private messages. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game (question 6).
 
 ## 6. Selectors and context
 
