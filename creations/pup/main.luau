@@ -1,7 +1,8 @@
 --!strict
 -- Pup: friendly pups on the hill where everyone starts. Wild ones mind
 -- their own business. Offer one cooked meat and it's yours: Interact and
--- it follows you, Interact again and it stays put. Tamed pups are kept
+-- it follows you, Interact again and it stays put. Interact holding a
+-- treat and it runs off to fetch, then comes back. Tamed pups are kept
 -- with the world (store), since the game brings pups back by `count`.
 
 local world = require("@potluck/world")
@@ -133,6 +134,18 @@ function Pup:used(player)
 	end
 	if self.owner ~= player.name then
 		self:say("Grrr. It's someone else's pup.")
+		return
+	end
+	if held and table.find(TREATS, held) then
+		-- off it goes, the way you're facing it, then back to you
+		local away = self.position - player.position
+		local len = math.max(0.1, math.sqrt(away.x * away.x + away.z * away.z))
+		local dir = vector.create(away.x / len, 0, away.z / len)
+		self.fetching = self.position + dir * knobs.fetch
+		self.back_to = player.position
+		self:walk_to(self.fetching, 5)
+		self:say("Arf!")
+		sound.play("yip", { at = self })
 		return
 	end
 	self.follow = not self.follow
