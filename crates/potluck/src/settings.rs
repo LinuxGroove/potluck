@@ -123,6 +123,9 @@ pub struct Settings {
     pub story_arrows: String,
     /// A parent can turn chat off: no lines shown, none sent.
     pub chat: bool,
+    /// Bad language in chat is starred out. On unless a player who isn't
+    /// younger turns it off; ask `hides_words`, which knows younger players.
+    pub chat_filter: bool,
     /// Who may join this player's world when they share it from home:
     /// "friends" or "code" (anyone with the code).
     pub world_who: String,
@@ -223,6 +226,7 @@ impl Default for Settings {
             streamer: false,
             story_arrows: "main".into(),
             chat: true,
+            chat_filter: true,
             world_who: "friends".into(),
             has_friends: false,
             through_relay: false,
@@ -265,6 +269,11 @@ pub fn data_dir() -> PathBuf {
 }
 
 impl Settings {
+    /// Whether chat hides bad language: always for a younger player.
+    pub fn hides_words(&self) -> bool {
+        self.young || self.chat_filter
+    }
+
     fn path() -> PathBuf {
         data_dir().join("settings.toml")
     }

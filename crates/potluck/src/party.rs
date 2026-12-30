@@ -470,7 +470,7 @@ fn news(line: &mut Line, was: &View, v: &View, toasts: &mut Toasts, chat: &mut C
     // its lines go in the chat, for whoever may see chat
     if settings.chat && !settings.streamer {
         for l in p.lines.iter().filter(|l| l.n > line.said) {
-            chat.note(&format!("Party, {}", l.name), &l.text, now);
+            chat.note(&format!("Party, {}", l.name), &crate::chat::hide(&l.text, settings), now);
         }
     }
     line.said = p.lines.last().map_or(line.said, |l| l.n);
@@ -693,7 +693,7 @@ pub fn page(focus: &Focus, settings: &Settings, info: &WorldInfo) -> Vec<Item> {
     }
     if settings.chat {
         for l in p.lines.iter().rev().take(3).rev() {
-            v.push(note(format!("{}: {}", l.name, l.text)));
+            v.push(note(format!("{}: {}", l.name, crate::chat::hide(&l.text, settings))));
         }
         if p.young {
             for q in crate::chat::QUICK.iter().take(4) {

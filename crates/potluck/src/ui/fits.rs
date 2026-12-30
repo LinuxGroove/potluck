@@ -415,7 +415,7 @@ pub fn cases() -> Vec<Case> {
                 let said = ["Hi!", "Anyone seen the balloon?", "It's up by the farm, past the big oak", "Over here!", "Nice build!", "Want to play tag after this?", "Be right back"];
                 for (n, text) in said.iter().cycle().take(12).enumerate() {
                     let (id, name) = (n as u32 % 3 + 2, ["Drew", "Kaden", "Alex"][n % 3]);
-                    chat.lines.push_back((Line { id: n as u64, name: name.into(), from: Source::Player(id), text: text.to_string(), place: None, young: false, to: None, at: 0 }, 0.0));
+                    chat.lines.push_back((Line { id: n as u64, name: name.into(), from: Source::Player(id), text: text.to_string(), place: None, young: false, to: None, plain: None, at: 0 }, 0.0));
                 }
                 let v = crate::chat::items(w.resource::<Focus>(), &chat, true, w.resource::<Settings>());
                 focus(w).made = ("Chat".into(), v);

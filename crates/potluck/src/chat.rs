@@ -14,7 +14,7 @@
 //! A line that starts with a slash is a command (`commands.rs`): a private
 //! message, going somewhere, switching to survival or creative.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::f32::consts::FRAC_PI_2;
 use std::io::Write;
 use std::path::PathBuf;
@@ -79,6 +79,14 @@ pub enum Source {
     World,
 }
 
+/// A line's words, and its place's name, as they were before the filter.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Plain {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub place: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Line {
     /// The host's number for it, in order.
@@ -94,6 +102,10 @@ pub struct Line {
     /// For one player only (`/msg`): only they and whoever sent it see it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<To>,
+    /// What was typed, where the filter hid some of it (PROTOCOL 97): only
+    /// for players who turned the filter off, never sent to a younger one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain: Option<Plain>,
     /// Unix seconds.
     pub at: i64,
 }
@@ -109,6 +121,12 @@ impl Line {
     /// or a private line.
     pub fn for_young(&self) -> bool {
         !matches!(self.from, Source::Bridge(_)) && self.to.is_none()
+    }
+
+    /// The line with only its filtered words, for a younger player's game
+    /// and for going out of the world.
+    pub fn filtered(&self) -> Line {
+        Line { plain: None, ..self.clone() }
     }
 
     /// Whether this player sees it: lines to everyone, and private lines
@@ -155,60 +173,77 @@ pub struct Say {
     pub place: Option<Place>,
 }
 
-/// Words chat hides, from `assets/chat_words.txt`: whole words, and words
-/// starting with a listed one (`word*`), after folding look-alikes.
+/// Words and phrases chat hides, from `assets/chat_words.txt`: whole words,
+/// and words starting with a listed one (`word*`), after folding look-alikes.
 pub struct Words {
-    whole: HashSet<String>,
-    starts: Vec<String>,
+    listed: Vec<Vec<Hidden>>,
+}
+
+/// One word of the list, as its letters and the fewest of each in a row.
+struct Hidden {
+    runs: Vec<(char, usize)>,
+    starts: bool,
+}
+
+impl Hidden {
+    fn is(&self, word: &[(char, usize)]) -> bool {
+        (if self.starts { word.len() >= self.runs.len() } else { word.len() == self.runs.len() }) && self.runs.iter().zip(word).all(|(a, b)| a.0 == b.0 && b.1 >= a.1)
+    }
 }
 
 impl Words {
     pub fn parse(text: &str) -> Words {
-        let mut w = Words { whole: HashSet::new(), starts: vec![] };
+        let mut listed = vec![];
         for line in text.lines() {
-            let l = line.split('#').next().unwrap_or("").trim().to_lowercase();
-            if l.is_empty() {
-                continue;
-            }
-            match l.strip_suffix('*') {
-                Some(p) => w.starts.push(fold(p)),
-                None => {
-                    w.whole.insert(fold(&l));
-                }
+            let l = line.split('#').next().unwrap_or("").trim();
+            // doubled letters count only where the line asks for them
+            let (doubled, l) = l.strip_prefix('=').map_or((false, l), |l| (true, l));
+            let phrase: Vec<Hidden> = l
+                .split_whitespace()
+                .map(|w| {
+                    let (w, starts) = w.strip_suffix('*').map_or((w, false), |w| (w, true));
+                    Hidden { runs: fold(w).into_iter().map(|(c, n)| (c, if doubled { n } else { 1 })).collect(), starts }
+                })
+                .filter(|e| !e.runs.is_empty())
+                .collect();
+            if !phrase.is_empty() {
+                listed.push(phrase);
             }
         }
-        w
+        Words { listed }
     }
 
-    fn listed(&self, word: &str) -> bool {
-        let f = fold(word);
-        self.whole.contains(&f) || self.starts.iter().any(|s| f.starts_with(s.as_str()))
-    }
-
-    /// The text with every listed word starred out.
+    /// The text with every listed word starred out, and a phrase's words
+    /// where they stand one apart.
     pub fn mask(&self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut word = String::new();
-        let flush = |word: &mut String, out: &mut String| {
-            if !word.is_empty() {
-                if self.listed(word) {
-                    out.extend(word.chars().map(|_| '*'));
-                } else {
-                    out.push_str(word);
+        let mut chars: Vec<char> = text.chars().collect();
+        // where each word starts and ends
+        let mut words: Vec<(usize, usize, Vec<(char, usize)>)> = vec![];
+        let mut from = None;
+        for i in 0..=chars.len() {
+            let letter = |i: usize| chars.get(i).is_some_and(|c| c.is_alphanumeric() || "@$".contains(*c));
+            // an exclamation mark inside a word stands for a letter
+            let inside = letter(i) || from.is_some() && chars.get(i) == Some(&'!') && letter(i + 1);
+            match (inside, from) {
+                (true, None) => from = Some(i),
+                (false, Some(f)) => {
+                    words.push((f, i, fold(&chars[f..i].iter().collect::<String>())));
+                    from = None;
                 }
-                word.clear();
-            }
-        };
-        for c in text.chars() {
-            if c.is_alphanumeric() || "@$".contains(c) {
-                word.push(c);
-            } else {
-                flush(&mut word, &mut out);
-                out.push(c);
+                _ => {}
             }
         }
-        flush(&mut word, &mut out);
-        out
+        for at in 0..words.len() {
+            for phrase in &self.listed {
+                let Some(said) = words.get(at..at + phrase.len()) else { continue };
+                if said.windows(2).all(|w| w[1].0 == w[0].1 + 1) && phrase.iter().zip(said).all(|(e, w)| e.is(&w.2)) {
+                    for (a, b, _) in said {
+                        chars[*a..*b].fill('*');
+                    }
+                }
+            }
+        }
+        chars.into_iter().collect()
     }
 }
 
@@ -218,10 +253,17 @@ impl Default for Words {
     }
 }
 
-/// Lower case with number and symbol stand-ins turned back into letters and
-/// runs of a letter squashed, as the market's checks fold words.
-fn fold(s: &str) -> String {
-    let mut out = String::new();
+/// The game's own list, for words that come round the world's host (a
+/// party's, through the market): hidden unless this player shows them.
+pub fn hide(text: &str, settings: &Settings) -> String {
+    static LIST: std::sync::LazyLock<Words> = std::sync::LazyLock::new(Words::default);
+    if settings.hides_words() { LIST.mask(text) } else { text.to_string() }
+}
+
+/// A word's letters and how many of each in a row: lower case, with number
+/// and symbol stand-ins turned back into letters.
+fn fold(s: &str) -> Vec<(char, usize)> {
+    let mut out: Vec<(char, usize)> = vec![];
     for c in s.to_lowercase().chars() {
         let c = match c {
             '0' => 'o',
@@ -232,8 +274,9 @@ fn fold(s: &str) -> String {
             '7' => 't',
             c => c,
         };
-        if out.chars().last() != Some(c) {
-            out.push(c);
+        match out.last_mut() {
+            Some((l, n)) if *l == c => *n += 1,
+            _ => out.push((c, 1)),
         }
     }
     out
@@ -280,6 +323,8 @@ pub struct Chat {
     /// When each player last ran a command (the host's).
     ran: HashMap<u32, VecDeque<f64>>,
     words: Words,
+    /// This game's player turned the filter off: lines show as typed.
+    pub unfiltered: bool,
     /// The world the lines are from (`Library::world`).
     world: u32,
     /// This game's player is younger: lines from outside the world stay hidden.
@@ -328,6 +373,9 @@ pub struct Looking {
     pub found: std::sync::Mutex<std::sync::mpsc::Receiver<Vec<(String, String)>>>,
 }
 
+/// Where the numbers of lines only this game shows start.
+const LOCAL: u64 = 1 << 62;
+
 /// The console's number as a speaker: never a player's.
 pub const CONSOLE: u32 = u32::MAX - 7;
 
@@ -349,6 +397,7 @@ impl Default for Chat {
             said: HashMap::new(),
             ran: HashMap::new(),
             words: Words::default(),
+            unfiltered: false,
             world: 0,
             young: false,
             muted: false,
@@ -360,7 +409,7 @@ impl Default for Chat {
             op: false,
             owner: false,
             cheats: true,
-            local: 1 << 62,
+            local: LOCAL,
             console: vec![],
             console_replies: vec![],
             broadcasts: vec![],
@@ -384,6 +433,7 @@ impl Chat {
             return Err("Chat is off in this world.".into());
         }
         let mut text = tidy(&say.text);
+        let mut typed = Plain { text: String::new(), place: String::new() };
         let place = match say.place {
             Some(p) => {
                 let inside = crate::world::Voxels::inside(p.at[0], p.at[1].clamp(crate::world::MIN_Y, crate::world::WY - 1), p.at[2]);
@@ -391,7 +441,8 @@ impl Chat {
                     return Err("That place isn't in this world.".into());
                 }
                 let name: String = tidy(&p.name).chars().take(32).collect();
-                Some(Place { name: self.words.mask(if name.is_empty() { "A place" } else { &name }), at: p.at })
+                typed.place = if name.is_empty() { "A place".into() } else { name };
+                Some(Place { name: self.words.mask(&typed.place), at: p.at })
             }
             None => None,
         };
@@ -403,8 +454,11 @@ impl Chat {
             return Err("Younger players chat with quick lines.".into());
         }
         self.slow(who.id, now)?;
-        text = self.words.mask(&text);
-        let line = Line { id: self.take_id(), name: who.name.chars().take(20).collect(), from: Source::Player(who.id), text, place, young: who.young, to: None, at: crate::hosting::now() };
+        typed.text = std::mem::take(&mut text);
+        text = self.words.mask(&typed.text);
+        let hidden = text != typed.text || place.as_ref().is_some_and(|p| p.name != typed.place);
+        let plain = (hidden && !who.young).then_some(typed);
+        let line = Line { id: self.take_id(), name: who.name.chars().take(20).collect(), from: Source::Player(who.id), text, place, young: who.young, to: None, plain, at: crate::hosting::now() };
         Ok(line)
     }
 
@@ -429,11 +483,41 @@ impl Chat {
         self.words.mask(text)
     }
 
+    /// Words as everyone gets them, and as typed where that hid some.
+    pub fn filter(&self, text: &str) -> (String, Option<Plain>) {
+        let masked = self.words.mask(text);
+        let plain = (masked != text).then(|| Plain { text: text.into(), place: String::new() });
+        (masked, plain)
+    }
+
+    /// A line as this game's player reads it: as typed when they turned the
+    /// filter off, and otherwise with this game's own list over the host's,
+    /// which may be shorter. What the game itself says stays as it is.
+    pub fn read(&self, line: &Line) -> Line {
+        let mut l = line.filtered();
+        match &line.plain {
+            Some(p) if self.unfiltered && !self.young => {
+                l.text = p.text.clone();
+                if let Some(at) = &mut l.place {
+                    at.name = p.place.clone();
+                }
+            }
+            _ if self.unfiltered && !self.young || l.id > LOCAL => {}
+            _ => {
+                l.text = self.words.mask(&l.text);
+                if let Some(at) = &mut l.place {
+                    at.name = self.words.mask(&at.name);
+                }
+            }
+        }
+        l
+    }
+
     /// A line only this game's player sees, from the game itself: what
     /// `/help` says.
     pub fn note(&mut self, who: &str, words: &str, now: f64) {
         self.local += 1;
-        let line = Line { id: self.local, name: who.into(), from: Source::World, text: words.into(), place: None, young: false, to: Some(To { id: self.me, name: String::new() }), at: crate::hosting::now() };
+        let line = Line { id: self.local, name: who.into(), from: Source::World, text: words.into(), place: None, young: false, to: Some(To { id: self.me, name: String::new() }), plain: None, at: crate::hosting::now() };
         self.lines.push_back((line, now));
         if self.lines.len() > KEEP {
             self.lines.pop_front();
@@ -443,7 +527,7 @@ impl Chat {
     /// A line from outside the world, numbered by this host.
     pub fn bridged(&mut self, mut line: Line) -> Line {
         line.id = self.take_id();
-        line.text = self.words.mask(&tidy(&line.text));
+        (line.text, line.plain) = self.filter(&tidy(&line.text));
         line.young = false;
         line.place = None;
         line.to = None;
@@ -464,7 +548,7 @@ impl Chat {
             write_log(path, &line);
         }
         if line.may_leave() {
-            self.outbox.push_back(line.clone());
+            self.outbox.push_back(line.filtered());
             if self.outbox.len() > KEEP {
                 self.outbox.pop_front();
             }
@@ -494,7 +578,7 @@ impl Chat {
 
     /// Places others shared lately, newest first: (line id, who, place).
     pub fn places(&self, me: u32) -> Vec<(u64, String, Place)> {
-        self.seen().rev().filter_map(|(l, _)| l.place.clone().filter(|_| l.from != Source::Player(me)).map(|p| (l.id, l.name.clone(), p))).take(8).collect()
+        self.seen().rev().filter_map(|(l, _)| l.place.clone().filter(|_| l.from != Source::Player(me)).map(|_| self.read(l)).and_then(|l| l.place.map(|p| (l.id, l.name, p)))).take(8).collect()
     }
 }
 
@@ -556,6 +640,7 @@ pub fn run(
     let young = settings.as_ref().is_some_and(|s| s.young);
     let muted = settings.as_ref().is_some_and(|s| !s.chat);
     (chat.young, chat.muted, chat.me) = (young, muted, net.my_id);
+    chat.unfiltered = settings.as_ref().is_some_and(|s| !s.hides_words());
     let name = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     // who tab completion offers
     chat.names = net.remote_players().iter().map(|p| p.name.clone()).chain(me.as_ref().map(|_| name.chars().take(20).collect())).filter(|n: &String| !n.trim().is_empty()).collect();
@@ -676,7 +761,8 @@ pub fn run(
                     continue;
                 }
                 net.broadcast_toast(&text);
-                lines.push(Line { id: chat.take_id(), name: "Server".into(), from: Source::World, text, place: None, young: false, to: None, at: crate::hosting::now() });
+                let (text, plain) = chat.filter(&text);
+                lines.push(Line { id: chat.take_id(), name: "Server".into(), from: Source::World, text, place: None, young: false, to: None, plain, at: crate::hosting::now() });
             }
             // what the console's command said back
             if let Some((n, _)) = console {
@@ -867,6 +953,7 @@ pub fn draw_feed(
     rows: Query<(Entity, &FeedLine, &Children)>,
     kids: Query<&Children, Without<FeedLine>>,
     mut colors: Query<(&FeedSpan, Option<&mut TextColor>, Option<&mut BackgroundColor>)>,
+    mut unfiltered: Local<bool>,
 ) {
     let Ok((root, mut vis)) = feed.single_mut() else { return };
     let show = info.in_world && !settings.streamer && matches!(focus.screen, Screen::Playing | Screen::Panel);
@@ -876,7 +963,9 @@ pub fn draw_feed(
     let fresh = &fresh[fresh.len().saturating_sub(FEED)..];
     let shown: Vec<u64> = rows.iter().map(|(_, l, _)| l.0).collect();
     let want: Vec<u64> = fresh.iter().map(|(l, _)| l.id).collect();
-    if shown != want {
+    // and again when the filter's turned on or off
+    if shown != want || *unfiltered != chat.unfiltered {
+        *unfiltered = chat.unfiltered;
         for (e, _, _) in &rows {
             commands.entity(e).despawn();
         }
@@ -892,7 +981,7 @@ pub fn draw_feed(
                     let name = name_color(line);
                     let words = if line.place.is_some() { MINT } else if line.to.is_some() { WHISPER } else { INK };
                     r.spawn((Text::new(format!("{}  ", line.who_for(chat.me))), TextFont { font: fonts.ui.clone().into(), font_size: FontSize::Px(15.0), ..default() }, TextColor(name), FeedSpan(name)))
-                        .with_child((TextSpan::new(line.words()), TextFont { font: fonts.ui.clone().into(), font_size: FontSize::Px(15.0), ..default() }, TextColor(words), FeedSpan(words)));
+                        .with_child((TextSpan::new(chat.read(line).words()), TextFont { font: fonts.ui.clone().into(), font_size: FontSize::Px(15.0), ..default() }, TextColor(words), FeedSpan(words)));
                 })
                 .id();
             commands.entity(root).add_child(row);
@@ -930,7 +1019,7 @@ pub fn screen_lines(chat: &Chat, n: usize) -> Vec<(String, [u8; 3], String)> {
         .iter()
         .map(|(l, _)| {
             let c = name_color(l).to_srgba();
-            (l.who_for(chat.me), [(c.red * 255.0) as u8, (c.green * 255.0) as u8, (c.blue * 255.0) as u8], l.words())
+            (l.who_for(chat.me), [(c.red * 255.0) as u8, (c.green * 255.0) as u8, (c.blue * 255.0) as u8], chat.read(l).words())
         })
         .collect()
 }

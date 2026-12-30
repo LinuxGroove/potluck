@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 96;
+pub const PROTOCOL: u32 = 97;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -2267,12 +2267,14 @@ impl Net {
     }
 
     /// A line of chat to everyone here; younger players' games get only
-    /// what's for them (the host).
+    /// what's for them, and never the words the filter hid (the host).
     pub fn send_chat(&mut self, line: &crate::chat::Line) {
         if let Role::Host(h) = &mut self.role {
             let f = frame_msg(&Msg::Chat(vec![line.clone()]));
+            let filtered = if line.plain.is_some() { frame_msg(&Msg::Chat(vec![line.filtered()])) } else { f.clone() };
             for p in h.players.values().filter(|p| p.welcomed && (!p.young || line.for_young())) {
                 if let Some(o) = &p.out {
+                    let f = if p.young { &filtered } else { &f };
                     h.sent.0 += f.len();
                     let _ = o.send(f.clone());
                 }
@@ -2286,7 +2288,8 @@ impl Net {
             return;
         }
         if let Role::Host(h) = &self.role {
-            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+            if let Some((p, o)) = h.players.get(&pid).and_then(|p| Some((p, p.out.as_ref()?))) {
+                let lines = if p.young { lines.iter().map(|l| l.filtered()).collect() } else { lines };
                 let _ = o.send(frame_msg(&Msg::Chat(lines)));
             }
         }

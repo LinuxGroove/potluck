@@ -3672,6 +3672,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                             on(settings.share_worlds),
                             on(settings.join_worlds)
                         )),
+                        if settings.young { note("Bad language in chat is always hidden.") } else { toggle("Hide bad language in chat", "chat_filter", settings.chat_filter) },
                         button("Family", Act::OpenParents),
                         note(if settings.parent_pin.is_empty() { "A parent can set a PIN there, so only they can change these." } else { "Locked with a parent's PIN." }),
                     ]
@@ -4544,6 +4545,8 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("minimap_turns", KnobValue::Toggle(b)) => settings.minimap_turns = b,
         ("waypoint_labels", KnobValue::Toggle(b)) => settings.waypoint_labels = b,
         ("streamer", KnobValue::Toggle(b)) => settings.streamer = b,
+        // younger players' chat is always filtered
+        ("chat_filter", KnobValue::Toggle(b)) if !settings.young => settings.chat_filter = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,
         // a parent's, once unlocked
         ("young", KnobValue::Toggle(b)) if focus.parents_open => {
