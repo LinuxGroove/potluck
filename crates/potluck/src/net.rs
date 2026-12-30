@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 98;
+pub const PROTOCOL: u32 = 99;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -3156,6 +3156,7 @@ pub fn client_net(
                     me.rules = Default::default();
                     // a bed is in a world: this one's beds are yet to be found
                     me.bed = None;
+                    me.wake = None;
                     // nor are the old world's lines and panel
                     me.pieces.clear();
                     me.panel = None;

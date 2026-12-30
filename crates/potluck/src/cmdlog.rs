@@ -393,6 +393,7 @@ impl Book {
         };
         let mut undo: crate::commands::undo::Undo = bytes.and_then(|b| serde_json::from_reader(flate2::read::GzDecoder::new(&b[..])).ok()).ok_or_else(|| format!("What command {id} changed can't be read."))?;
         undo.moved.iter_mut().for_each(|m| m.who = self.people.show(&m.who));
+        undo.kept.iter_mut().for_each(|k| k.who = self.people.show(&k.who));
         Ok(undo)
     }
 
@@ -535,6 +536,7 @@ impl CommandLog {
         // people are numbers here too
         let mut undo = undo.clone();
         undo.moved.iter_mut().for_each(|m| m.who = b.people.hide(&m.who));
+        undo.kept.iter_mut().for_each(|k| k.who = b.people.hide(&k.who));
         let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
         serde_json::to_writer(&mut gz, &undo)?;
         let bytes = gz.finish()?;

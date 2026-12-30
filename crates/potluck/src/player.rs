@@ -253,6 +253,9 @@ pub struct Me {
     pub air: f32,
     /// The foot of the bed this player last lay in, where they wake.
     pub bed: Option<IVec3>,
+    /// Where a command has them wake instead (`/spawnpoint`), till they lie
+    /// in a bed: the host says.
+    pub wake: Option<Vec3>,
     /// Where this world starts players when it isn't the hill: the column
     /// (x, z) its starting biome is nearest.
     pub spawn: Option<(f32, f32)>,
@@ -348,6 +351,7 @@ impl Default for Me {
             perks: [0.0; crate::script::PERKS.len()],
             air: BREATH,
             bed: None,
+            wake: None,
             spawn: None,
             woke: false,
             sent: None,
@@ -1264,8 +1268,14 @@ pub fn walk(
     }
     if me.pos.y < MIN_Y as f32 - 20.0 || me.health <= 0.0 {
         let w = &*voxels;
-        let bed = me.bed.and_then(|b| by_bed(w, b));
-        let back = if bed.is_some() { "Back to your bed." } else { "Back to the hill." };
+        // land that isn't here yet holds them where the host found it clear
+        let wake = me.wake.map(|p| if w.known(p.floor().as_ivec3()).is_some() { crate::waypoints::landing(w, p, true) } else { p });
+        let bed = wake.or(me.bed.and_then(|b| by_bed(w, b)));
+        let back = match (wake, bed) {
+            (Some(_), _) => "Back to your spawn point.",
+            (None, Some(_)) => "Back to your bed.",
+            _ => "Back to the hill.",
+        };
         let msg = if me.health <= 0.0 { format!("You were hurt too badly. {back}") } else { format!("You fell out of the world. {back}") };
         // a mini game brings its players back itself (`player_fell`), where its
         // own map is: no trip to the hill, no mark where they fell

@@ -27,6 +27,7 @@
 
 mod carry;
 pub mod execute;
+pub mod players;
 pub mod pockets;
 pub mod settings;
 pub mod undo;
@@ -134,6 +135,12 @@ pub enum Command {
     Clear { name: String, item: String, n: Option<u32> },
     /// Someone's XP: says it, or changes it.
     Xp { name: String, how: pockets::XpHow },
+    /// Gives someone an effect for so many seconds.
+    Effect { name: String, what: &'static str, seconds: f32, power: u8 },
+    /// Ends one effect a command gave someone, or all of them.
+    EndEffect { name: String, what: Option<&'static str> },
+    /// Where someone wakes after a fall; None is by their bed or at the start.
+    Spawnpoint { name: String, at: Option<At> },
     /// Puts back what a command changed.
     Undo(undo::Which),
     /// What's been run here (`cmdlog`).
@@ -173,6 +180,11 @@ const COUNT: Kind = Kind::Whole { min: 1, max: MAX_GIVE as i64, offer: &["1", "5
 const AMOUNT: Kind = Kind::Whole { min: 0, max: 1_000_000, offer: &["0", "10", "100"] };
 const ADDED: Kind = Kind::Whole { min: -1_000_000, max: 1_000_000, offer: &["10", "100", "1000"] };
 const UNITS: Kind = Kind::Choice(&[("points", &[]), ("levels", &[])]);
+
+/// What `/effect` gives, how strong and for how long.
+const EFFECTS: Kind = Kind::Named { all: &players::NAMES, what: "an effect, like haste" };
+const SECONDS: Kind = Kind::Whole { min: 1, max: players::MAX_SECONDS, offer: &["30", "60", "300"] };
+const POWER: Kind = Kind::Whole { min: 1, max: players::MAX_POWER, offer: &["1", "2", "3", "4"] };
 
 /// What `/log` looks for.
 const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true)]);
@@ -256,6 +268,14 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(word("query").runs(ask_xp).then(end("NAME", Players, ask_xp))),
         ops("heal", "fills their health, or yours").runs(|a| Command::Heal(a.text("NAME"))).then(end("NAME", Players, |a| Command::Heal(a.text("NAME")))),
         ops("feed", "fills their hunger, or yours").runs(|a| Command::Feed(a.text("NAME"))).then(end("NAME", Players, |a| Command::Feed(a.text("NAME")))),
+        ops("effect", "gives them an effect, like haste, for 30 seconds or as long as you say; or ends those commands gave")
+            .then(word("give").then(arg("NAME", Players).then(end("EFFECT", EFFECTS, effect).then(end("SECONDS", SECONDS, effect).then(end("POWER", POWER, effect))))))
+            .then(word("clear").runs(end_effect as Does).then(end("NAME", Players, end_effect).then(end("EFFECT", EFFECTS, end_effect)))),
+        ops("spawnpoint", "they (or you) wake here after a fall, or at a place; until they lie in a bed")
+            .runs(spawnpoint)
+            .then(end("NAME", Players, spawnpoint)
+                .then(word("reset").about("by their bed, or at the start, again").runs(|a| Command::Spawnpoint { name: a.text("NAME"), at: None }))
+                .then(end("X Y Z", Spot, spawnpoint))),
         // where someone is isn't the game's to change, so not a cheat
         runs_it("kick", "sends them out of this world; they can come back")
             .then(end("NAME", Players, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }).then(end("WHY", Text, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }))),
@@ -446,6 +466,21 @@ fn xp(a: &Args, how: fn(i64, bool) -> XpHow) -> Command {
     Command::Xp { name: a.text("NAME"), how: how(a.whole("AMOUNT").unwrap_or(0), a.choice("points|levels") == Some("levels")) }
 }
 
+fn effect(a: &Args) -> Command {
+    let seconds = a.whole("SECONDS").map_or(players::USUAL, |n| n as f32);
+    Command::Effect { name: a.text("NAME"), what: a.choice("EFFECT").unwrap_or_default(), seconds, power: a.whole("POWER").unwrap_or(1) as u8 }
+}
+
+fn end_effect(a: &Args) -> Command {
+    Command::EndEffect { name: a.text("NAME"), what: a.choice("EFFECT") }
+}
+
+fn spawnpoint(a: &Args) -> Command {
+    // here, when no place is said
+    let here = (Coord::On(0.0), Some(Coord::On(0.0)), Coord::On(0.0));
+    Command::Spawnpoint { name: a.text("NAME"), at: Some(a.spot("X Y Z").map_or(here, |_| coords(a, "X Y Z"))) }
+}
+
 fn fly(a: &Args) -> Command {
     Command::Fly { name: a.text("NAME"), on: a.choice("on|off").map(|w| w == "on") }
 }
@@ -546,6 +581,9 @@ pub enum Do {
     Title(String),
     /// A Potluck developer's powers here are on, or off (PROTOCOL 95).
     Staff(bool),
+    /// Where this player wakes after a fall, by a command; None is by their
+    /// bed or at the start (PROTOCOL 99).
+    Wake(Option<[f32; 3]>),
 }
 
 /// What this game needs to do what the host said.
@@ -634,6 +672,7 @@ pub fn own(what: Do, mut h: Here) {
             h.chat.vouch_at = h.now + VOUCH_AGAIN;
             h.say(if on { "Potluck developer: every command here is yours for 30 minutes. Each one is in this world's log. /staff off ends it." } else { "You're not using a developer's powers here any more." });
         }
+        Do::Wake(at) => h.me.wake = at.map(Vec3::from_array).filter(|p| p.is_finite()),
         Do::Spectate => {
             h.settings.spectator = true;
             h.say("Spectator: you float and watch. /gamemode creative or survival ends it.");
@@ -800,6 +839,9 @@ pub enum Answer {
     /// Takes what someone carries: everything, or one thing.
     Clear { to: u32, thing: Option<crate::items::Thing>, n: Option<u32>, by: u32 },
     Xp { to: u32, how: XpHow, by: u32 },
+    Effect { to: u32, what: &'static str, seconds: f32, power: u8, by: u32 },
+    EndEffect { to: u32, what: Option<&'static str>, by: u32 },
+    Spawnpoint { to: u32, at: Option<IVec3>, by: u32 },
     /// Full health (`feed` false) or a full belly, as the host says.
     Vital { to: u32, by: u32, feed: bool },
     /// Whether an op lets someone fly.
@@ -1245,6 +1287,15 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             Ok(vec![Answer::Clear { to: find(&name)?.id, thing, n, by: who.id }])
         }
         Command::Xp { name, how } => Ok(vec![Answer::Xp { to: find(&name)?.id, how, by: who.id }]),
+        Command::Effect { name, what, seconds, power } => Ok(vec![Answer::Effect { to: find(&name)?.id, what, seconds, power, by: who.id }]),
+        Command::EndEffect { name, what } => Ok(vec![Answer::EndEffect { to: find(&name)?.id, what, by: who.id }]),
+        Command::Spawnpoint { name, at } => {
+            let at = at.map(|(x, y, z)| run.block(x, y, z)).transpose()?;
+            if at.is_some_and(|p| !crate::world::in_border(crate::world::key_of(p.x, p.z))) {
+                return Err("That's past the edge of the world.".into());
+            }
+            Ok(vec![Answer::Spawnpoint { to: find(&name)?.id, at, by: who.id }])
+        }
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),
         Command::Fly { name, on } if name.is_empty() || own.is_some_and(|p| named(here, &name).is_some_and(|n| n.id == p.id)) => {

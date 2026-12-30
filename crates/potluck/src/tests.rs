@@ -8119,6 +8119,114 @@ fn undo_puts_right_what_commands_gave_and_took() {
     }
 }
 
+/// `/effect` does what creations' own perks do, for a time, and `/spawnpoint`
+/// says where someone wakes until they lie in a bed; `/undo` puts both back.
+#[test]
+fn effects_and_spawn_points_last_as_long_as_they_say() {
+    use crate::player::Me;
+    use crate::script::Scripts;
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(Me::default());
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    let undo = |app: &mut App, what: &str| {
+        let shown = type_command(app, &format!("/undo {what}"));
+        (shown[0].clone(), type_command(app, "/undo confirm")[0].clone())
+    };
+    // the host's own player is here once the world's gone on a little
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    app.world_mut().resource_mut::<Scripts>().set_pockets(me, true, &[], 0, None);
+    let t = Instant::now();
+    while !app.world().resource::<Scripts>().shared.lock().unwrap().names.contains_key(&me) && t.elapsed() < Duration::from_secs(10) {
+        app.update();
+    }
+    let haste = |app: &mut App| {
+        app.update();
+        app.world().resource::<Me>().haste
+    };
+    assert_eq!(haste(&mut app), 1.0);
+    assert_eq!(type_command(&mut app, "/effect give Ken haste 60 2"), ["Gave Ken Haste 2 for 1:00."]);
+    assert_eq!(haste(&mut app), 2.0);
+    assert!(app.world().resource::<Me>().pieces.values().any(|p| p.text.starts_with("Haste 2\n") && p.at == crate::script::EFFECT), "it's on the screen");
+    // a weaker one takes its place, and undoing gives the first back
+    let said = type_command(&mut app, "/effect give @s haste");
+    assert_eq!(said[0], "Gave Ken Haste for 0:30.");
+    assert!(said[1].starts_with("/undo "), "{said:?}");
+    assert_eq!(haste(&mut app), 1.5);
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.contains("sets Ken's haste to 2 for "), "{shown}");
+    assert!(done.starts_with("Set Ken's haste to 2 for "), "{done}");
+    assert_eq!(haste(&mut app), 2.0);
+    // a perk, and all of them ended at once
+    type_command(&mut app, "/effect give Ken night_sight 1000 4");
+    app.update();
+    assert_eq!(app.world().resource::<Me>().perks[0], 4.0);
+    assert_eq!(type_command(&mut app, "/effect clear")[0], "Ended Ken's night sight, haste.");
+    assert_eq!(haste(&mut app), 1.0);
+    assert_eq!(app.world().resource::<Me>().perks[0], 0.0);
+    assert!(!app.world().resource::<Me>().pieces.keys().any(|k| k.0.starts_with(crate::commands::players::FROM)));
+    assert_eq!(type_command(&mut app, "/effect clear Ken luck"), ["Ken has no luck from a command."]);
+    undo(&mut app, "last");
+    assert_eq!(haste(&mut app), 2.0);
+    // they run out
+    {
+        let s = app.world().resource::<Scripts>();
+        let mut sh = s.shared.lock().unwrap();
+        sh.ui.time += 2000.0;
+        sh.run_effects();
+        assert!(sh.effects.is_empty() && sh.perks.is_empty());
+    }
+    assert_eq!(haste(&mut app), 1.0);
+
+    // where they wake
+    let wake = |app: &mut App| {
+        app.update();
+        app.world().resource::<Me>().wake
+    };
+    assert_eq!(wake(&mut app), None);
+    let (x, z) = (150, 150);
+    let y = app.world().resource::<crate::world::Voxels>().top(x, z) + 1;
+    let said = type_command(&mut app, &format!("/spawnpoint Ken {x} {y} {z}"));
+    assert_eq!(said, [format!("Ken wakes at {x}, {y}, {z} after a fall now.")]);
+    let at = wake(&mut app).unwrap();
+    assert_eq!(at.floor().as_ivec3(), IVec3::new(x, y, z));
+    assert!(type_command(&mut app, &format!("/spawnpoint Ken {x} {y} {z}"))[0].contains("already"));
+    assert!(type_command(&mut app, "/spawnpoint Ken 9999999 60 0")[0].contains("past the edge"));
+    // and that's where a fall ends
+    app.init_resource::<crate::input::Controls>().init_resource::<crate::ui::Focus>();
+    app.world_mut().resource_mut::<Me>().health = 0.0;
+    app.world_mut().run_system_once(crate::player::walk).unwrap();
+    assert!(app.world().resource::<Me>().pos.distance(at) < 0.1);
+    assert!(app.world().resource::<crate::ui::Toasts>().0.iter().any(|(t, _)| t.contains("Back to your spawn point.")));
+    // kept with the world, by name
+    let kept = serde_json::to_string(&app.world().resource::<Scripts>().shared.lock().unwrap().store).unwrap();
+    assert_eq!(serde_json::from_str::<crate::script::Store>(&kept).unwrap().wakes["Ken"], at.to_array());
+    assert!(type_command(&mut app, "/spawnpoint Ken reset")[0].contains("by a bed or at the start"));
+    assert_eq!(wake(&mut app), None);
+    let (shown, _) = undo(&mut app, "last");
+    assert!(shown.contains(&format!("sets Ken's spawn point to {x}, {y}, {z}")), "{shown}");
+    assert_eq!(wake(&mut app), Some(at));
+    // a bed since then is their own doing, and stays unless it's forced
+    app.world_mut().resource_mut::<Scripts>().slept(me);
+    assert_eq!(wake(&mut app), None);
+    let id = shown.split(' ').nth(2).unwrap().parse::<u64>().unwrap() + 2;
+    let (shown, done) = undo(&mut app, &id.to_string());
+    assert!(shown.contains("1 changed since"), "{shown}");
+    assert!(done.contains("1 changed since, and stayed"), "{done}");
+
+    // in creative there's nothing for them to do
+    app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
+    app.world_mut().resource_mut::<Scripts>().set_pockets(me, false, &[], u32::MAX, None);
+    assert!(type_command(&mut app, "/effect give Ken luck")[0].starts_with("Ken is in creative"));
+    // and every effect has a picture
+    for (name, icon) in crate::commands::players::EFFECTS {
+        assert!(crate::items::by_name(icon).is_some(), "{name}: {icon}");
+    }
+}
+
 /// `/fill` and `/setblock` change what they say, and `/undo` gives back the
 /// same world, byte for byte, signs and doors and all; and an undo can be
 /// undone too.
@@ -8251,7 +8359,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, &|_, _| None, Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, (&|_, _| None, &|_, _| None), Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
@@ -15969,6 +16077,9 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
             "RULE" => "pvp",
             "LEVEL" => "hard",
             "AMOUNT" => "10",
+            "EFFECT" => "haste",
+            "SECONDS" => "60",
+            "POWER" => "2",
             "ID" => "1",
             "BY" => "by=Cy",
             "BLOCK" | "OLD" => "Stone",
@@ -16357,7 +16468,7 @@ fn a_younger_players_words_go_only_to_friends_whatever_the_command() {
     ];
     // and those that take none
     let wordless = [
-        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "clear", "xp", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "time", "weather", "season", "ai",
+        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "clear", "xp", "effect", "spawnpoint", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "time", "weather", "season", "ai",
     ];
     let named: Vec<&str> = lines.iter().map(|l| l[1..].split(' ').next().unwrap()).chain(wordless).collect();
     for c in crate::commands::list() {

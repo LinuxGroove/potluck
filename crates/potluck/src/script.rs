@@ -570,6 +570,10 @@ pub struct GameShared {
     pub might: BTreeMap<(u32, String), f32>,
     /// Players whose XP changed since the host last looked.
     pub xp_changed: BTreeSet<u32>,
+    /// Players whose place to wake changed since the host last looked.
+    pub wakes_changed: BTreeSet<u32>,
+    /// What `/effect` gave each player here: (player, effect).
+    pub effects: BTreeMap<(u32, &'static str), crate::commands::players::Effect>,
     /// Players whose goals changed since the host last looked.
     pub goals_changed: BTreeSet<u32>,
     /// What each creation may still give each player (`world.reward`): the
@@ -858,7 +862,7 @@ pub struct UiState {
     /// Players who just arrived, to be shown what's up for everyone.
     joined: Vec<u32>,
     next_ask: u32,
-    time: f64,
+    pub time: f64,
 }
 
 impl UiState {
@@ -978,6 +982,9 @@ pub struct Store {
     /// Each player's XP, by name (`world.reward`, world 0.22).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub xp: BTreeMap<String, u32>,
+    /// Where each player wakes after a fall, by name (`/spawnpoint`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wakes: BTreeMap<String, [f32; 3]>,
     /// The goals each player has done, by name (`world.achieve`, world 0.36),
     /// each as its creation and its own id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -6378,17 +6385,21 @@ impl Scripts {
                 sh.perks_changed.remove(&p.id);
                 sh.xp_left.retain(|k, _| k.0 != p.id);
                 sh.xp_changed.remove(&p.id);
+                sh.wakes_changed.remove(&p.id);
+                sh.effects.retain(|k, _| k.0 != p.id);
                 sh.goals_changed.remove(&p.id);
             }
             for p in &joined {
                 sh.names.insert(p.id, p.name.clone());
                 // their XP from before, if they've played here
                 sh.xp_changed.insert(p.id);
+                sh.wakes_changed.insert(p.id);
                 sh.goals_changed.insert(p.id);
                 sh.stages.tell(p.id);
             }
             sh.ui.joined.extend(joined.iter().map(|p| p.id));
             sh.ui.time = time;
+            sh.run_effects();
         }
         self.behaving.retain(|i, _| herd.bodies.contains_key(i));
         self.fly_shots(voxels, herd, &players, time, step);

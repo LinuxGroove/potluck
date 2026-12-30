@@ -272,6 +272,9 @@ impl Hands<'_> {
             Answer::Give { to, thing, n, by } => self.give(to, thing, n, by),
             Answer::Clear { to, thing, n, by } => self.clear(to, thing, n, by),
             Answer::Xp { to, how, by } => self.xp(to, how, by),
+            Answer::Effect { to, what, seconds, power, by } => self.effect(to, what, seconds, power, by),
+            Answer::EndEffect { to, what, by } => self.end_effect(to, what, by),
+            Answer::Spawnpoint { to, at, by } => self.spawnpoint(to, at, by),
             Answer::Time { who, how } => {
                 let text = match how {
                     TimeHow::Query => format!("The time is {} of {}.", super::ticks_of(self.clock.time), DAY_TICKS as u32),
@@ -334,7 +337,7 @@ impl Hands<'_> {
             Answer::Undo { by, which } => {
                 use super::undo::{confirm, show, Which, MAX_WORK};
                 let said = if which != Which::Confirm {
-                    show(self.log, self.voxels, self.set(), &|who, thing| self.has(who, thing), which, self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), (&|who, thing| self.has(who, thing), &|who, what| self.is(who, what)), which, self.now).map(|(shown, text)| {
                         self.chat.undoing.insert(by, shown);
                         self.tell(by, text);
                     })
@@ -346,7 +349,9 @@ impl Hands<'_> {
                     confirm(self.log, self.chat.undoing.remove(&by), self.set(), self.now).and_then(|back| {
                         self.put_settings(back.set)?;
                         self.put_moved(by, &back.moved);
-                        (self.jobs, self.undid, self.beside.stayed) = (back.jobs, back.undid, back.stayed);
+                        self.beside.stayed = back.stayed;
+                        self.put_kept(by, &back.kept, back.force);
+                        (self.jobs, self.undid) = (back.jobs, back.undid);
                         Ok(())
                     })
                 };

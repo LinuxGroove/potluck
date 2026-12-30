@@ -1,0 +1,383 @@
+//! What a command sets about one player (`/effect`, `/spawnpoint`), and how
+//! `/undo` puts it back (docs/commands-plan.md, section 11).
+//!
+//! An effect is the same thing a creation's `world.perk`, `haste`, `might`,
+//! `healing` or `guard` gives, held under a name no creation can have
+//! (`FROM`), for a time. It goes when they leave, as a drink's does. Where
+//! someone wakes is kept with the world by their name (`Store::wakes`), and
+//! lying in a bed takes its place.
+
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use super::{Done, Hands};
+use crate::script::{GameShared, Piece, Scripts, EFFECT, PERKS};
+
+/// Who effects from commands are kept under, beside creations' own.
+pub const FROM: &str = "/effect";
+/// What `/undo` calls where someone wakes, beside the effects' names.
+pub const SPAWNPOINT: &str = "spawnpoint";
+/// How strong an effect may be.
+pub const MAX_POWER: i64 = 4;
+/// How long an effect lasts when nobody says, and the most it may, in seconds.
+pub const USUAL: f32 = 30.0;
+pub const MAX_SECONDS: i64 = 1_000_000;
+
+/// Every effect, and the block or item it's shown as.
+pub const EFFECTS: [(&str, &str); 12] = [
+    ("night_sight", "Lantern"),
+    ("leap", "Feather"),
+    ("gills", "Kelp"),
+    ("feather", "Feather"),
+    ("fireproof", "Ember"),
+    ("luck", "Clover"),
+    ("stride", "Leather boots"),
+    ("warm", "Campfire"),
+    ("haste", "Iron pickaxe"),
+    ("strength", "Iron sword"),
+    ("healing", "Apple"),
+    ("guard", "Shield"),
+];
+
+/// Their names, for the command to read.
+pub const NAMES: [&str; EFFECTS.len()] = {
+    let mut names = [""; EFFECTS.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = EFFECTS[i].0;
+        i += 1;
+    }
+    names
+};
+
+/// "Night sight 2".
+fn title(name: &str, power: u8) -> String {
+    let name = name.replace('_', " ");
+    let first = name[..1].to_uppercase();
+    format!("{first}{}{}", &name[1..], if power > 1 { format!(" {power}") } else { String::new() })
+}
+
+/// "1:05", or with hours "2:01:05".
+fn clock(seconds: f32) -> String {
+    let s = seconds.ceil().max(0.0) as u32;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+/// An effect a command gave.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    pub power: u8,
+    /// When it's over, by `UiState::time`.
+    pub until: f64,
+}
+
+impl GameShared {
+    /// Gives a player an effect, in place of the one like it they had, or
+    /// takes it away.
+    fn put_effect(&mut self, player: u32, name: &'static str, effect: Option<Effect>) {
+        match effect {
+            Some(e) => self.effects.insert((player, name), e),
+            None => self.effects.remove(&(player, name)),
+        };
+        let power = effect.map(|e| e.power as f32);
+        let key = (player, FROM.to_string());
+        let mut put = |all: &mut std::collections::BTreeMap<(u32, String), f32>, how: fn(f32) -> f32| match power {
+            Some(p) => all.insert(key.clone(), how(p)),
+            None => all.remove(&key),
+        };
+        match name {
+            "haste" => {
+                put(&mut self.haste, |p| 1.0 + 0.5 * p);
+                self.haste_changed.insert(player);
+            }
+            "strength" => {
+                put(&mut self.might, |p| 1.0 + 0.5 * p);
+            }
+            "healing" => {
+                put(&mut self.healing, |p| 1.0 + 0.75 * p);
+                self.healing_changed.insert(player);
+            }
+            // a share off every hurt
+            "guard" => {
+                put(&mut self.guard, |p| 1.0 - 0.2 * p);
+            }
+            perk => {
+                let Some(i) = PERKS.iter().position(|p| *p == perk) else { return };
+                let key = (player, FROM.to_string(), i);
+                match power {
+                    Some(p) => self.perks.insert(key, p),
+                    None => self.perks.remove(&key),
+                };
+                self.perks_changed.insert(player);
+            }
+        }
+        self.show_effect(player, name);
+    }
+
+    /// The line by its picture, and how long is left.
+    fn show_effect(&mut self, player: u32, name: &'static str) {
+        let icon = EFFECTS.iter().find(|e| e.0 == name).map(|e| e.1.to_string());
+        let piece = self.effects.get(&(player, name)).map(|e| Piece { text: format!("{}\n{}", title(name, e.power), clock((e.until - self.ui.time) as f32)), at: EFFECT.into(), meter: None, icon, food: None });
+        // each stands for itself, so all of them may be up at once
+        let _ = self.ui.set_piece(Some(player), &format!("{FROM}/{name}"), name, piece);
+    }
+
+    /// Takes away the effects that are over, and counts the others down.
+    pub fn run_effects(&mut self) {
+        let now = self.ui.time;
+        for ((player, name), e) in self.effects.clone() {
+            if e.until <= now {
+                self.put_effect(player, name, None);
+            } else {
+                self.show_effect(player, name);
+            }
+        }
+    }
+
+    /// Nobody has any, as a world starts.
+    pub fn end_effects(&mut self) {
+        for (player, name) in self.effects.keys().copied().collect::<Vec<_>>() {
+            self.put_effect(player, name, None);
+        }
+    }
+
+    /// Where a player wakes, by their name.
+    fn wake_of(&self, who: &str) -> Option<[f32; 3]> {
+        self.store.wakes.get(who).copied()
+    }
+
+    fn put_wake(&mut self, who: &str, at: Option<[f32; 3]>) {
+        match at {
+            Some(at) => self.store.wakes.insert(who.to_string(), at),
+            None => self.store.wakes.remove(who),
+        };
+        self.store.dirty = true;
+        let here: Vec<u32> = self.names.iter().filter(|(_, n)| *n == who).map(|(id, _)| *id).collect();
+        self.wakes_changed.extend(here);
+    }
+}
+
+impl Scripts {
+    /// Where each player wakes, for those it changed for (or who just came).
+    pub fn wake_changes(&mut self) -> Vec<(u32, Option<[f32; 3]>)> {
+        let mut sh = self.shared.lock().unwrap();
+        let changed = std::mem::take(&mut sh.wakes_changed);
+        changed.into_iter().filter_map(|pid| sh.names.get(&pid).map(|n| (pid, sh.wake_of(n)))).collect()
+    }
+
+    /// Someone lay down in a bed: they wake there now.
+    pub fn slept(&mut self, player: u32) {
+        let mut sh = self.shared.lock().unwrap();
+        if let Some(who) = sh.names.get(&player).cloned().filter(|n| sh.store.wakes.contains_key(n)) {
+            sh.put_wake(&who, None);
+        }
+    }
+}
+
+// ---------- undoing it ----------
+
+/// How something about a player is.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Is {
+    /// No effect, or they wake by their bed or at the start.
+    Unset,
+    Wakes([f32; 3]),
+    Has { power: u8, seconds: f32 },
+}
+
+impl Is {
+    /// Whether this is still what a command left: an effect's time runs on.
+    fn still(&self, left: &Is) -> bool {
+        match (self, left) {
+            (Is::Has { power: a, seconds: s }, Is::Has { power: b, seconds: t }) => a == b && *s <= t + 1.0,
+            _ => self == left,
+        }
+    }
+}
+
+/// One thing a command set about a player.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Kept {
+    /// Whose, by the name the world keeps their things under.
+    pub who: String,
+    /// `SPAWNPOINT`, or an effect.
+    pub what: String,
+    pub was: Is,
+    pub now: Is,
+}
+
+impl Kept {
+    /// "Kaden's haste to 2 for 0:40"
+    fn said(&self) -> String {
+        let Kept { who, what, .. } = self;
+        match self.now {
+            Is::Unset if what == SPAWNPOINT => format!("{who}'s spawn point to their bed or the start"),
+            Is::Unset => format!("{who}'s {} to none", what.replace('_', " ")),
+            Is::Wakes(p) => format!("{who}'s spawn point to {}", spot(p)),
+            Is::Has { power, seconds } => format!("{who}'s {} to {power} for {}", what.replace('_', " "), clock(seconds)),
+        }
+    }
+}
+
+fn spot(p: [f32; 3]) -> String {
+    p.map(|n| (n.floor() as i32).to_string()).join(", ")
+}
+
+/// "sets Kaden's haste to none, ..." for `/undo` to say, or "set ...".
+pub fn said(all: &[Kept], verb: &str) -> Vec<String> {
+    const MOST: usize = 6;
+    let mut out: Vec<String> = all.iter().take(MOST).map(|k| format!("{verb} {}", k.said())).collect();
+    if all.len() > MOST {
+        out.push(format!("{} more like that", all.len() - MOST));
+    }
+    out
+}
+
+/// What undoing all of these comes to, the newest first, how many have
+/// changed since and stay (none with `force`), and what can't be done. `is`
+/// is how one is now, or None for someone who has to be here.
+pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool) -> (Vec<Kept>, u32, Vec<String>) {
+    let (mut out, mut stay, mut why): (Vec<Kept>, u32, Vec<String>) = (vec![], 0, vec![]);
+    for k in all {
+        let i = match out.iter().position(|o| o.who == k.who && o.what == k.what) {
+            Some(i) => i,
+            None => {
+                let Some(is) = is(&k.who, &k.what) else {
+                    let word = format!("{} isn't here, and effects go when they do.", k.who);
+                    if !why.contains(&word) {
+                        why.push(word);
+                    }
+                    continue;
+                };
+                out.push(Kept { was: is, now: is, ..k.clone() });
+                out.len() - 1
+            }
+        };
+        if force || out[i].now.still(&k.now) {
+            out[i].now = k.was;
+        } else {
+            stay += 1;
+        }
+    }
+    out.retain(|k| k.was != k.now);
+    (out, stay, why)
+}
+
+impl Hands<'_> {
+    /// Who's here by the name the world keeps their things under.
+    fn here_as(&self, who: &str) -> Option<u32> {
+        self.here.iter().find(|p| p.id != crate::chat::CONSOLE && p.name == who).map(|p| p.id)
+    }
+
+    /// How something about someone is now (see `back`).
+    pub fn is(&self, who: &str, what: &str) -> Option<Is> {
+        let sh = self.scripts.shared.lock().unwrap();
+        if what == SPAWNPOINT {
+            return Some(sh.wake_of(who).map_or(Is::Unset, Is::Wakes));
+        }
+        let id = self.here_as(who)?;
+        let e = NAMES.iter().find(|n| **n == what).and_then(|n| sh.effects.get(&(id, *n)));
+        Some(e.map_or(Is::Unset, |e| Is::Has { power: e.power, seconds: (e.until - sh.ui.time) as f32 }))
+    }
+
+    /// Sets one, and notes how it was.
+    fn put(&mut self, who: &str, what: &str, now: Is) {
+        let Some(was) = self.is(who, what) else { return };
+        {
+            let mut sh = self.scripts.shared.lock().unwrap();
+            let name = NAMES.iter().find(|n| **n == what);
+            match (now, name, self.here_as(who)) {
+                (Is::Wakes(at), None, _) => sh.put_wake(who, Some(at)),
+                (Is::Unset, None, _) => sh.put_wake(who, None),
+                (Is::Unset, Some(n), Some(id)) => sh.put_effect(id, n, None),
+                (Is::Has { power, seconds }, Some(n), Some(id)) => {
+                    let until = sh.ui.time + seconds as f64;
+                    sh.put_effect(id, n, Some(Effect { power, until }));
+                }
+                _ => return,
+            }
+        }
+        self.beside.kept.push(Kept { who: who.into(), what: what.into(), was, now });
+    }
+
+    /// Puts back what commands set, as far as it goes, and tells whoever
+    /// it's about.
+    pub fn put_kept(&mut self, by: u32, all: &[Kept], force: bool) {
+        let (all, stay, why) = back(all, &|who, what| self.is(who, what), force);
+        self.beside.why.extend(why);
+        self.beside.stayed += stay;
+        let from = self.name(by);
+        for k in all {
+            self.put(&k.who, &k.what, k.now);
+            if let Some(id) = self.here_as(&k.who).filter(|id| *id != by) {
+                self.tell(id, format!("{from} set {}.", k.said()));
+            }
+        }
+    }
+
+    /// `/effect give`.
+    pub(super) fn effect(&mut self, to: u32, what: &'static str, seconds: f32, power: u8, by: u32) -> Done {
+        let who = self.name(to);
+        if !self.survival(to) {
+            self.tell(by, format!("{who} is in creative: effects are for survival."));
+            return Done::not();
+        }
+        self.put(&who, what, Is::Has { power, seconds });
+        let is = format!("{} for {}", title(what, power), clock(seconds));
+        if to != by {
+            let from = self.name(by);
+            self.tell(to, format!("{from} gave you {is}."));
+        }
+        self.tell(by, format!("Gave {who} {is}."));
+        Done::all(1)
+    }
+
+    /// `/effect clear`: one, or all that commands gave. A creation's own,
+    /// from a drink say, are its to end.
+    pub(super) fn end_effect(&mut self, to: u32, what: Option<&'static str>, by: u32) -> Done {
+        let who = self.name(to);
+        let has: Vec<&str> = NAMES.into_iter().filter(|n| what.is_none_or(|w| w == *n) && self.is(&who, n).is_some_and(|i| i != Is::Unset)).collect();
+        if has.is_empty() {
+            self.tell(by, format!("{who} has no {} from a command.", what.map_or("effects".into(), |w| w.replace('_', " "))));
+            return Done::not();
+        }
+        for n in &has {
+            self.put(&who, n, Is::Unset);
+        }
+        let gone = has.iter().map(|n| n.replace('_', " ")).collect::<Vec<_>>().join(", ");
+        if to != by {
+            let from = self.name(by);
+            self.tell(to, format!("{from} ended your {gone}."));
+        }
+        self.tell(by, format!("Ended {who}'s {gone}."));
+        Done::all(has.len() as u32)
+    }
+
+    /// `/spawnpoint`: where someone wakes after a fall, or (None) by their
+    /// bed or at the start again.
+    pub(super) fn spawnpoint(&mut self, to: u32, at: Option<IVec3>, by: u32) -> Done {
+        let who = self.name(to);
+        let now = match at {
+            Some(at) => {
+                self.voxels.ensure(crate::world::key_of(at.x, at.z));
+                Is::Wakes(crate::waypoints::landing(self.voxels, at.as_vec3(), true).to_array())
+            }
+            None => Is::Unset,
+        };
+        let is = match now {
+            Is::Wakes(p) => format!("at {}", spot(p)),
+            _ => "by a bed or at the start".into(),
+        };
+        if self.is(&who, SPAWNPOINT) == Some(now) {
+            self.tell(by, format!("{who} wakes {is} already."));
+            return Done::all(0);
+        }
+        self.put(&who, SPAWNPOINT, now);
+        if to != by {
+            let from = self.name(by);
+            self.tell(to, format!("{from} changed where you wake after a fall: {is}."));
+        }
+        self.tell(by, format!("{who} wakes {is} after a fall now."));
+        Done::all(1)
+    }
+}

@@ -774,7 +774,7 @@ pub fn run(
                                 // giving things is no harm to be reminded of
                                 if !kept {
                                     hands.tell(pid, "What it was couldn't be written down, so this can't be undone.");
-                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) {
+                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.kept.iter().any(|k| k.was != crate::commands::players::Is::Unset) {
                                     hands.tell(pid, format!("/undo {id} puts it back."));
                                 }
                                 log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });
