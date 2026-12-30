@@ -1022,7 +1022,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
                 Fill::Outline => undo::How::Outline,
                 Fill::Only(old) => undo::How::Only(named(&old)?),
             };
-            let place = |at: At| run.place(at.0, at.1, at.2).map(|p| p.floor().as_ivec3());
+            let place = |at: At| run.block(at.0, at.1, at.2);
             let a = place(from)?;
             let b = to.map_or(Ok(a), place)?;
             let (lo, hi) = (a.min(b), a.max(b));
@@ -1045,6 +1045,9 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         Command::Undo(undo::Which::By { since: Some(-1), .. }) => Err("since: expected a time like 30m, 2h or 3d.".into()),
         Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which }]),
         Command::Log(find) => {
+            if find.near.is_some() {
+                run.asks_from_here()?;
+            }
             Ok(vec![Answer::Log { who: who.id, find: find.look(run.at)? }])
         }
         Command::Passed(n) => Ok(vec![Answer::Tell { who: who.id, text: if n == 1 { "That's so.".into() } else { format!("That's so {n} times.") } }]),

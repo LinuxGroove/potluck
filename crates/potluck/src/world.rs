@@ -912,6 +912,11 @@ impl Voxels {
         Some(if secret { deep(self.seed, p.x, p.y, p.z) } else { b })
     }
 
+    /// What a command may say is at `p`: a Potluck developer's sees every ore.
+    pub fn told(&self, p: IVec3, staff: bool) -> Option<BlockId> {
+        if staff { self.known(p) } else { self.shown(p) }
+    }
+
     /// The ores in a column a player could see, for a guest who isn't told
     /// where the rest are.
     pub fn seen_ores(&self, k: IVec2) -> Vec<(IVec3, BlockId)> {

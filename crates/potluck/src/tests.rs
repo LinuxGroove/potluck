@@ -15469,7 +15469,11 @@ fn execute_runs_a_command_as_and_where_others_are() {
         ("/execute positioned 21 10 0 run heal @p", vec![4]),
         ("/execute positioned as Bo run heal @p", vec![3]),
         ("/execute as @a at @s if block ~ ~-1 ~ sandstone run heal @s", vec![2]),
-        ("/execute as @a at @s unless block ~ ~-1 ~ sandstone run heal @s", vec![1, 3, 4]),
+        // Cy, who's younger, isn't told apart from where they stand
+        ("/execute as @a at @s unless block ~ ~-1 ~ sandstone run heal @s", vec![1, 3]),
+        ("/execute as @a at @s unless entity @a[distance=1..10] run heal", vec![3]),
+        ("/execute at Cy if block 5 9 0 sandstone run heal", vec![1]),
+        ("/execute as Cy at Cy if entity Bo run heal @s", vec![4]),
         ("/execute as @a at @s if entity @a[distance=1..10] run heal", vec![1, 2]),
         ("/execute as @a run execute at @s if block ~ ~-1 ~ sandstone run heal Bo", vec![3]),
         ("/execute if entity Bo run heal", vec![1]),
@@ -15509,8 +15513,15 @@ fn execute_runs_a_command_as_and_where_others_are() {
     for line in ["/tp Cy 1 2 3", "/execute as Cy run tp 1 2 3", "/execute as Cy run tp Ken", "/execute at Cy run tp ~ ~ ~", "/execute at Cy positioned ~1 ~ ~ run tp Bo ~ ~ ~", "/execute positioned as Cy run tp ^ ^ ^", "/execute facing entity Cy run tp ^ ^ ^5"] {
         assert!(goes(line).unwrap_err().contains("can't teleport"), "{line}");
     }
+    // nor found by what's round them, or by which way they look
+    let from_cy = ["at Cy if block ~ ~-1 ~ stone", "at Cy unless block ~ ~-1 ~ stone", "positioned as Cy if entity @a[distance=..5]", "at Cy unless entity @a[distance=1..5]", "at Cy at @p run heal", "at Cy positioned ~5 ~ ~ if block ~ ~ ~ stone", "facing entity Cy if block ^ ^ ^5 stone", "rotated as Cy positioned ^ ^ ^10 if block ~ ~ ~ stone", "at Cy run heal @a[distance=..5]", "at Cy run log near=5", "at Cy run setblock ~ ~ ~ Stone", "positioned as Cy run fill ~ ~ ~ 1 2 3 Stone"];
+    for line in from_cy {
+        assert!(ask(1, CONSOLE, &format!("/execute {line}")).unwrap_err().contains("Where Cy is"), "{line}");
+    }
+    assert!(ask(1, CONSOLE, "/execute rotated as Cy run tp ^ ^ ^5").unwrap_err().contains("can't teleport"));
     // but the world's own host may
     assert!(ask(1, 1, "/execute at Cy run tp ~ ~ ~").is_ok());
+    assert!(ask(1, 1, "/execute at Cy if block ~ ~-1 ~ stone").is_ok());
 
     // it lends nobody anything: whoever typed it is who's asked about
     assert_eq!(ask(1, CONSOLE, "/execute as @a run op @s").unwrap_err(), "Only whoever owns this world can do that.");
@@ -15545,6 +15556,7 @@ fn a_hidden_ore_reads_as_rock_until_its_dug_out() {
     };
     let p = find(&w).expect("a buried ore");
     assert!(crate::blocks::is_opaque(w.shown(p).unwrap()));
+    assert_eq!((w.told(p, true), w.told(p, false)), (Some(w.at(p)), w.shown(p)), "a Potluck developer sees it");
     w.set(p + IVec3::Y, crate::blocks::AIR);
     assert_eq!(w.shown(p), Some(w.at(p)), "now anyone can see it");
 }
