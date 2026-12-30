@@ -256,7 +256,7 @@ fn write_the_website_catalogue_when_asked() {
             .into_iter()
             .map(|c| {
                 let lines: Vec<Value> = c.lines.iter().map(|l| json!({ "how": l.how, "what": l.what, "ops": l.gated })).collect();
-                json!({ "name": c.name, "also": c.also, "ops": c.gated, "cheat": c.cheat, "lines": lines })
+                json!({ "name": c.name, "also": c.also, "ops": c.gated, "staff": c.staff, "cheat": c.cheat, "lines": lines })
             })
             .collect::<Vec<_>>(),
         "dig_kinds": crate::sound::DIG_KINDS,

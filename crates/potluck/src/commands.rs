@@ -114,6 +114,8 @@ pub enum Command {
     Log(crate::cmdlog::Find),
     /// How one command is typed.
     HelpOf(String),
+    /// A Potluck developer's powers here, and why; or none.
+    Staff(Option<String>),
 }
 
 /// The most `/give` puts in at once.
@@ -209,6 +211,12 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         runs_it("playsound", "plays them a sound, or yourself")
             .then(end("SOUND", Kind::Named { all: SOUNDS.as_slice(), what: "one of the game's sounds" }, playsound).then(end("NAME", Players, playsound))),
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Players).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
+        // the market says who may (`Net::vouched`), never this world
+        word("staff")
+            .needs(Gate::Staff)
+            .about("a Potluck developer's: every command here for 30 minutes, saying why; or off again")
+            .then(word("on").then(end("REASON", Text, |a| Command::Staff(Some(a.text("REASON"))))))
+            .then(word("off").runs(|_| Command::Staff(None))),
         // looking changes nothing, so it works with cheats off
         word("log").needs(Gate::World).about("what's been run here, the newest first").runs(log as Does).then(end("FILTERS", LOG, log)),
         ops("time", "the time of day, by a word or in ticks (30s and 0.5d work too); a day is 24000 ticks, or 20 minutes")
@@ -266,6 +274,8 @@ pub struct Words<'a> {
     pub op: bool,
     /// It's this player's world.
     pub owner: bool,
+    /// The market says they're a Potluck developer.
+    pub staff: bool,
     /// The world has cheats.
     pub cheats: bool,
     /// `players` is everyone. A guest's game may not know them all.
@@ -278,6 +288,7 @@ impl Env for Words<'_> {
             Gate::Everyone => true,
             Gate::World => self.op,
             Gate::Owner => self.owner,
+            Gate::Staff => self.staff,
         }
     }
     fn cheats(&self) -> bool {
@@ -305,7 +316,7 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 
 /// The commands a player may type, and what each does, for `/help`.
 pub fn help(op: bool, owner: bool) -> Vec<Help> {
-    TREE.help(&Words { players: &[], op, owner, cheats: true, everyone: false })
+    TREE.help(&Words { players: &[], op, owner, staff: false, cheats: true, everyone: false })
 }
 
 /// Every command there is, for the website's field guide.
@@ -329,6 +340,8 @@ pub enum Do {
     Told { by: String, words: String },
     /// Words an op puts across this player's screen (PROTOCOL 94).
     Title(String),
+    /// A Potluck developer's powers here are on, or off (PROTOCOL 95).
+    Staff(bool),
 }
 
 /// What this game needs to do what the host said.
@@ -373,16 +386,26 @@ pub fn kept_line(survival: bool) -> &'static str {
 /// What a command's words are for the party alone: they go through the
 /// market, so this world's host never gets them.
 pub fn party(text: &str) -> Option<String> {
-    let w = Words { players: &[], op: false, owner: false, cheats: true, everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: false, cheats: true, everyone: false };
     match read(text, &w) {
         Some(Ok(Command::Party(words))) => Some(words),
         _ => None,
     }
 }
 
+/// Seconds between asking the market again while a developer's powers are
+/// on, so the host hears when they're taken away (`Net::VOUCHED_FOR`).
+pub const VOUCH_AGAIN: f64 = 15.0 * 60.0;
+
+/// Whether this needs the market's word that a Potluck developer typed it.
+pub fn asks_for_staff(text: &str) -> bool {
+    let w = Words { players: &[], op: false, owner: false, staff: true, cheats: true, everyone: false };
+    matches!(read(text, &w), Some(Ok(Command::Staff(Some(_)))))
+}
+
 /// Whether the answer to this may be a trip this game takes.
 pub fn asks_to_go(text: &str) -> bool {
-    let w = Words { players: &[], op: true, owner: false, cheats: true, everyone: false };
+    let w = Words { players: &[], op: true, owner: false, staff: false, cheats: true, everyone: false };
     matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
 }
 
@@ -401,6 +424,11 @@ pub fn own(what: Do, mut h: Here) {
             let n = h.me.stage.card.as_ref().map_or(1, |c| c.n.wrapping_add(1));
             h.me.stage.card = Some(crate::stage::Card { title, color: [255, 255, 255], seconds: 4.0, n, ..Default::default() });
             h.me.stage = std::mem::take(&mut h.me.stage).tidy();
+        }
+        Do::Staff(on) => {
+            h.chat.staff = on;
+            h.chat.vouch_at = h.now + VOUCH_AGAIN;
+            h.say(if on { "Potluck developer: every command here is yours for 30 minutes. Each one is in this world's log. /staff off ends it." } else { "You're not using a developer's powers here any more." });
         }
         Do::Spectate => {
             h.settings.spectator = true;
@@ -474,6 +502,10 @@ pub struct Player {
     pub quiet: bool,
     pub pos: Vec3,
     pub op: bool,
+    /// A Potluck developer who may be one here (the market said so just
+    /// now), and one who is: every command there is, until it runs out.
+    pub vouched: bool,
+    pub staff: bool,
     /// An AI player, and what it last said it's doing.
     pub ai: Option<String>,
     /// Playing survival.
@@ -488,6 +520,13 @@ pub struct Player {
     pub level: u32,
     /// What a trip goes by for them (`Net::trip_rules`).
     pub trips: (bool, bool),
+}
+
+impl Player {
+    /// They may use what isn't for everyone.
+    pub fn may_run(&self) -> bool {
+        self.op || self.staff
+    }
 }
 
 /// A command someone sent, and what the host knows to answer it.
@@ -518,6 +557,8 @@ pub enum Answer {
     Powers { who: u32, op: bool, kept: Option<bool> },
     /// What's in the command log, for them.
     Log { who: u32, find: crate::cmdlog::Look },
+    /// A Potluck developer's powers begin or end.
+    Staff { who: u32, on: bool },
     /// Someone's sent off.
     Kick { who: u32, by: u32, why: String },
     /// Someone here is kept out from now on.
@@ -655,8 +696,10 @@ pub struct Heard {
 /// Reads a line someone sent.
 pub fn hear(ask: &Asked) -> Option<Heard> {
     let players: Vec<String> = ask.here.iter().filter(|p| p.id != crate::chat::CONSOLE).map(|p| p.name.clone()).collect();
-    let op = ask.here.iter().any(|p| p.id == ask.who.id && p.op);
-    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: ask.owner == Some(ask.who.id), cheats: ask.cheats, everyone: true })? {
+    let own = ask.here.iter().find(|p| p.id == ask.who.id);
+    let (op, staff) = (own.is_some_and(Player::may_run), own.is_some_and(|p| p.staff));
+    let vouched = staff || own.is_some_and(|p| p.vouched);
+    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: staff || ask.owner == Some(ask.who.id), staff: vouched, cheats: ask.cheats || staff, everyone: true })? {
         Ok(r) => r,
         Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()) }),
     };
@@ -741,13 +784,15 @@ pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
 pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, String> {
     let Asked { who, here, owner, chat: allowed, now, .. } = ask;
     let own = here.iter().find(|p| p.id == who.id);
-    let op = own.is_some_and(|p| p.op);
+    let op = own.is_some_and(Player::may_run);
     let ops_only = |what: &str| if op { Ok(()) } else { Err(what.to_string()) };
     let find = |name: &str| whom(here, &who, name);
     // the console has no body to move or switch
     let me = || own.filter(|p| p.id != crate::chat::CONSOLE).ok_or_else(|| "The console isn't a player: name one.".to_string());
     // younger players go to and are sent to nobody but by the world's host
+    // (a Potluck developer too, whose powers are the owner's but for this)
     let host = owner == Some(who.id);
+    let owns = host || own.is_some_and(|p| p.staff);
     let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
     // only the host puts words in front of a younger player, as they get no private lines
     let readable = |p: &Player, hint: &str| if p.young && !host && p.id != who.id { Err(format!("You can't write to {}{hint}.", p.name)) } else { Ok(()) };
@@ -763,7 +808,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             Err("That's you.".to_string())
         } else if Some(p.id) == owner {
             Err(format!("It's {}'s world.", p.name))
-        } else if p.op && !host {
+        } else if p.may_run() && !owns {
             Err(format!("{} is an op: only whoever owns this world can send them off.", p.name))
         } else {
             Ok(())
@@ -826,7 +871,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             let own = me()?;
             match own.kept {
                 // an op the world keeps in a mode is kept in the other
-                Some(_) if op && !host => Ok(vec![Answer::Powers { who: who.id, op: true, kept: Some(survival) }]),
+                Some(_) if op && !host => Ok(vec![Answer::Powers { who: who.id, op: own.op, kept: Some(survival) }]),
                 Some(k) if k != survival => Err(kept_line(k).into()),
                 _ => Ok(vec![Answer::Own { who: who.id, what: Do::Mode { survival } }]),
             }
@@ -850,9 +895,9 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
             };
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
-        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: host, cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
         Command::HelpOf(name) => {
-            let w = Words { players: &[], op, owner: host, cheats: true, everyone: false };
+            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, everyone: false };
             let name = name.trim().trim_start_matches('/').to_lowercase();
             let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
             if lines.is_empty() {
@@ -869,6 +914,15 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
         }
         // the market carries it; only that it was used comes here
         Command::Party(_) => Ok(vec![]),
+        Command::Staff(on) => {
+            let own = me()?;
+            match on {
+                Some(why) if why.trim().is_empty() => Err("Say why: /staff on REASON.".into()),
+                Some(_) => Ok(vec![Answer::Staff { who: who.id, on: true }]),
+                None if !own.staff => Err("You're not using a developer's powers here.".into()),
+                None => Ok(vec![Answer::Staff { who: who.id, on: false }]),
+            }
+        }
         Command::Op(name) => {
             let them = find(&name)?;
             if them.op {
@@ -913,7 +967,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
         }
         Command::BanHandle(typed) => {
             let handle = handle_of(&typed)?;
-            Ok(vec![Answer::BanHandle { handle, by: who.id, host }])
+            Ok(vec![Answer::BanHandle { handle, by: who.id, host: owns }])
         }
         Command::Pardon(name) => Ok(vec![Answer::Pardon { who: name, by: who.id }]),
         Command::Allow { who: typed, on } => {
@@ -972,7 +1026,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, cmd: Command) -> Result<Vec<Answer>, 
         Command::Fly { name, on } => {
             ops_only("Only ops can change someone else's flying. /fly alone is yours.")?;
             let them = find(&name)?;
-            if them.op {
+            if them.may_run() {
                 return Err(format!("{} is an op, so can always fly.", them.name));
             }
             let now = them.fly;

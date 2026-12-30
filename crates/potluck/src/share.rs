@@ -68,6 +68,9 @@ pub enum Done {
     Merged { id: String, suggestion: i64, code: String, version: u32, files: BTreeMap<String, String> },
     /// A pass for joining a server, or None when the market couldn't give one.
     Pass { address: String, pass: Option<String> },
+    /// A pass that says whether they're a Potluck developer, for the world
+    /// they were in, and the command waiting for it.
+    Vouch { pass: Option<String>, world: String, line: String },
     /// What the market says of video creators (`video`).
     Video(crate::video::News),
     /// The market's server list.
@@ -1282,6 +1285,13 @@ impl ShareJobs {
             let said = ctx.market("POST", "/api/pass", Some(json!({ "server": address, "own_name": own }))).unwrap_or_default();
             let _ = tx.send(if said["own_name"] == true { Done::Video(crate::video::News::OwnName(address)) } else { Done::Pass { address, pass: said["pass"].as_str().map(|s| s.to_string()) } });
         });
+    }
+
+    /// The market's word on whether this player is a Potluck developer, on a
+    /// pass for the world they're in, and the `/staff on` waiting for it.
+    pub fn vouch(&self, who: &Who, world: &str, line: String) {
+        let world = world.to_string();
+        self.run(who, move |c| Done::Vouch { pass: c.market("POST", "/api/pass", Some(json!({ "server": world, "own_name": true, "staff": true }))).ok().and_then(|v| v["pass"].as_str().map(str::to_string)), world: world.clone(), line });
     }
 
     /// What the market says of this player as a video creator, after going

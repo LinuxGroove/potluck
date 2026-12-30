@@ -13,6 +13,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::time::Instant;
+
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 94;
+pub const PROTOCOL: u32 = 95;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -340,6 +342,9 @@ pub enum Msg {
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
     Chat(Vec<crate::chat::Line>),
+    /// The market's word that this player is a Potluck developer, before
+    /// their `/staff on` and now and then after (to the host, PROTOCOL 95).
+    Vouch { pass: String },
     /// A command a player typed, slash and all (to the host, PROTOCOL 91).
     Command(String),
     /// What a command the host heard does on your own game (from the host).
@@ -423,6 +428,11 @@ fn frame_world(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// How long a Potluck developer's powers last, and how long the market's
+/// word that they are one holds: their game asks again well before.
+const STAFF_FOR: Duration = Duration::from_secs(30 * 60);
+const VOUCHED_FOR: Duration = Duration::from_secs(20 * 60);
+
 /// How to open a world to others.
 pub struct HostOptions {
     pub name: String,
@@ -475,6 +485,10 @@ pub struct Remote {
     pub link: Option<Link>,
     /// An op here (the host's): on the server's list, or made one by an op.
     pub op: bool,
+    /// When the market last said they're a Potluck developer, and until
+    /// when their powers are on here.
+    pub vouched: Option<Instant>,
+    pub staff: Option<Instant>,
     /// The mode the world keeps them in (Some(true) survival), if it does.
     pub kept: Option<bool>,
     /// A mini game has them watching (`arena.mode`): they change nothing,
@@ -529,6 +543,11 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// An op here, or a Potluck developer whose powers are on.
+    pub fn powers(&self) -> bool {
+        self.op || self.staff.is_some()
+    }
+
     /// The look others see: a game's uniform over their own.
     pub fn wearing(&self) -> Option<crate::skins::SkinId> {
         match (&self.dress, &self.skin) {
@@ -582,7 +601,7 @@ impl Remote {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -646,6 +665,9 @@ pub struct ClientNet {
     /// When this world let us in, for how long its name stays on screen.
     welcomed_at: Option<crate::time::Instant>,
     pub addr: String,
+    /// The same as passes name it (`p2p:<the host's key>` for one shared
+    /// from home).
+    pass_for: String,
     /// Everyone in the world, as the host last said.
     pub roster: Vec<String>,
     /// What the world lets players do, from its welcome.
@@ -801,6 +823,7 @@ impl ClientNet {
             welcomed: false,
             welcomed_at: None,
             addr: addr.to_string(),
+            pass_for: addr.to_string(),
             roster: vec![],
             teleport: true,
             chat: true,
@@ -970,6 +993,7 @@ impl Net {
         c.told = self.skin.clone();
         c.told_name = name.to_string();
         c.p2p = true;
+        c.pass_for = format!("p2p:{host_key}");
         self.role = Role::Client(c);
         Ok(())
     }
@@ -1557,7 +1581,7 @@ pub fn host_net(
                     let _ = out.send(frame_msg(&Msg::Sky(scripts.sky())));
                     // and what they may do here, when it's more than most
                     if p.op || p.kept.is_some() {
-                        let _ = out.send(frame_msg(&Msg::Powers { op: p.op, kept: p.kept }));
+                        let _ = out.send(frame_msg(&Msg::Powers { op: p.powers(), kept: p.kept }));
                     }
                     p.welcomed = true;
                     // where they first say they are is taken, however far from the start
@@ -1765,6 +1789,11 @@ pub fn host_net(
                                 h.says.push((id, say));
                             }
                         }
+                    }
+                }
+                Msg::Vouch { pass } => {
+                    if let Some(why) = net.vouch_for(id, &pass) {
+                        net.tell(id, &format!("A developer's powers don't work here: {why}."));
                     }
                 }
                 Msg::Command(line) => {
@@ -2400,7 +2429,7 @@ impl Net {
     /// always is.
     pub fn op_of(&self, pid: u32) -> bool {
         match &self.role {
-            Role::Host(h) => self.cheats && (pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op)),
+            Role::Host(h) => self.cheats && pid == self.my_id || h.players.get(&pid).is_some_and(|p| self.cheats && p.op || p.staff.is_some()),
             Role::Solo => self.cheats && pid == self.my_id,
             Role::Client(_) => false,
         }
@@ -2470,6 +2499,7 @@ impl Net {
         if !to.is_finite() {
             return false;
         }
+        let op = p.powers();
         let (across, up, then) = &mut p.stride;
         let dt = (now - *then).clamp(0.0, 5.0) as f32;
         *then = now;
@@ -2483,8 +2513,8 @@ impl Net {
         if now < p.free_until || riding {
             return true;
         }
-        let teleport = p.op || if p.link.is_some() { p2p.unwrap_or(teleport_here) } else { teleport_here };
-        if jumped && teleport && (!survival || p.op || now - p.jumped_at >= SURVIVAL_JUMPS) {
+        let teleport = op || if p.link.is_some() { p2p.unwrap_or(teleport_here) } else { teleport_here };
+        if jumped && teleport && (!survival || op || now - p.jumped_at >= SURVIVAL_JUMPS) {
             p.jumped_at = now;
             return true;
         }
@@ -2591,7 +2621,7 @@ impl Net {
     pub fn may_bring(&self, pid: u32) -> bool {
         let Role::Host(h) = &self.role else { return false };
         let Some(p) = h.players.get(&pid).filter(|p| p.welcomed) else { return false };
-        if p.op {
+        if p.powers() {
             return true;
         }
         let rules = match (&p.link, &h.p2p) {
@@ -2619,7 +2649,7 @@ impl Net {
             for p in h.players.values_mut().filter(|p| p.welcomed && p.kept == was) {
                 p.kept = mode.kept();
                 if let Some(o) = &p.out {
-                    let _ = o.send(frame_msg(&Msg::Powers { op: p.op, kept: p.kept }));
+                    let _ = o.send(frame_msg(&Msg::Powers { op: p.powers(), kept: p.kept }));
                 }
             }
         }
@@ -2704,7 +2734,7 @@ impl Net {
                 let Some(o) = &p.out else { return };
                 if p.kept != kept {
                     p.kept = kept;
-                    let _ = o.send(frame_msg(&Msg::Powers { op: p.op, kept }));
+                    let _ = o.send(frame_msg(&Msg::Powers { op: p.powers(), kept }));
                 }
                 if p.watch != watch {
                     p.watch = watch;
@@ -2719,9 +2749,64 @@ impl Net {
             if let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) {
                 (p.op, p.kept) = (op, kept);
                 if let Some(o) = &p.out {
-                    let _ = o.send(frame_msg(&Msg::Powers { op, kept }));
+                    let _ = o.send(frame_msg(&Msg::Powers { op: p.powers(), kept }));
                 }
             }
+        }
+    }
+
+    /// Takes a pass a player here sent as the market's word that they're a
+    /// Potluck developer. One that doesn't say so ends their powers. Returns
+    /// why it couldn't be read.
+    fn vouch_for(&mut self, pid: u32, pass: &str) -> Option<&'static str> {
+        let Role::Host(h) = &mut self.role else { return None };
+        let p = h.players.get_mut(&pid).filter(|p| p.welcomed && !p.ai)?;
+        let rules = match (&p.link, &h.p2p) {
+            (Some(_), Some(p2p)) => &p2p.rules,
+            _ => &h.rules,
+        };
+        let said = if pass.len() < 2048 { rules.vouches(pass, p.handle.as_deref()) } else { Err("that isn't a pass") };
+        p.vouched = (said == Ok(true)).then(Instant::now);
+        said.err()
+    }
+
+    /// Whether the market said not long ago that a player here is a Potluck
+    /// developer.
+    pub fn vouched(&self, pid: u32) -> bool {
+        matches!(&self.role, Role::Host(h) if h.players.get(&pid).is_some_and(|p| p.vouched.is_some_and(|t| t.elapsed() < VOUCHED_FOR)))
+    }
+
+    /// A Potluck developer's powers begin or end, and their game hears it.
+    pub fn set_staff(&mut self, pid: u32, on: bool) {
+        let Role::Host(h) = &mut self.role else { return };
+        let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) else { return };
+        p.staff = on.then(|| Instant::now() + STAFF_FOR);
+        if let Some(o) = &p.out {
+            let _ = o.send(frame_msg(&Msg::Powers { op: p.powers(), kept: p.kept }));
+            let _ = o.send(frame_msg(&Msg::Do(crate::commands::Do::Staff(on))));
+        }
+    }
+
+    /// Ends the powers that ran out, or that the market hasn't stood by.
+    pub fn end_staff(&mut self) {
+        let Role::Host(h) = &self.role else { return };
+        let now = Instant::now();
+        let over: Vec<u32> = h.players.values().filter(|p| p.staff.is_some_and(|t| t <= now) || p.staff.is_some() && !self.vouched(p.id)).map(|p| p.id).collect();
+        for pid in over {
+            self.set_staff(pid, false);
+        }
+    }
+
+    /// Tells the host who this player is, by the market (a guest).
+    pub fn vouch(&self, pass: String) {
+        self.send_host(&Msg::Vouch { pass });
+    }
+
+    /// The world this game is in, as the market writes it on a pass for it.
+    pub fn pass_for(&self) -> Option<&str> {
+        match &self.role {
+            Role::Client(c) if c.welcomed => Some(&c.pass_for),
+            _ => None,
         }
     }
 
