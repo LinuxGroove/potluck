@@ -8196,6 +8196,7 @@ fn effects_and_spawn_points_last_as_long_as_they_say() {
     undo(&mut app, "last");
     assert_eq!(haste(&mut app), 2.0);
     // they run out
+    type_command(&mut app, "/effect give Ken luck 5");
     {
         let s = app.world().resource::<Scripts>();
         let mut sh = s.shared.lock().unwrap();
@@ -8204,6 +8205,10 @@ fn effects_and_spawn_points_last_as_long_as_they_say() {
         assert!(sh.effects.is_empty() && sh.perks.is_empty());
     }
     assert_eq!(haste(&mut app), 1.0);
+    // and one that has isn't something anybody changed
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.contains("puts nothing back. Ken's luck is as it was already."), "{shown}");
+    assert!(!shown.contains("changed since") && !done.contains("changed since"), "{shown} {done}");
 
     // where they wake
     let wake = |app: &mut App| {
@@ -8225,6 +8230,20 @@ fn effects_and_spawn_points_last_as_long_as_they_say() {
     app.world_mut().run_system_once(crate::player::walk).unwrap();
     assert!(app.world().resource::<Me>().pos.distance(at) < 0.1);
     assert!(app.world().resource::<crate::ui::Toasts>().0.iter().any(|(t, _)| t.contains("Back to your spawn point.")));
+    // but a mini game says where its own players come back
+    {
+        let mut lib = app.world_mut().resource_mut::<Library>();
+        lib.running.push("bedwars".into());
+        assert!(lib.minigame_running());
+    }
+    let there = at + Vec3::new(20.0, 30.0, 0.0);
+    {
+        let mut m = app.world_mut().resource_mut::<Me>();
+        (m.pos, m.health) = (there, 0.0);
+    }
+    app.world_mut().run_system_once(crate::player::walk).unwrap();
+    assert!(app.world().resource::<Me>().pos.distance(at) > 10.0);
+    app.world_mut().resource_mut::<Library>().running.retain(|r| r != "bedwars");
     // kept with the world, by name
     let kept = serde_json::to_string(&app.world().resource::<Scripts>().shared.lock().unwrap().store).unwrap();
     assert_eq!(serde_json::from_str::<crate::script::Store>(&kept).unwrap().wakes["Ken"], at.to_array());
@@ -8234,19 +8253,24 @@ fn effects_and_spawn_points_last_as_long_as_they_say() {
     assert!(shown.contains(&format!("sets Ken's spawn point to {x}, {y}, {z}")), "{shown}");
     assert_eq!(wake(&mut app), Some(at));
     // a bed since then is their own doing, and stays unless it's forced
+    type_command(&mut app, &format!("/spawnpoint Ken {} {y} {z}", x + 3));
+    assert_ne!(wake(&mut app), Some(at));
     app.world_mut().resource_mut::<Scripts>().slept(me);
     assert_eq!(wake(&mut app), None);
-    let id = shown.split(' ').nth(2).unwrap().parse::<u64>().unwrap() + 2;
-    let (shown, done) = undo(&mut app, &id.to_string());
+    let (shown, done) = undo(&mut app, "last");
     assert!(shown.contains("1 changed since"), "{shown}");
     assert!(done.contains("1 changed since, and stayed"), "{done}");
+    assert_eq!(wake(&mut app), None);
+    undo(&mut app, "last force");
+    assert_eq!(wake(&mut app), Some(at));
 
     // in creative there's nothing for them to do
     app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
     app.world_mut().resource_mut::<Scripts>().set_pockets(me, false, &[], u32::MAX, None);
     assert!(type_command(&mut app, "/effect give Ken luck")[0].starts_with("Ken is in creative"));
-    // and every effect has a picture
+    // and every effect has a picture, and does something
     for (name, icon) in crate::commands::players::EFFECTS {
+        assert!(["haste", "strength", "healing", "guard"].contains(&name) || crate::script::PERKS.contains(&name), "{name}");
         assert!(crate::items::by_name(icon).is_some(), "{name}: {icon}");
     }
 }

@@ -182,6 +182,8 @@ pub enum Is {
     /// No effect, or they wake by their bed or at the start.
     Unset,
     Wakes([f32; 3]),
+    /// An undo gives back the time that was left when the command took it,
+    /// however long ago that was: a mistake costs nobody their effect.
     Has { power: u8, seconds: f32 },
 }
 
@@ -253,7 +255,11 @@ pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool) ->
                 out.len() - 1
             }
         };
-        if force || out[i].now.still(&k.now) {
+        // an effect that's run out is already how undoing it would leave it
+        if out[i].now == k.was {
+            let what = k.what.replace('_', " ");
+            why.push(format!("{}'s {} is as it was already.", k.who, if k.what == SPAWNPOINT { "spawn point" } else { &what }));
+        } else if force || out[i].now.still(&k.now) {
             out[i].now = k.was;
         } else {
             stay += 1;
