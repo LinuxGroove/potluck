@@ -3387,7 +3387,7 @@ pub fn share_results(
                     None => toasts.push("The market couldn't be reached to say who you are."),
                 }
                 if !line.is_empty() {
-                    net.command(&line);
+                    net.command(&line, 0.0);
                 }
             }
             Done::Video(news) => crate::video::heard(news, &mut focus, &mut acts),

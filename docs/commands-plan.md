@@ -236,14 +236,22 @@ struct Context {
 |---|---|
 | `as`, `at` | Changes who it runs as; where and which way it runs |
 | `positioned`, `rotated`, `facing`, `anchored`, `align` | Changes one part of the place |
-| `in` | Changes the place: `home` or `dusk`. Other worlds on a server are other programs, so `/execute` can't reach them |
 | `if`, `unless` | `block`, `blocks`, `entity`, `score`, `data`, `function` |
 | `store result`, `store success` | Keeps the answer in a score or in data |
 | `run` | The command |
 
 **`as` changes who a command acts as, never whose permission it uses.** `/execute as @a run op @s` checks the person who typed it.
 
-The host knows which way a player is turned but not how far they look up or down, so `Msg::Command` also carries that.
+The host knows which way a player is turned but not how far they look up or down, so `Msg::Command` also carries that, for whoever typed it. Everyone else counts as looking level.
+
+**What came out of building it:**
+
+- There's no `in`. Home and the Long Dusk share one set of coordinates, so `positioned 20600 70 0` is there already. Other worlds on a server are other programs, so `/execute` can't reach them.
+- `^` works next to `~`: blocks left, up and ahead of the way you're turned. Without it `rotated`, `facing` and `anchored` would change nothing yet.
+- `/msg`, `/r` and `/p` can't go inside another command, so nobody writes in someone else's name and no private words end up in the log.
+- `@e`, `@n`, `type` and running as a creature come with `/summon` and `/kill` in phase 3, `if blocks` with `/clone`, and `if score`, `if data`, `if function` and `store` with what they read in phases 4 and 5.
+- Nothing is tested or looked for from where a younger player is, or by the way they look, but by the world's host: `if` would say where they are as surely as `/tp`.
+- One line comes to 1,000 commands at most, until functions bring budgets.
 
 ## 7. State
 

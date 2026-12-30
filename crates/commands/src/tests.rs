@@ -20,6 +20,9 @@ impl Env for Town {
     fn knows_everyone(&self) -> bool {
         self.all
     }
+    fn is_block(&self, name: &str) -> bool {
+        self.is_item(name) && name != "iron pickaxe"
+    }
     fn is_item(&self, name: &str) -> bool {
         ["stone", "stone bricks", "iron pickaxe"].contains(&name.to_lowercase().as_str())
     }
@@ -37,10 +40,18 @@ const ON: Kind = Kind::Choice(&[("on", &["true"]), ("off", &["false"])]);
 
 fn tree() -> Tree<&'static str> {
     Tree::new([
-        word("msg").or(&["w"]).about("only they see them").then(arg("NAME", Kind::Player).then(arg("words", Kind::Text).runs("msg"))),
+        word("msg").or(&["w"]).about("only they see them").then(arg("NAME", Kind::Player).then(arg("words", Kind::Text).runs("msg"))).alone(),
         word("give").needs(Gate::World).cheat().about("gives things").then(arg("NAME", Kind::Players).then(arg("ITEM", Kind::Item).runs("give").then(arg("N", COUNT).runs("give")))),
         word("tp").then(arg("X Y Z", Kind::Spot).runs("spot")).then(arg("X Z", Kind::Column).runs("column")).then(arg("NAME", Kind::Player).runs("to").then(arg("OTHER", Kind::Player).needs(Gate::World).runs("send"))),
         word("fly").about("fly, or land").runs("fly").then(arg("on|off", ON).runs("fly")).then(arg("NAME", Kind::Player).shown_to(Gate::World).runs("let").then(arg("on|off", ON).runs("let"))),
+        word("do")
+            .needs(Gate::World)
+            .about("step by step")
+            .typed("/do as NAME run COMMAND")
+            .then(word("as").then(arg("NAME", Kind::Players).steps("as").then(arg("on|off", ON).steps("as"))))
+            .then(word("at").then(arg("X Y Z", Kind::Spot).steps("at")))
+            .then(word("if").then(arg("X Y Z", Kind::Spot).then(arg("BLOCK", Kind::Block).steps("if").runs("if"))))
+            .then(word("run").before_any()),
     ])
 }
 
@@ -125,7 +136,7 @@ fn tab_finishes_offers_or_says_nothing() {
 #[test]
 fn any_line_at_all_is_safe_to_read() {
     let t = tree();
-    let bits = ["/", "give", "tp", "fly", "msg", "Ken", "Ken V", "Bo", "stone", "\"", "\"Ken V\"", "é", "~", "~1", "-3", "1e9", "on", " ", "  ", "\u{3000}", "🙂", "999", "NaN"];
+    let bits = ["/", "give", "do", "as", "at", "if", "run", "^", "^1", "@a", "tp", "fly", "msg", "Ken", "Ken V", "Bo", "stone", "\"", "\"Ken V\"", "é", "~", "~1", "-3", "1e9", "on", " ", "  ", "\u{3000}", "🙂", "999", "NaN"];
     let mut n = 7u64;
     for i in 0..20_000 {
         let e = Town { all: i % 3 != 0, cheats: i % 7 != 0, ..town(i % 2 == 0) };
@@ -185,7 +196,7 @@ fn a_failure_says_which_command_and_whether_it_was_for_everyone() {
 #[test]
 fn the_list_has_every_command_whoever_its_for() {
     let list = tree().list();
-    assert_eq!(list.iter().map(|l| l.name).collect::<Vec<_>>(), ["msg", "give", "tp", "fly"]);
+    assert_eq!(list.iter().map(|l| l.name).collect::<Vec<_>>(), ["msg", "give", "tp", "fly", "do"]);
     assert_eq!((list[0].also, list[0].gated, list[0].cheat), (&["w"][..], false, false));
     assert!(list[1].gated && list[1].cheat && list[1].lines[0].how == "/give NAME ITEM [N]");
     // with nothing said about it, it's still there with how to type it
@@ -219,4 +230,49 @@ fn a_selector_is_read_with_its_filters_and_only_for_ops() {
     assert_eq!(tab(&t, "/give @a[gamemode=su", &e), Tab::Text("/give @a[gamemode=survival".into()));
     assert_eq!(offers("/give @a[distance=..5,s", true), ["@a[distance=..5,sort="]);
     assert_eq!(offers("/give @a[gamemode=c", true), ["@a[gamemode=creative"]);
+}
+
+#[test]
+fn a_line_goes_step_by_step_to_a_whole_command() {
+    let (t, e) = (tree(), town(true));
+    let read = |l: &str| t.read(l, &e).unwrap();
+    let steps = |r: &Read<&'static str>| r.steps.iter().map(|(s, _)| *s).collect::<Vec<_>>();
+    let r = read("/do as Ken Stone at 1 2 3 as @a if ~ ~-1 ~ stone bricks run /give Bob stone 5");
+    assert_eq!(r.unwrap_err().to_string(), "Nobody called Bob is here.");
+    let r = read("/do as Ken Stone at 1 2 3 as @a if ~ ~-1 ~ stone bricks run give @a stone 5").unwrap();
+    assert_eq!((steps(&r), r.run, r.name, r.gated), (vec!["as", "at", "as", "if"], "give", "do", true));
+    // each step has its own arguments, and so has the command
+    assert_eq!((r.steps[0].1.text("NAME"), r.steps[3].1.text("BLOCK"), r.args.whole("N")), ("Ken Stone".into(), "stone bricks".into(), Some(5)));
+    assert!(matches!(r.steps[2].1.who("NAME"), Some(Value::Select(_))) && r.args.text("BLOCK").is_empty());
+    // a step may say more of itself before the next one
+    let r = read("/do as Ken off at 1 2 3 run fly").unwrap();
+    assert_eq!((steps(&r), r.steps[0].1.choice("on|off"), r.steps[0].1.text("NAME")), (vec!["as", "at"], Some("off"), "Ken".into()));
+    let how = t.list().pop().unwrap().lines;
+    assert!(how[0].how == "/do as NAME run COMMAND", "{how:?}");
+    // a test may end it, and one inside another is the same again
+    let r = read("/do as Ken if 1 2 3 stone").unwrap();
+    assert_eq!((steps(&r), r.run), (vec!["as"], "if"));
+    assert_eq!(steps(&read("/do as Ken run do at 1 2 3 run fly").unwrap()), ["as", "at"]);
+    // what's wrong says where, and how that command is typed
+    let why = |l: &str| read(l).unwrap_err();
+    assert_eq!(why("/do as Ken").why, Why::Short);
+    assert!(why("/do as Ken").to_string().contains("expected on, off, as, at, if or run"), "{}", why("/do as Ken"));
+    assert_eq!(why("/do as Ken run").to_string(), "COMMAND: expected a command. /do as NAME run COMMAND");
+    assert_eq!(why("/do as Ken run nope").to_string(), "There's no /nope. /help lists the commands.");
+    assert!(why("/do as Ken run give Ken V stone lots").to_string().ends_with("/give NAME ITEM [N]"));
+    assert_eq!(why("/do if 1 2 3 gold run fly").to_string(), "There's no block called gold.");
+    let f = why("/do as Ken run msg Bo a secret");
+    assert_eq!((f.why.clone(), f.at.start), (Why::Alone("msg"), 15));
+    // it lends nobody anything
+    assert_eq!(t.read("/do run fly", &town(false)).unwrap().unwrap_err().why, Why::NotAllowed(Gate::World));
+    assert_eq!(t.read("/do run give Ken stone", &Town { cheats: false, ..town(true) }).unwrap().unwrap_err().why, Why::NoCheats);
+    // ^ is three together
+    assert!(read("/tp ^ ^1 ^-5").is_ok());
+    assert!(read("/tp ^ ~ ~").is_err() && read("/tp ^ ^").is_err());
+    // Tab
+    let offers = |l: &str| candidates(&t, l, &e).1;
+    assert_eq!(offers("/do as Ken "), ["on", "off", "as", "at", "if", "run"]);
+    assert_eq!(offers("/do as Ken run "), ["give", "tp", "fly", "do"]);
+    assert_eq!(offers("/do as Ken run give Ken i"), ["Iron pickaxe"]);
+    assert_eq!(t.help(&e).last().unwrap().how, "/do as NAME run COMMAND");
 }

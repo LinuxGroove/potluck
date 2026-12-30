@@ -15,6 +15,7 @@
 //! message, going somewhere, switching to survival or creative.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::f32::consts::FRAC_PI_2;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -535,6 +536,7 @@ pub fn run(
     mut scripts: ResMut<crate::script::Scripts>,
     mut clock: ResMut<crate::render::Clock>,
     log: Res<crate::cmdlog::CommandLog>,
+    voxels: Res<crate::world::Voxels>,
 ) {
     let now = time.elapsed_secs_f64();
     // a new world starts its chat afresh
@@ -567,7 +569,7 @@ pub fn run(
                 }
             }
             for line in std::mem::take(&mut chat.commands) {
-                net.command(&line);
+                net.command(&line, me.as_ref().map_or(0.0, |m| m.pitch));
             }
             for line in net.take_chat() {
                 if muted || young && !line.for_young() {
@@ -597,22 +599,27 @@ pub fn run(
                 }
             }
             let mine = std::mem::take(&mut chat.commands);
-            let mut asked: Vec<(u32, String)> = if me.is_some() { mine.into_iter().map(|l| (net.my_id, l)).collect() } else { vec![] };
+            let mut asked: Vec<(u32, String, f32)> = me.as_ref().map(|m| mine.into_iter().map(|l| (net.my_id, l, m.pitch)).collect()).unwrap_or_default();
             asked.extend(net.take_commands());
             // the console runs them as the server's own player would, one a frame
             let console = if me.is_none() && !chat.console.is_empty() { Some(chat.console.remove(0)) } else { None };
             if let Some((_, line)) = &console {
-                asked.push((CONSOLE, if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) }));
+                asked.push((CONSOLE, if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) }, 0.0));
             }
             let toasts_before = toasts.0.len();
-            for (pid, line) in asked {
+            for (pid, line, pitch) in asked {
                 let console = pid == CONSOLE;
                 let owner = if console { Some(CONSOLE) } else { me.as_ref().map(|_| net.my_id) };
-                let here = everyone(&net, &scripts, me.as_deref().map(|m| (m, name.as_str(), settings.as_deref())), console);
+                let mut here = everyone(&net, &scripts, me.as_deref().map(|m| (m, name.as_str(), settings.as_deref())), console);
+                if let Some(p) = here.iter_mut().find(|p| p.id == pid && pitch.is_finite()) {
+                    p.way.1 = pitch.clamp(-FRAC_PI_2, FRAC_PI_2);
+                }
                 let line = tidy_command(&line);
                 let flood = if console { Ok(()) } else { chat.slow_command(pid, now) };
                 let sender = here.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
                 let who = Speaker { id: pid, name: &sender, young: if owner == Some(pid) { !console && young } else { net.young_of(pid) } };
+                // ores a server keeps to itself are no secret to a Potluck developer
+                let staff = here.iter().any(|p| p.id == pid && p.staff);
                 // what everyone may do isn't a cheat for a guest who's no op
                 let cheats = net.cheats || !here.iter().any(|p| p.id == pid && p.may_run());
                 let person = |id: u32| match here.iter().find(|p| p.id == id) {
@@ -620,7 +627,7 @@ pub fn run(
                     Some(p) if owner == Some(id) => crate::cmdlog::Person::owner(&p.name),
                     p => crate::cmdlog::Person::new(p.map_or("", |p| p.name.as_str()), net.handle_of(id).as_deref()),
                 };
-                let ask = crate::commands::Asked { who, text: &line, here: &here, owner, cheats, chat: allowed, now };
+                let ask = crate::commands::Asked { who, text: &line, here: &here, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));
@@ -743,7 +750,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
     let via = if ask.who.id == CONSOLE { "console" } else if me.is_some_and(|p| p.ai.is_some()) { "ai" } else if me.is_some_and(|p| p.staff) { crate::cmdlog::STAFF } else { "chat" };
     let pos = me.filter(|p| p.id != CONSOLE).map(|p| p.pos);
     let mut to: Vec<_> = heard.about.iter().map(|id| person(*id)).collect();
-    let sent = |to| Sent { by: person(ask.who.id), via, command: heard.name, gated: heard.gated, line, pos, to };
+    let sent = |to| Sent { by: person(ask.who.id), via, command: heard.name, gated: heard.gated, line: &line[..heard.keep], pos, to };
     // it can't change anything the log doesn't know of
     let unwritten = |e: std::io::Error| format!("The command log can't be written ({e}), so this waits until it can.");
     let cmds = match heard.what {
@@ -757,8 +764,8 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
     };
     let id = if heard.gated { Some(log.start(&sent(to.clone())).map_err(unwritten)?) } else { None };
     let (mut lines, mut refused) = (vec![], vec![]);
-    for cmd in cmds {
-        match crate::commands::decide(chat, ask, cmd) {
+    for (run, cmd) in cmds {
+        match crate::commands::decide(chat, ask, &run, cmd) {
             Ok(answers) => lines.push(answers),
             Err(why) => refused.push(why),
         }
@@ -797,13 +804,13 @@ fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::pla
             let (op, kept) = (p.op, net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
             let fly = net.op_of(p.id) || net.fly_of(p.id).unwrap_or(!survival);
-            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, op, vouched: net.vouched(p.id), staff: p.staff.is_some(), ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
+            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();
     if let Some((me, name, settings)) = me {
         let survival = settings.is_some_and(|s| s.survival);
         let young = settings.is_some_and(|s| s.young);
-        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
+        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, way: (me.yaw, 0.0), op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
     }
     if console {
         all.push(Player { id: CONSOLE, name: "Console".into(), op: true, ..Default::default() });
