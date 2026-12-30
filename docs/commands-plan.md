@@ -474,6 +474,9 @@ Several commands undone at once go newest first.
 - A command's blocks change over several frames, 3 ms of each at most, and its log entry ends when they're done.
 - What was there is kept in the world's `commands/undo/`, a file a command, for 30 days. When the world goes back to its last save, the files of the commands it lost go too.
 - Undoing an undo makes the first command stand again, and it can be undone again.
+- `/clone` has `masked` and `move`, and copies what signs say and shelves hold. An op without a developer's powers copies a hidden ore as the rock it looks like.
+- `/gamerule` and `/difficulty` are undone too, by the same `/undo`. A kept world keeps them as its Change page does, at once, so a crash that loses the blocks since the last save doesn't lose these, nor can `/undo` reach them after it. A server's last until it starts again, since `server.toml` is its owner's to write. Collaborative mode isn't a rule here: it decides who may bring code in, so it stays on the Change page. `command_feedback` waits for functions, which are what would need it.
+- An undo that finds everything changed since puts nothing back, and leaves the command standing, so `force` can still undo it.
 - A hidden ore that a `/fill` took is kept and put back, but never counted in what's said.
 
 **How it's noted.** While a command runs, the world holds its log number. `Voxels::set` already notes changes for mini game areas, and would note them here in the same way, as do pockets, scores, tags, data and creatures. A large `/fill` is packed by column. Changes a creation makes later *because* of a command (water flowing, fire spreading from `/setblock fire`) aren't linked to it.

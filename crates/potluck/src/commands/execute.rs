@@ -332,6 +332,8 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         | Command::AiFind(_)
         | Command::AiControl(_)
         | Command::Blocks { .. }
+        | Command::Clone { .. }
+        | Command::Setting { .. }
         | Command::Undo(_)
         | Command::Log(_)
         | Command::Help
