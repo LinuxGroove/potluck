@@ -25,7 +25,7 @@ pub struct Run {
     pub way: (f32, f32),
     /// `^` starts at the eyes, not the feet.
     eyes: bool,
-    /// It's where, or toward where, this younger or incognito player is, or
+    /// It's where, or toward where, this incognito player is, or
     /// the way they look: nobody is sent to a place that comes from it, and
     /// nothing is asked from there, as the answer would say where they are.
     pub hidden: Option<String>,
@@ -169,8 +169,8 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<&'a Play
 /// What a step makes of one run: none when a test stops it.
 fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
     let host = ask.owner == Some(ask.who.id);
-    // where a younger player is stays theirs, as with /tp, but for the host
-    let hidden = |p: &Player| (p.young && !host && p.id != ask.who.id).then(|| p.name.clone());
+    // where someone incognito is stays theirs, as with /tp, but for the host
+    let hidden = |p: &Player| (p.quiet && !host && p.id != ask.who.id).then(|| p.name.clone());
     let one = |r: Run| Ok(vec![r]);
     Ok(match s {
         Step::As(who) => those(who, &run, ask)?.into_iter().map(|p| Run { who: p.id, ..run.clone() }).collect(),
