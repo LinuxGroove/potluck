@@ -213,17 +213,26 @@ impl Words {
         Words { listed }
     }
 
-    /// The text with every listed word starred out, and a phrase's words
-    /// where they stand one apart.
+    /// The text with every listed word starred out, and phrases whose words
+    /// have only a little between them.
     pub fn mask(&self, text: &str) -> String {
         let mut chars: Vec<char> = text.chars().collect();
+        // an exclamation mark inside a word may stand for a letter ("sh!t")
+        // or end one ("wow!this"), so it's read both ways
+        if text.contains('!') {
+            self.star(&mut chars, true);
+        }
+        self.star(&mut chars, false);
+        chars.into_iter().collect()
+    }
+
+    fn star(&self, chars: &mut [char], marks: bool) {
         // where each word starts and ends
         let mut words: Vec<(usize, usize, Vec<(char, usize)>)> = vec![];
         let mut from = None;
         for i in 0..=chars.len() {
             let letter = |i: usize| chars.get(i).is_some_and(|c| c.is_alphanumeric() || "@$".contains(*c));
-            // an exclamation mark inside a word stands for a letter
-            let inside = letter(i) || from.is_some() && chars.get(i) == Some(&'!') && letter(i + 1);
+            let inside = letter(i) || marks && from.is_some() && chars.get(i) == Some(&'!') && letter(i + 1);
             match (inside, from) {
                 (true, None) => from = Some(i),
                 (false, Some(f)) => {
@@ -233,17 +242,21 @@ impl Words {
                 _ => {}
             }
         }
+        // a phrase goes on over up to three marks or spaces, but not past
+        // the end of a sentence or a comma
+        let near = |gap: &[char]| gap.len() <= 3 && !gap.windows(2).any(|g| ".,;:?!".contains(g[0]) && g[1].is_whitespace());
+        let mut hide = vec![];
         for at in 0..words.len() {
             for phrase in &self.listed {
                 let Some(said) = words.get(at..at + phrase.len()) else { continue };
-                if said.windows(2).all(|w| w[1].0 == w[0].1 + 1) && phrase.iter().zip(said).all(|(e, w)| e.is(&w.2)) {
-                    for (a, b, _) in said {
-                        chars[*a..*b].fill('*');
-                    }
+                if phrase.iter().zip(said).all(|(e, w)| e.is(&w.2)) && said.windows(2).all(|w| near(&chars[w[0].1..w[1].0])) {
+                    hide.extend(said.iter().map(|w| w.0..w.1));
                 }
             }
         }
-        chars.into_iter().collect()
+        for h in hide {
+            chars[h].fill('*');
+        }
     }
 }
 

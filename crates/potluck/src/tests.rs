@@ -7198,6 +7198,9 @@ fn chats_list_hides_words_and_phrases_and_nothing_the_game_says() {
         ("a blow job, Blow-Jobs", "a **** ***, ****-****"),
         ("they blow. Job done", "they blow. Job done"),
         ("sh!t! f u c k you", "****! * * * * you"),
+        ("f.u.c.k, blow  job, blow - job, hand...job", "*.*.*.*, ****  ***, **** - ***, ****...***"),
+        ("wow!ass Hi!Great fuck!you", "wow!*** Hi!Great ********"),
+        ("he is a jerk, off you go", "he is a jerk, off you go"),
         ("fuck", "****"),
         ("you asss, as I said", "you ****, as I said"),
         ("Bob has boobs and BOOOBS", "Bob has ***** and ******"),
@@ -7208,7 +7211,16 @@ fn chats_list_hides_words_and_phrases_and_nothing_the_game_says() {
         assert_eq!(words.mask(said), shown);
     }
     let list = crate::chat::Words::parse("=\n*\n# all\nBad Egg* # a phrase");
-    assert_eq!(list.mask("a bad eggs, bad  egg, bad"), "a *** ****, bad  egg, bad", "lines with no word hide nothing");
+    assert_eq!(list.mask("a bad eggs, bad  egg, bad"), "a *** ****, ***  ***, bad", "lines with no word hide nothing");
+    // everyday words that hold a listed one, start like one or fold near one
+    let everyday = "ace analog analysis analyst annals arsenal as assassin assemble assembly assess asset assign assist associate assume bass bob bobs \
+        booby boost brass bus button buttress canal circus class classic cockatoo cockpit cocktail compass cucumber cumin cumulus document dickens embarrass \
+        essay fagus flagship glass grape grass harass hello hoe hose Hitchcock Lancaster manual mass massive middlesex Moby molasses nudge pass passage passion \
+        peacock pension pest piston pistachio pistol prickly raccoon rapeseed rapid scrape scrap sextant shiitake shift ship shot sheet shut sixth slag snag spice spicy \
+        Sussex Essex Scunthorpe Penistone therapist title titan titanium tranquil trapeze unisex Uranus wagon wand witch Niger Nigeria niggle document";
+    for w in everyday.split_whitespace() {
+        assert_eq!(words.mask(w), w);
+    }
     // names players see and write about
     let mut names: Vec<String> = crate::blocks::game_ids().map(|b| crate::blocks::block(b).name.to_string()).collect();
     names.extend(crate::items::ITEMS.iter().map(|i| i.name.to_string()));
@@ -7344,6 +7356,9 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     pump(&mut app, &mut [&mut kaden, &mut dot], &|g| g[0].lines.len() >= 4 && g[1].lines.len() >= 3);
     assert_eq!(kaden.lines.len(), 4);
     assert!(kaden.lines.iter().any(|l| l.plain.is_some()) && dot.lines.iter().all(|l| l.plain.is_none()), "nor do hidden words reach a younger player who joins");
+    for young in [&cy, &dot] {
+        assert!(!serde_json::to_string(&young.lines).unwrap().contains("shit"), "in no part of a line");
+    }
     assert!(dot.lines.iter().all(|l| !matches!(l.from, Source::Bridge(_))), "{:?}", texts(&dot));
 }
 

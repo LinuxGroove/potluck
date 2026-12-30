@@ -1,6 +1,6 @@
 # Words and phrases chat hides (each letter becomes *). One a line; word*
 # matches any word starting with it, and a line of several words is a phrase,
-# hidden where they come one after another ("blow job", "blow-job").
+# hidden where they come one after another ("blow job", "blow - job").
 # Look-alike spellings (sh1t, sh!t, fuuuck) are folded before matching, and
 # any letter may come once or many times, so "hello" would also hide "helo".
 # With = in front, a doubled letter has to be at least doubled: "=ass" hides
@@ -15,7 +15,15 @@ fuck*
 fuk*
 fck*
 motherf*
-shit*
+shit
+shits*
+shite*
+=shitt*
+shitb*
+shitf*
+shith*
+shitl*
+shitp*
 bullshit*
 bitch*
 cunt*
@@ -45,7 +53,6 @@ gtfo
 lmfao
 goddamn*
 =ass
-=asses
 =asshat*
 =asswipe*
 =dumbass*
@@ -68,7 +75,8 @@ porn*
 nude
 nudes
 nudity
-penis*
+penis
+penises
 vagina*
 =boob
 =boobs
