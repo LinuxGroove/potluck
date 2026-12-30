@@ -10,16 +10,15 @@
 //! and `/gamemode` is the Survival switch in Settings. Private messages
 //! follow chat's rules: the host filters them, slows floods and keeps them
 //! in a server's log, they never leave the world, and younger players
-//! neither send nor get them. Only the world's host may `/tp` to a younger
-//! player, as only the host's map shows where everyone is.
+//! send and get them only with their friends (`pals`). Only the world's
+//! host may `/tp` to someone incognito.
 //!
 //! Ops are the world's own: the host's player always, a server's `ops` by
 //! their market handle, and whoever an op makes one. They go anywhere at
 //! once, on the map too, even where the world keeps them in survival or
 //! turned teleporting off (`Net::trip_rules`), and a server's `mode` (or
 //! an op's `/gamemode MODE NAME`) keeps players in a mode, which ops alone
-//! can change. Younger players still go to and are sent to nobody but by
-//! the world's host.
+//! can change.
 //!
 //! Every command goes to the world's host, a player's own game being its
 //! host when they play alone. `host` decides, `carry` does it, and what only
@@ -639,10 +638,12 @@ pub fn found(chat: &mut Chat, trips: (bool, bool), me: &crate::player::Me, trave
 pub struct Player {
     pub id: u32,
     pub name: String,
-    /// Younger, or incognito: nobody goes or writes to them.
+    /// Younger: private messages only with their friends.
     pub young: bool,
-    /// Incognito: no private messages either way.
+    /// Incognito: no private messages either way, and nobody goes to them.
     pub quiet: bool,
+    /// A younger player's friends here, by their own game's word (`pals`).
+    pub friends: Vec<u32>,
     pub pos: Vec3,
     /// Round and up. Only who typed the command has said how far up or down
     /// they look; the others look level.
@@ -890,15 +891,29 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
     let find = |name: &str| whom(here, who.id, name);
     // the console has no body to move or switch
     let me = || own.filter(|p| p.id != crate::chat::CONSOLE).ok_or_else(|| "The console isn't a player: name one.".to_string());
-    // younger players go to and are sent to nobody but by the world's host
-    // (a Potluck developer too, whose powers are the owner's but for this)
+    // someone incognito is gone to and sent about by nobody but the world's host
     let host = owner == Some(who.id);
     let owns = host || own.is_some_and(|p| p.staff);
-    let guarded = |p: &Player| if p.young && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
-    // only the host puts words in front of a younger player, as they get no private lines
-    let readable = |p: &Player, hint: &str| if p.young && !host && p.id != who.id { Err(format!("You can't write to {}{hint}.", p.name)) } else { Ok(()) };
-    // younger players write to nobody but in quick lines, their own world's guests too
+    let guarded = |p: &Player| if p.quiet && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
+    // only the host puts words in front of a younger player, whose private lines are their friends'
+    let readable = |p: &Player, hint: &str| if (p.young || p.quiet) && !host && p.id != who.id { Err(format!("You can't write to {}{hint}.", p.name)) } else { Ok(()) };
+    // the words of a younger player's commands go to nobody, their own world's guests too
     let grown = || if who.young { Err("Younger players chat with quick lines.".to_string()) } else { Ok(()) };
+    // a younger player's private lines are between them and their friends,
+    // whoever's op or host
+    let private = |to: &Player| {
+        if to.id == who.id {
+            Ok(())
+        } else if to.quiet {
+            Err(format!("{} can't get private messages.", to.name))
+        } else if who.young && !own.is_some_and(|p| p.friends.contains(&to.id)) {
+            Err(format!("You can write only to your friends, and {} isn't one the market knows of.", to.name))
+        } else if to.young && !to.friends.contains(&who.id) {
+            Err(format!("Only {}'s friends can write to them.", to.name))
+        } else {
+            Ok(())
+        }
+    };
     // what an op writes others read, so it goes through chat's list as chat does
     let words = |chat: &Chat, text: &str| chat.mask(&tidy(text));
     let handle_of = |typed: &str| crate::door::handle(typed).ok_or_else(|| "That takes a market handle, like @ada.".to_string());
@@ -921,11 +936,13 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
     match cmd {
         Command::Msg { to, words } => {
             let to = find(&to)?;
+            private(to)?;
             chat.private(who, to, &words, allowed, now).map(|l| vec![Answer::Private(l)])
         }
         Command::Reply(words) => {
             let Some(last) = chat.replies.get(&who.id).copied() else { return Err("Nobody's sent you a private message yet.".into()) };
             let Some(to) = here.iter().find(|p| p.id == last) else { return Err("Whoever sent you that has left.".into()) };
+            private(to)?;
             chat.private(who, to, &words, allowed, now).map(|l| vec![Answer::Private(l)])
         }
         Command::TpTo(name) => {
@@ -942,7 +959,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             if them.id == to.id {
                 return Err(format!("{} is there already.", them.name));
             }
-            if them.young && !host {
+            if them.quiet && !host {
                 return Err(format!("You can't teleport {}.", them.name));
             }
             guarded(to)?;
@@ -983,7 +1000,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         },
         Command::TpAt { name, x, y, z } => {
             let them = find(&name)?;
-            if them.young && !host && them.id != who.id {
+            if them.quiet && !host && them.id != who.id {
                 return Err(format!("You can't teleport {}.", them.name));
             }
             let (at, name) = spot_of(run, x, y, z)?;
@@ -1274,19 +1291,14 @@ pub fn picked(text: &str, w: &Words, choice: &str) -> String {
 }
 
 impl Chat {
-    /// The host's word on a private line from one player to another.
+    /// A private line from one player to another who may write to them
+    /// (`decide` asks that).
     pub fn private(&mut self, who: Speaker, to: &Player, text: &str, allowed: bool, now: f64) -> Result<Line, String> {
         if !allowed {
             return Err("Chat is off in this world.".into());
         }
-        if who.young {
-            return Err("Younger players chat with quick lines, for everyone to see.".into());
-        }
         if to.id == who.id {
             return Err("That's you.".into());
-        }
-        if to.young {
-            return Err(format!("{} can't get private messages.", to.name));
         }
         let text = tidy(text);
         if text.is_empty() {
@@ -1299,7 +1311,7 @@ impl Chat {
             from: Source::Player(who.id),
             text: self.mask(&text),
             place: None,
-            young: false,
+            young: who.young,
             to: Some(To { id: to.id, name: to.name.chars().take(20).collect() }),
             at: crate::hosting::now(),
         };

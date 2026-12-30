@@ -179,7 +179,7 @@ On a home world with no market, `name:Ken` entries still work for operators, wit
 
 ### Younger players
 
-These rules hold for every tier, because they protect people rather than gate powers. Only the world's host sends a younger player anywhere or goes to them. They get no private messages. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game (question 6).
+These rules hold for every tier, because they protect people rather than gate powers. They send and get private messages only with their friends, whoever's op, owner or staff: their own game knows its friends from the market and tells the host which of the players here those are (`pals.rs`). Teleporting has no rule of its own for them (Kaden, 2026-12-30). Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game.
 
 ## 6. Selectors and context
 
@@ -250,7 +250,7 @@ The host knows which way a player is turned but not how far they look up or down
 - `^` works next to `~`: blocks left, up and ahead of the way you're turned. Without it `rotated`, `facing` and `anchored` would change nothing yet.
 - `/msg`, `/r` and `/p` can't go inside another command, so nobody writes in someone else's name and no private words end up in the log.
 - `@e`, `@n`, `type` and running as a creature come with `/summon` and `/kill` in phase 3, `if blocks` with `/clone`, and `if score`, `if data`, `if function` and `store` with what they read in phases 4 and 5.
-- Nothing is tested or looked for from where a younger player is, or by the way they look, but by the world's host: `if` would say where they are as surely as `/tp`.
+- Nothing is tested or looked for from where someone incognito is, or by the way they look, but by the world's host: `if` would say where they are as surely as `/tp`.
 - One line comes to 1,000 commands at most, until functions bring budgets.
 
 ## 7. State
@@ -554,6 +554,6 @@ Each has a suggestion we'd go with if you agree. **Ken agreed with all eight on 
 3. **Are automatic functions logged by the minute?** Each still has its exact text, counts and undo data. *Suggested: yes. A line for every command inside a tick function would be gigabytes a day.*
 4. **How long is the log kept?** *Suggested: entries 90 days, undo data 30, staff entries a year.*
 5. **Creation developers in other people's worlds?** *Suggested: on, held to their creation, and the world's owner can turn it off.*
-6. **Should staff be able to teleport to or move a younger player?** *Suggested: not from the game. Use the console's Kick and Broadcast.*
+6. **Should staff be able to teleport to or move a younger player?** *Suggested: not from the game. Use the console's Kick and Broadcast.* **Kaden, 2026-12-30:** no teleport block on younger players, for staff or anyone else.
 7. **Adding `staff` to the market's pass, and a call that says which creations an account owns?** The pass is a shared promise, and both need work in the private repository. *Suggested: yes, both together in phase 2.*
 8. **Who is a Potluck developer?** Someone has to keep the list. *Suggested: a role on market accounts that only an owner can give, separate from moderators.* **Kaden, 2026-12-29:** only Kaden's, Drew's and Ken's accounts, with every command in every world. Built as `potluck-share developer NAME on|off`, which works only on the market's own machine.

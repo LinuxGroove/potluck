@@ -1,7 +1,7 @@
 //! Chat in a world. Every line goes through the world's host, so chat works
 //! in a friend's world on a LAN with no internet as well as on a server.
 //! The host tidies and filters each line, keeps anyone from flooding it,
-//! holds younger players to quick lines, and sends a short history to
+//! holds younger players to quick lines (and private ones with friends), and sends a short history to
 //! whoever joins. Places go in chat too: share where you are, and it shows
 //! on everyone's map to go to or keep.
 //!
@@ -105,10 +105,16 @@ impl Line {
         matches!(self.from, Source::Player(_)) && !self.young && self.to.is_none()
     }
 
-    /// Whether a younger player's game may show it: anything but a bridge's
-    /// or a private line.
+    /// Whether a younger player's game may show it: anything but a bridge's.
+    /// Private lines reach them only from `friends` (`fine_for`).
     pub fn for_young(&self) -> bool {
-        !matches!(self.from, Source::Bridge(_)) && self.to.is_none()
+        !matches!(self.from, Source::Bridge(_))
+    }
+
+    /// Whether the younger player `me` takes it from the host: their own
+    /// game's word on private lines too, whatever the host let through.
+    pub fn fine_for(&self, me: u32, friends: &std::collections::HashSet<u32>) -> bool {
+        self.for_young() && (self.to.is_none() || matches!(self.from, Source::Player(id) if id == me || friends.contains(&id)))
     }
 
     /// Whether this player sees it: lines to everyone, and private lines
@@ -412,7 +418,7 @@ impl Chat {
         }
         // younger players say quick lines, which need no filter
         if who.young && !text.is_empty() && !QUICK.contains(&text.as_str()) {
-            return Err("Younger players chat with quick lines.".into());
+            return Err("Younger players chat with quick lines, or write to a friend with /msg NAME.".into());
         }
         self.slow(who.id, now)?;
         text = self.words.mask(&text);
@@ -501,7 +507,7 @@ impl Chat {
 
     /// The lines this game's player sees, oldest first.
     pub fn seen(&self) -> impl DoubleEndedIterator<Item = &(Line, f64)> {
-        self.lines.iter().filter(|(l, _)| !self.muted && l.shown_to(self.me) && (!self.young || l.for_young() || l.from == Source::World))
+        self.lines.iter().filter(|(l, _)| !self.muted && l.shown_to(self.me) && (!self.young || l.for_young()))
     }
 
     /// Places others shared lately, newest first: (line id, who, place).
@@ -587,7 +593,7 @@ pub fn run(
                 net.command(&line, me.as_ref().map_or(0.0, |m| m.pitch));
             }
             for line in net.take_chat() {
-                if muted || young && !line.for_young() {
+                if muted || young && !line.fine_for(net.my_id, &net.pals.here) {
                     continue;
                 }
                 chat.keep(line, now);
@@ -840,13 +846,13 @@ fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::pla
             let (op, kept) = (p.op, net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
             let fly = net.op_of(p.id) || net.fly_of(p.id).unwrap_or(!survival);
-            Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, quiet: p.quiet, pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
+            Player { id: p.id, name: p.name.clone(), young: p.young, quiet: p.quiet, friends: p.friends.iter().copied().collect(), pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();
     if let Some((me, name, settings)) = me {
         let survival = settings.is_some_and(|s| s.survival);
         let young = settings.is_some_and(|s| s.young);
-        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, pos: me.pos, way: (me.yaw, 0.0), op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
+        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, friends: net.pals.here.iter().copied().collect(), pos: me.pos, way: (me.yaw, 0.0), op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
     }
     if console {
         all.push(Player { id: CONSOLE, name: "Console".into(), op: true, ..Default::default() });
@@ -989,7 +995,7 @@ pub fn open(focus: &mut Focus, settings: &Settings, toasts: &mut crate::ui::Toas
 pub fn keys(c: Res<crate::input::Controls>, mut focus: ResMut<Focus>, info: Res<WorldInfo>, settings: Res<Settings>, mut toasts: ResMut<crate::ui::Toasts>) {
     if (c.chat || c.slash) && focus.playing() && info.in_world {
         open(&mut focus, &settings, &mut toasts);
-        if c.slash && focus.screen == Screen::Chat && !settings.young {
+        if c.slash && focus.screen == Screen::Chat {
             focus.fields.insert("say".into(), "/".into());
         }
     }
@@ -1035,15 +1041,12 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
         for (who, color, words) in lines {
             v.push(Item { label: who, kind: Kind::Line { color, words } });
         }
-        if !settings.young {
-            let typed = focus.fields.get("say").cloned().unwrap_or_default();
-            v.push(field("Say something, or /help", "say", typed.clone()));
-            // Send stays first after the field: Enter in the field does the button after it
-            v.push(button("Send", Act::Say(typed.clone())));
-            v.push(note("Or a quick line"));
-        } else {
-            v.push(note("Quick lines"));
-        }
+        // younger players say quick lines, and type to a friend or a command
+        let typed = focus.fields.get("say").cloned().unwrap_or_default();
+        v.push(field(if settings.young { "/msg NAME to a friend, or /help" } else { "Say something, or /help" }, "say", typed.clone()));
+        // Send stays first after the field: Enter in the field does the button after it
+        v.push(button("Send", Act::Say(typed)));
+        v.push(note("Or a quick line"));
         for q in QUICK {
             v.push(Item { label: q.to_string(), kind: Kind::Chip(Act::Say(q.to_string())) });
         }

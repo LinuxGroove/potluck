@@ -56,7 +56,7 @@ teleport = true
 
 # Whether players may chat. Every line goes through this server, which
 # filters it and writes it to chat.jsonl (private messages, /msg, too);
-# younger players chat with quick lines.
+# younger players chat with quick lines, and /msg only with their friends.
 chat = true
 
 # Whether players may run their own screen creations: maps, meters and

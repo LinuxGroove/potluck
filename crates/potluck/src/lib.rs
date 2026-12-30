@@ -62,6 +62,7 @@ pub mod shop;
 pub mod crew;
 pub mod film;
 pub mod record;
+pub mod pals;
 pub mod party;
 pub mod video;
 pub mod portals;
@@ -162,7 +163,7 @@ pub fn sim(app: &mut App, seed: u32) {
             Update,
             (game::share_hold, game::host_step, game::chest_lids, net::host_net, game::reloads, game::fetch_uses, game::share_results, game::share_heartbeat).chain().in_set(Sim),
         )
-        .add_systems(Update, (cmdlog::follow, door::follow, chat::run).chain().after(Sim))
+        .add_systems(Update, (cmdlog::follow, door::follow, pals::tick, chat::run).chain().after(Sim))
         .add_plugins((sky::SkyPlugin, saves::add, shop::add));
     // sounds, where there's a speaker: the game, not the server
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {

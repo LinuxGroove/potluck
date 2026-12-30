@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 96;
+pub const PROTOCOL: u32 = 97;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -345,6 +345,12 @@ pub enum Msg {
     /// The market's word that this player is a Potluck developer, before
     /// their `/staff on` and now and then after (to the host, PROTOCOL 95).
     Vouch { pass: String },
+    /// Who's here with a market account, for a younger player's game to know
+    /// its friends by: their id, and a print only a friend's handle gives
+    /// (`pals::print`; from the host, PROTOCOL 97).
+    Near(Vec<(u32, String)>),
+    /// Which of them are this younger player's friends (to the host).
+    Friends(Vec<u32>),
     /// A command a player typed, slash and all, and how far up they were
     /// looking (to the host, PROTOCOL 91; the look since 96).
     Command(String, f32),
@@ -482,6 +488,10 @@ pub struct Remote {
     pub on_map: bool,
     /// Private messages and teleports to them are off (`Rules::quiet`).
     pub quiet: bool,
+    /// Which players here are friends of theirs, as a younger player's own
+    /// game says, and who it was last asked about (`pals`).
+    pub friends: HashSet<u32>,
+    pub asked_of: Vec<(u32, String)>,
     /// Came peer to peer: their key, and whether through the relay now.
     pub link: Option<Link>,
     /// An op here (the host's): on the server's list, or made one by an op.
@@ -602,7 +612,7 @@ impl Remote {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -775,11 +785,13 @@ pub struct Net {
     pub portal_asks: Vec<(u32, String)>,
     /// Who the world's ops keep out and let in (`/ban`, `/allow`).
     pub door: crate::door::Door,
+    /// Which players here are friends of this game's younger player.
+    pub pals: crate::pals::Pals,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![], door: Default::default() }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![], door: Default::default(), pals: Default::default() }
     }
 }
 
@@ -1792,6 +1804,13 @@ pub fn host_net(
                         }
                     }
                 }
+                Msg::Friends(ids) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.young) {
+                            p.friends = ids.into_iter().take(crate::pals::MOST).collect();
+                        }
+                    }
+                }
                 Msg::Vouch { pass } => {
                     if let Some(why) = net.vouch_for(id, &pass) {
                         net.tell(id, &format!("A developer's powers don't work here: {why}."));
@@ -2266,12 +2285,48 @@ impl Net {
         }
     }
 
+    /// Asks each younger player's game which players here are its friends,
+    /// whenever who's here changes (`own`: the host's own player's handle).
+    pub fn ask_friends(&mut self, own: Option<&str>) {
+        let me = self.my_id;
+        let Role::Host(h) = &mut self.role else { return };
+        if !h.players.values().any(|p| p.young) {
+            return;
+        }
+        let here: Vec<(u32, String)> = own.map(|o| (me, o.to_string())).into_iter().chain(h.players.values().filter(|p| p.welcomed).filter_map(|p| Some((p.id, p.handle.clone()?)))).collect();
+        for p in h.players.values_mut().filter(|p| p.young && p.welcomed) {
+            let others: Vec<(u32, String)> = here.iter().filter(|(id, _)| *id != p.id).cloned().collect();
+            if others == p.asked_of {
+                continue;
+            }
+            p.friends.retain(|id| others.iter().any(|o| o.0 == *id));
+            if let Some(o) = &p.out {
+                let _ = o.send(frame_msg(&Msg::Near(others.iter().map(|(id, handle)| (*id, crate::pals::print(p.id, handle))).collect())));
+            }
+            p.asked_of = others;
+        }
+    }
+
+    /// The players here with a market account: who they are, by handle (the
+    /// host).
+    pub fn signed_in(&self) -> Vec<(u32, String)> {
+        match &self.role {
+            Role::Host(h) => h.players.values().filter_map(|p| Some((p.id, p.handle.clone()?))).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Tells the host which players here are this one's friends (a guest).
+    pub fn tell_friends(&self, ids: Vec<u32>) {
+        self.send_host(&Msg::Friends(ids));
+    }
+
     /// A line of chat to everyone here; younger players' games get only
     /// what's for them (the host).
     pub fn send_chat(&mut self, line: &crate::chat::Line) {
         if let Role::Host(h) = &mut self.role {
             let f = frame_msg(&Msg::Chat(vec![line.clone()]));
-            for p in h.players.values().filter(|p| p.welcomed && (!p.young || line.for_young())) {
+            for p in h.players.values().filter(|p| p.welcomed && (!p.young || line.for_young()) && line.to.is_none()) {
                 if let Some(o) = &p.out {
                     h.sent.0 += f.len();
                     let _ = o.send(f.clone());
@@ -3068,6 +3123,7 @@ pub fn client_net(
                 Msg::Done(list) => me.done = Some(list.into_iter().take(4096).collect()),
                 Msg::Welcome { id, seed, time, host, teleport, chat, screens, ores } => {
                     net.my_id = id;
+                    net.pals = Default::default();
                     voxels.seed = seed;
                     // a listed server tells guests only of the ores they can see
                     voxels.ores = if ores { Some(0) } else { None };
@@ -3257,6 +3313,7 @@ pub fn client_net(
                         c.found.push(crate::commands::Going { name, at: Vec3::from_array(at), exact, by });
                     }
                 }
+                Msg::Near(who) => net.pals.near = who.into_iter().take(crate::pals::MOST).collect(),
                 Msg::Do(what) => {
                     if let Role::Client(c) = &mut net.role {
                         c.doing.truncate(15);
