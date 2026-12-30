@@ -458,9 +458,9 @@ pub struct Shown {
     at: f64,
 }
 
-/// How much of something someone has, and how something about them is, each
-/// None where that can't be reached.
-pub type Of<'a> = (&'a dyn Fn(&str, Option<&str>) -> Option<u32>, &'a dyn Fn(&str, &str) -> Option<Is>);
+/// How much of something someone has, and how something about them is, or why
+/// that can't be told (None for someone who isn't here).
+pub type Of<'a> = (&'a dyn Fn(&str, Option<&str>) -> Result<u32, String>, &'a dyn Fn(&str, &str) -> Option<Is>);
 
 /// Finds what to undo and says what that would do.
 pub fn show(log: &CommandLog, v: &Voxels, set: Set, (has, is): Of, which: Which, now: f64) -> Result<(Shown, String), String> {

@@ -8029,6 +8029,7 @@ fn commands_set_the_worlds_rules_and_undo_puts_them_back() {
 /// it back as far as it can, whether the player's here or away.
 #[test]
 fn undo_puts_right_what_commands_gave_and_took() {
+    use bevy::ecs::system::RunSystemOnce;
     use crate::items::by_name;
     use crate::script::{Carried, Scripts};
     home();
@@ -8044,6 +8045,7 @@ fn undo_puts_right_what_commands_gave_and_took() {
         let mut sh = s.shared.lock().unwrap();
         sh.names.insert(me, "Ken".into());
         sh.kit = vec!["Wooden axe".into(), "Bread 4".into()];
+        sh.store.kitted.insert("ken".into());
     }
     let has = |app: &App, t| app.world().resource::<Scripts>().pocket_of(me).count(t);
     let xp = |app: &App| app.world().resource::<Scripts>().xp_of("Ken");
@@ -8111,12 +8113,34 @@ fn undo_puts_right_what_commands_gave_and_took() {
     assert!(done.starts_with("Took 5 Bread from Bo."), "{done}");
     assert_eq!(app.world().resource::<Scripts>().kept_of("Bo", bread), Some(3));
 
+    // what's lifted onto the cursor is still theirs, to count and to take
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    // what the commands above changed is over with first
+    app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    {
+        let mut m = app.world_mut().resource_mut::<crate::player::Me>();
+        m.pockets = crate::items::Slots::from_filled(&[(0, bread, 5)]);
+    }
+    app.world_mut().run_system_once(crate::player::report_pockets).unwrap();
+    {
+        let mut m = app.world_mut().resource_mut::<crate::player::Me>();
+        assert!(m.pockets.take(bread, 5));
+        m.cursor = Some((bread, 5));
+    }
+    app.world_mut().run_system_once(crate::player::report_pockets).unwrap();
+    app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    assert_eq!(has(&app, bread), 5);
+    type_command(&mut app, "/clear Ken Bread");
+    app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, None);
+
     // in creative nothing's counted, so nothing's moved
     app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
     app.world_mut().resource_mut::<Scripts>().set_pockets(me, false, &[], u32::MAX, None);
     for line in ["/clear", "/xp add Ken 5"] {
         assert!(type_command(&mut app, line)[0].starts_with("Ken is in creative"), "{line}");
     }
+    assert!(type_command(&mut app, "/undo last")[0].contains("puts nothing back. Ken is in creative"));
 }
 
 /// `/effect` does what creations' own perks do, for a time, and `/spawnpoint`
@@ -8359,7 +8383,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, (&|_, _| None, &|_, _| None), Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, (&|_, _| Err(String::new()), &|_, _| None), Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));

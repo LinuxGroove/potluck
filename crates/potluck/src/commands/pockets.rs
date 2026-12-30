@@ -53,12 +53,12 @@ pub fn did(all: &[Moved]) -> String {
 }
 
 /// What undoing all of these comes to, the newest first, and what of it
-/// can't be done. `has` is how much of something someone has now, or None
-/// where that can't be reached.
-pub fn back(all: &[Moved], has: &dyn Fn(&str, Option<&str>) -> Option<u32>) -> (Vec<Moved>, Vec<String>) {
+/// can't be done. `has` is how much of something someone has now, or why
+/// that can't be told.
+pub fn back(all: &[Moved], has: &dyn Fn(&str, Option<&str>) -> Result<u32, String>) -> (Vec<Moved>, Vec<String>) {
     struct At<'a> {
         m: &'a Moved,
-        had: Option<i64>,
+        had: Result<i64, String>,
         now: i64,
         short: i64,
     }
@@ -66,11 +66,12 @@ pub fn back(all: &[Moved], has: &dyn Fn(&str, Option<&str>) -> Option<u32>) -> (
     for m in all {
         let i = at.iter().position(|a| a.m.who == m.who && a.m.thing == m.thing).unwrap_or_else(|| {
             let had = has(&m.who, m.thing.as_deref()).map(i64::from);
-            at.push(At { m, had, now: had.unwrap_or(0), short: 0 });
+            let now = *had.as_ref().unwrap_or(&0);
+            at.push(At { m, had, now, short: 0 });
             at.len() - 1
         });
         let a = &mut at[i];
-        if a.had.is_some() {
+        if a.had.is_ok() {
             let want = a.now - m.n;
             a.short += (-want).max(0);
             a.now = want.max(0);
@@ -79,9 +80,9 @@ pub fn back(all: &[Moved], has: &dyn Fn(&str, Option<&str>) -> Option<u32>) -> (
     let (mut out, mut why): (Vec<Moved>, Vec<String>) = (vec![], vec![]);
     for a in at {
         let who = &a.m.who;
-        let word = match a.had {
-            None => Some(format!("{who}'s pockets can't be reached now.")),
-            Some(_) if a.short > 0 => Some(format!("{who} hasn't got {} of it any more.", Moved { n: a.short, ..a.m.clone() }.what())),
+        let word = match &a.had {
+            Err(why) => Some(why.clone()),
+            Ok(_) if a.short > 0 => Some(format!("{who} hasn't got {} of it any more.", Moved { n: a.short, ..a.m.clone() }.what())),
             _ => None,
         };
         why.extend(word.filter(|w| !why.contains(w)));
@@ -122,12 +123,16 @@ fn xp_after(xp: u32, how: XpHow) -> u32 {
 impl Hands<'_> {
     /// How much of something someone has, by name (see `back`). Someone who's
     /// away still has what the world keeps for them.
-    pub fn has(&self, who: &str, thing: Option<&str>) -> Option<u32> {
-        let Some(thing) = thing else { return Some(self.scripts.xp_of(who)) };
-        let thing = items::by_name(thing)?;
+    pub fn has(&self, who: &str, thing: Option<&str>) -> Result<u32, String> {
+        let away = || format!("{who}'s pockets can't be reached now.");
+        let Some(name) = thing else { return Ok(self.scripts.xp_of(who)) };
+        let thing = items::by_name(name).ok_or_else(|| format!("There's no {name} here any more."))?;
         match self.here.iter().find(|p| p.id != crate::chat::CONSOLE && p.name == who) {
-            Some(p) => self.scripts.in_survival(p.id).then(|| self.scripts.pocket_of(p.id).count(thing)),
-            None => self.scripts.kept_of(who, thing),
+            Some(p) if !self.scripts.in_survival(p.id) => Err(format!("{who} is in creative, where nothing they have is counted.")),
+            // with what's on their cursor or laid out to craft: the host's
+            // copy counts it till it's really gone
+            Some(p) => Ok(self.scripts.pocket_of(p.id).count(thing)),
+            None => self.scripts.kept_of(who, thing).ok_or_else(away),
         }
     }
 
