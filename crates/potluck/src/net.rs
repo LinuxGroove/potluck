@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 97;
+pub const PROTOCOL: u32 = 98;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -347,8 +347,9 @@ pub enum Msg {
     Vouch { pass: String },
     /// Who's here with a market account, for a younger player's game to know
     /// its friends by: their id, and a print only a friend's handle gives
-    /// (`pals::print`; from the host, PROTOCOL 97).
-    Near(Vec<(u32, String)>),
+    /// with `salt`, which is this connection's own (`pals::print`; from the
+    /// host, PROTOCOL 98).
+    Near { salt: String, here: Vec<(u32, String)> },
     /// Which of them are this younger player's friends (to the host).
     Friends(Vec<u32>),
     /// A command a player typed, slash and all, and how far up they were
@@ -489,9 +490,11 @@ pub struct Remote {
     /// Private messages and teleports to them are off (`Rules::quiet`).
     pub quiet: bool,
     /// Which players here are friends of theirs, as a younger player's own
-    /// game says, and who it was last asked about (`pals`).
+    /// game says, who it was last asked about, and what salts their prints
+    /// (`pals`).
     pub friends: HashSet<u32>,
     pub asked_of: Vec<(u32, String)>,
+    pub salt: String,
     /// Came peer to peer: their key, and whether through the relay now.
     pub link: Option<Link>,
     /// An op here (the host's): on the server's list, or made one by an op.
@@ -612,7 +615,7 @@ impl Remote {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -2300,8 +2303,12 @@ impl Net {
                 continue;
             }
             p.friends.retain(|id| others.iter().any(|o| o.0 == *id));
+            if p.salt.is_empty() {
+                p.salt = crate::ai::random_hex(16);
+            }
             if let Some(o) = &p.out {
-                let _ = o.send(frame_msg(&Msg::Near(others.iter().map(|(id, handle)| (*id, crate::pals::print(p.id, handle))).collect())));
+                let here = others.iter().map(|(id, handle)| (*id, crate::pals::print(&p.salt, handle))).collect();
+                let _ = o.send(frame_msg(&Msg::Near { salt: p.salt.clone(), here }));
             }
             p.asked_of = others;
         }
@@ -2322,12 +2329,14 @@ impl Net {
     }
 
     /// A line of chat to everyone here; younger players' games get only
-    /// what's for them (the host).
+    /// what's for them, and never the words the filter hid (the host).
     pub fn send_chat(&mut self, line: &crate::chat::Line) {
         if let Role::Host(h) = &mut self.role {
             let f = frame_msg(&Msg::Chat(vec![line.clone()]));
+            let filtered = if line.plain.is_some() { frame_msg(&Msg::Chat(vec![line.filtered()])) } else { f.clone() };
             for p in h.players.values().filter(|p| p.welcomed && (!p.young || line.for_young()) && line.to.is_none()) {
                 if let Some(o) = &p.out {
+                    let f = if p.young { &filtered } else { &f };
                     h.sent.0 += f.len();
                     let _ = o.send(f.clone());
                 }
@@ -2341,18 +2350,19 @@ impl Net {
             return;
         }
         if let Role::Host(h) = &self.role {
-            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+            if let Some((p, o)) = h.players.get(&pid).and_then(|p| Some((p, p.out.as_ref()?))) {
+                let lines = if p.young { lines.iter().map(|l| l.filtered()).collect() } else { lines };
                 let _ = o.send(frame_msg(&Msg::Chat(lines)));
             }
         }
     }
 
-    /// Whether a player here said they're under 13 (the host).
     /// Whether private messages and teleports pass this player by.
     pub fn quiet_of(&self, pid: u32) -> bool {
         matches!(&self.role, Role::Host(h) if h.players.get(&pid).is_some_and(|p| p.quiet))
     }
 
+    /// Whether a player here said they're under 13 (the host).
     pub fn young_of(&self, pid: u32) -> bool {
         match &self.role {
             Role::Host(h) => h.players.get(&pid).is_some_and(|p| p.young),
@@ -3313,7 +3323,10 @@ pub fn client_net(
                         c.found.push(crate::commands::Going { name, at: Vec3::from_array(at), exact, by });
                     }
                 }
-                Msg::Near(who) => net.pals.near = who.into_iter().take(crate::pals::MOST).collect(),
+                Msg::Near { salt, here } => {
+                    net.pals.salt = salt;
+                    net.pals.near = here.into_iter().take(crate::pals::MOST).collect();
+                }
                 Msg::Do(what) => {
                     if let Role::Client(c) = &mut net.role {
                         c.doing.truncate(15);

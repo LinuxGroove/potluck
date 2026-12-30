@@ -4,8 +4,12 @@
 //! private lines on, knows only market handles. So the host tells that game a
 //! print of each handle here (`Msg::Near`), the game finds the ones its
 //! friends' handles give, and answers with their ids (`Msg::Friends`).
-//! Neither side learns a name it didn't have: the host never sees who else
-//! they're friends with, and the game can't read a stranger's handle.
+//! The host never sees who else they're friends with, and the game isn't told
+//! strangers' handles. A changed game could still try handles it knows of
+//! against the prints, but only while it's here: each connection's prints
+//! have a salt of their own, so they say nothing about any other.
+//! Only friends both have said yes to count, never a request still waiting
+//! or someone blocked.
 //!
 //! Not knowing counts as no: someone not signed in to the market, a market
 //! that doesn't answer and a parent's chat turned off all leave nobody.
@@ -29,18 +33,21 @@ const EVERY: f32 = 0.5;
 pub struct Pals {
     /// Who the host says is here, by print (a guest).
     pub near: Vec<(u32, String)>,
+    /// What salts those prints.
+    pub salt: String,
     /// Which players here are friends, when this player is younger.
     pub here: HashSet<u32>,
     /// What the host was last told, and about whom.
     told: Option<(Vec<(u32, String)>, HashSet<u32>)>,
 }
 
-/// What a handle looks like to the game of the player with this id here.
-pub fn print(to: u32, handle: &str) -> String {
-    crate::share::sha256_hex(format!("potluck friend {to} {}", handle.to_lowercase()).as_bytes())[..16].to_string()
+/// What a handle looks like to the game with this salt.
+pub fn print(salt: &str, handle: &str) -> String {
+    crate::share::sha256_hex(format!("potluck friend {salt} {}", handle.to_lowercase()).as_bytes())[..16].to_string()
 }
 
-/// This player's friends' handles, as the market last said.
+/// This player's friends' handles, as the market last said: accepted ones
+/// only (`share::Friends` keeps requests and blocks in lists of their own).
 fn friends(focus: &Focus) -> Vec<&str> {
     if focus.live.seen > 0 {
         return focus.live.friends.iter().map(|f| f.handle.as_str()).collect();
@@ -76,7 +83,7 @@ pub fn tick(time: Res<Time>, mut wait: Local<f32>, mut asked: Local<bool>, mut n
         net.pals.here = match &net.role {
             Role::Host(_) => net.signed_in().into_iter().filter(|(_, h)| mine.iter().any(|m| m.eq_ignore_ascii_case(h))).map(|(id, _)| id).collect(),
             _ => {
-                let prints: HashSet<String> = mine.iter().map(|h| print(net.my_id, h)).collect();
+                let prints: HashSet<String> = mine.iter().map(|h| print(&net.pals.salt, h)).collect();
                 net.pals.near.iter().filter(|(_, p)| prints.contains(p)).map(|(id, _)| *id).collect()
             }
         };
@@ -87,5 +94,24 @@ pub fn tick(time: Res<Time>, mut wait: Local<f32>, mut asked: Local<bool>, mut n
             net.tell_friends(now.1.iter().copied().collect());
             net.pals.told = Some(now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::share::{Asking, Friend, Friends};
+
+    /// A request still waiting, either way, and someone blocked aren't
+    /// friends, and a print says nothing under another connection's salt.
+    #[test]
+    fn only_accepted_friends_count() {
+        let f = |h: &str| Friend { handle: h.into(), name: h.into() };
+        let mut focus = Focus::default();
+        assert!(friends(&focus).is_empty());
+        focus.friends = Some(Friends { friends: vec![f("ada")], asking: vec![Asking { handle: "bo".into(), ..Default::default() }], asked: vec![f("fen")], blocked: vec![f("pat")], ..Default::default() });
+        assert_eq!(friends(&focus), ["ada"]);
+        assert_eq!(print("a1", "Ada"), print("a1", "ada"));
+        assert_ne!(print("a1", "ada"), print("b2", "ada"));
     }
 }

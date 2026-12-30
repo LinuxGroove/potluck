@@ -220,8 +220,8 @@ impl Hands<'_> {
                 };
                 self.kept(by, |d| d.allow(&who, on), text)
             }
-            Answer::Say { by, words } => {
-                let line = Line { id: self.chat.take_id(), name: self.name(by).chars().take(20).collect(), from: Source::World, text: words, place: None, young: false, to: None, at: crate::hosting::now() };
+            Answer::Say { by, words, plain } => {
+                let line = Line { id: self.chat.take_id(), name: self.name(by).chars().take(20).collect(), from: Source::World, text: words, place: None, young: false, to: None, plain, at: crate::hosting::now() };
                 self.net.send_chat(&line);
                 self.chat.keep(line, self.now);
                 Done::all(1)
