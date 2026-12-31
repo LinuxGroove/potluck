@@ -8648,7 +8648,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, (&|_, _| Err(String::new()), &|_, _| None, &|_| None), Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
@@ -16622,6 +16622,121 @@ fn ops_send_players_off_and_keep_them_out() {
     until(&mut app, &ada, "Ada's kick", refused);
     until(&mut app, &ada, "the end of Ada's line", |e| matches!(e, Event::Gone(_)).then_some(()));
     assert_eq!(here(&app), ["Drew", "Cy"]);
+}
+
+/// `/undo` for what ops set about who's here and who may come in: modes,
+/// flying and being an op for as long as they stay, bans and the list for
+/// good, and nothing an op couldn't do by the commands themselves.
+#[test]
+fn undo_takes_back_modes_flying_ops_and_bans() {
+    use crate::net::{self, Event, Msg, Net};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { ops: vec!["bo".into()], ..Default::default() } }).unwrap();
+    type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
+    fn until<T>(app: &mut App, l: &Line, what: &str, fits: impl Fn(Event) -> Option<T>) -> T {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(got) = l.1.try_iter().filter_map(net::decode).find_map(&fits) {
+                return got;
+            }
+        }
+        panic!("never heard: {what}");
+    }
+    let join = |app: &mut App, name: &str| -> (Line, u32) {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        let l = (to, rx);
+        let id = until(app, &l, "a welcome", |e| if let Event::Msg(_, Msg::Welcome { id, .. }) = e { Some(id) } else { None });
+        (l, id)
+    };
+    let refused = |e| if let Event::Msg(_, Msg::Refused(why)) = e { Some(why) } else { None };
+    let toast = |has: &'static str| move |e| if let Event::Msg(_, Msg::Toast(t)) = e { t.contains(has).then_some(t) } else { None };
+    let says = |l: &Line, line: &str| l.0.send(net::frame_msg(&Msg::Command(line.into(), 0.0))).unwrap();
+    let said = |app: &App, id: u32| app.world().resource::<Net>().said_of(id).map(|(_, op, kept, fly)| (op, kept, fly));
+    let undo = |app: &mut App, what: &str| {
+        let shown = type_command(app, &format!("/undo {what}"));
+        (shown[0].clone(), type_command(app, "/undo confirm")[0].clone())
+    };
+    let (drew, drew_id) = join(&mut app, "Drew");
+    let (cy, cy_id) = join(&mut app, "Cy");
+    let was = said(&app, cy_id).unwrap();
+    assert_eq!(was, (false, Some(true), None));
+
+    // a mode and flying go back to what they were
+    type_command(&mut app, "/gamemode creative Cy");
+    type_command(&mut app, "/fly Cy off");
+    assert_eq!(said(&app, cy_id), Some((false, Some(false), Some(false))));
+    let (shown, done) = undo(&mut app, "by=Ken since=1h");
+    assert_eq!(shown, "Undoing 2 commands sets Cy's flying to go by their mode, and sets Cy's mode to survival. /undo confirm does it.");
+    assert!(done.starts_with("Set Cy's "), "{done}");
+    assert_eq!(said(&app, cy_id), Some(was));
+
+    // an op can't undo what makes someone an op, and the owner can
+    type_command(&mut app, "/op Drew");
+    type_command(&mut app, "/op Cy");
+    type_command(&mut app, "/deop Cy");
+    says(&drew, "/undo last");
+    until(&mut app, &drew, "not Drew's", toast("Only whoever owns this world says who's an op."));
+    says(&drew, "/undo confirm");
+    until(&mut app, &drew, "nothing put back", toast("There was nothing to put back."));
+    assert_eq!(said(&app, cy_id).unwrap().0, false);
+    let (shown, _) = undo(&mut app, "last");
+    assert!(shown.contains("sets Cy as an op."), "{shown}");
+    assert!(said(&app, cy_id).unwrap().0);
+
+    // that's for one visit: whoever comes by that name next gets none of it
+    type_command(&mut app, "/deop Cy");
+    type_command(&mut app, "/kick Cy");
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    let (cy, cy_id) = join(&mut app, "Cy");
+    let (shown, _) = undo(&mut app, "last force");
+    assert!(shown.contains("puts nothing back. Cy has left since, and being an op went with them."), "{shown}");
+    assert!(!said(&app, cy_id).unwrap().0);
+
+    // a ban by one op is another's to take back
+    says(&drew, "/ban Cy Broke the bridge");
+    until(&mut app, &cy, "the ban", refused);
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.ends_with(" lets Cy back in. /undo confirm does it."), "{shown}");
+    assert!(done.starts_with("Let Cy back in."), "{done}");
+    // undoing that bans them again, for the same reason, and sends them off
+    let (cy, _) = join(&mut app, "Cy");
+    let id = done.rsplit("/undo ").next().unwrap().split(' ').next().unwrap().to_string();
+    let (shown, done) = undo(&mut app, &id);
+    assert!(shown.contains("bans Cy.") && done.starts_with("Banned Cy."), "{shown} {done}");
+    assert_eq!(until(&mut app, &cy, "the ban again", refused), "You're banned from this world: Broke the bridge");
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    // a pardon says how to take it back
+    let lines = type_command(&mut app, "/pardon Cy");
+    assert!(lines[1].starts_with("/undo "), "{lines:?}");
+
+    // the list too, and a ban that took someone off it puts them back on
+    type_command(&mut app, "/allow @Ada");
+    type_command(&mut app, "/ban handle @Ada");
+    let stands = |app: &App| { let s = app.world().resource::<Net>().door.stands("@ada"); (s.ban.is_some(), s.listed) };
+    assert_eq!(stands(&app), (true, false));
+    let (shown, _) = undo(&mut app, "last");
+    assert!(shown.contains("lets @ada back in, puts @ada on the list."), "{shown}");
+    assert_eq!(stands(&app), (false, true));
+    let (shown, done) = undo(&mut app, "last");
+    assert_eq!(stands(&app), (false, false), "{shown} {done}");
+
+    // an op can't ban another by undoing a pardon
+    type_command(&mut app, "/ban handle @Bo");
+    type_command(&mut app, "/pardon Bo");
+    says(&drew, "/undo last");
+    until(&mut app, &drew, "not another op", toast("is an op: only whoever owns this world can ban them."));
+    assert!(said(&app, drew_id).unwrap().0);
 }
 
 /// Words an op puts in front of someone are chat: starred like it, not a

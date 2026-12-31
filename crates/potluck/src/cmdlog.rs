@@ -288,6 +288,15 @@ impl Book {
         Ok(n)
     }
 
+    /// The number of someone known by a `Person`'s key alone, who keeps the
+    /// name they have here.
+    fn keyed(&mut self, key: &str, name: &str) -> io::Result<u32> {
+        match self.people.people.iter().find(|k| k.key == key) {
+            Some(k) => Ok(k.n),
+            None => self.number(&Person { key: key.into(), name: name.into() }),
+        }
+    }
+
     /// Finds the end of the log as it is on disk, and carries on from there.
     fn resume(&mut self, dir: &Path, today: i64) -> io::Result<()> {
         make(dir)?;
@@ -396,6 +405,16 @@ impl Book {
         undo.kept.iter_mut().for_each(|k| k.who = self.people.show(&k.who));
         // whose a creature is may be among its fields
         undo.lives.iter_mut().for_each(|l| l.each_word(&|w| self.people.show(w)));
+        // someone taken off the list of people can't be told any more
+        undo.doors.retain_mut(|t| {
+            let Some(k) = t.key.parse().ok().and_then(|n: u32| self.people.people.iter().find(|k| k.n == n)) else { return false };
+            t.key = k.key.clone();
+            t.bans().for_each(|ban| {
+                ban.handle = k.key.strip_prefix('@').map(str::to_string);
+                [&mut ban.name, &mut ban.by, &mut ban.why].into_iter().for_each(|w| *w = self.people.show(w));
+            });
+            true
+        });
         Ok(undo)
     }
 
@@ -544,6 +563,14 @@ impl CommandLog {
             // a word that's only like someone's name stays as it is
             if b.people.show(&hidden) == w { hidden } else { w.replace('#', "##") }
         }));
+        for t in &mut undo.doors {
+            t.key = b.keyed(&t.key, t.name())?.to_string();
+            let hide = |w: &mut String| *w = b.people.hide(w);
+            t.bans().for_each(|ban| {
+                ban.handle = None;
+                [&mut ban.name, &mut ban.by, &mut ban.why].into_iter().for_each(hide);
+            });
+        }
         let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
         serde_json::to_writer(&mut gz, &undo)?;
         let bytes = gz.finish()?;

@@ -841,8 +841,8 @@ pub enum Answer {
     Blocks { by: u32, job: undo::Job },
     /// One of the world's settings: says it, or sets it.
     Setting { by: u32, name: Option<&'static str>, to: Option<&'static str> },
-    /// What `/undo` would do, or do it.
-    Undo { by: u32, which: undo::Which },
+    /// What `/undo` would do, or do it. `host`: they own the world, or are staff.
+    Undo { by: u32, which: undo::Which, host: bool },
     /// What's in the command log, for them.
     Log { who: u32, find: crate::cmdlog::Look },
     /// A Potluck developer's powers begin or end.
@@ -1199,7 +1199,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         Command::Setting { name, to } => Ok(vec![Answer::Setting { by: who.id, name, to }]),
         Command::Undo(undo::Which::By { name, .. }) if name.is_empty() => Err("Say whose: /undo by=NAME since=1h.".into()),
         Command::Undo(undo::Which::By { since: Some(-1), .. }) => Err("since: expected a time like 30m, 2h or 3d.".into()),
-        Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which }]),
+        Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which, host: owns }]),
         Command::Log(find) => {
             if find.near.is_some() {
                 run.asks_from_here()?;

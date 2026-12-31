@@ -7,6 +7,7 @@
 //! none, so theirs is on the name, which anyone can change: whoever bans
 //! them is told so.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -56,6 +57,117 @@ struct Lists {
     allow: Vec<String>,
 }
 
+/// How someone stands with a world: whether they're banned, and on its list.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Stand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban: Option<Banned>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub listed: bool,
+}
+
+impl Stand {
+    /// It's the same ban, or none, and on the list or not. The names in one
+    /// may have changed.
+    fn like(&self, other: &Stand) -> bool {
+        self.listed == other.listed && self.ban.as_ref().map(|b| b.at) == other.ban.as_ref().map(|b| b.at)
+    }
+}
+
+/// How a command changed the way someone stands, for `/undo`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Turned {
+    /// Whose: a `cmdlog::Person`'s key.
+    pub key: String,
+    pub was: Stand,
+    pub now: Stand,
+}
+
+impl Turned {
+    pub fn bans(&mut self) -> impl Iterator<Item = &mut Banned> {
+        [&mut self.was.ban, &mut self.now.ban].into_iter().flatten()
+    }
+
+    /// What they go by.
+    pub fn name(&self) -> &str {
+        let name = [&self.was.ban, &self.now.ban].into_iter().flatten().map(|b| b.name.as_str()).find(|n| !n.is_empty());
+        name.unwrap_or(self.key.strip_prefix("name:").unwrap_or(&self.key))
+    }
+
+    /// "bans Ada", or "banned Ada" once it's done.
+    fn said(&self, done: bool) -> String {
+        let (name, verb) = (self.name(), |does: &'static str, did| if done { did } else { does });
+        let mut out = vec![];
+        match (&self.was.ban, &self.now.ban) {
+            (None, Some(_)) => out.push(format!("{} {name}", verb("bans", "banned"))),
+            (Some(_), None) => out.push(format!("{} {name} back in", verb("lets", "let"))),
+            (Some(a), Some(b)) if a.at != b.at => out.push(format!("{} {name}'s ban from before back", verb("puts", "put"))),
+            _ => {}
+        }
+        match (self.was.listed, self.now.listed) {
+            (false, true) => out.push(format!("{} {name} on the list", verb("puts", "put"))),
+            (true, false) => out.push(format!("{} {name} off the list", verb("takes", "took"))),
+            _ => {}
+        }
+        out.join(", ")
+    }
+}
+
+/// What a few of these do, or did.
+pub fn said(all: &[Turned], done: bool) -> Vec<String> {
+    const MOST: usize = 6;
+    let mut out: Vec<String> = all.iter().take(MOST).map(|t| t.said(done)).collect();
+    if all.len() > MOST {
+        out.push(format!("{} more like that", all.len() - MOST));
+    }
+    out
+}
+
+/// What undoing all of these comes to, the newest first, how many have
+/// changed since and stay (none with `force`), and what can't be done.
+/// `bars` is why whoever asks can't ban someone, if they can't.
+pub fn back(all: &[Turned], stands: &dyn Fn(&str) -> Stand, bars: &dyn Fn(&str) -> Option<String>, force: bool) -> (Vec<Turned>, u32, Vec<String>) {
+    let (mut out, mut stay, mut why): (Vec<Turned>, u32, Vec<String>) = (vec![], 0, vec![]);
+    for t in all {
+        let i = out.iter().position(|o| o.key == t.key).unwrap_or_else(|| {
+            let is = stands(&t.key);
+            out.push(Turned { key: t.key.clone(), was: is.clone(), now: is });
+            out.len() - 1
+        });
+        if out[i].now.like(&t.was) {
+            let word = match (&t.was.ban, t.was.listed) {
+                (Some(_), _) => format!("{} is banned already.", t.name()),
+                (None, true) => format!("{} is on the list already.", t.name()),
+                _ if t.now.ban.is_some() => format!("{} isn't banned any more.", t.name()),
+                _ => format!("{} is off the list already.", t.name()),
+            };
+            if !why.contains(&word) {
+                why.push(word);
+            }
+        } else if force || out[i].now.like(&t.now) {
+            out[i].now = t.was.clone();
+        } else {
+            stay += 1;
+        }
+    }
+    out.retain(|t| {
+        let no = if t.now.ban.is_some() && t.was.ban.is_none() { bars(&t.key) } else { None };
+        let fine = no.is_none();
+        why.extend(no);
+        fine && !t.was.like(&t.now)
+    });
+    (out, stay, why)
+}
+
+impl Lists {
+    /// How everyone in them stands, by key.
+    fn stands(&self) -> BTreeMap<String, Stand> {
+        let mut all: BTreeMap<String, Stand> = self.ban.iter().map(|b| (key_of(b), Stand { ban: Some(b.clone()), listed: false })).collect();
+        self.allow.iter().for_each(|h| all.entry(format!("@{h}")).or_default().listed = true);
+        all
+    }
+}
+
 /// The world's own lists.
 #[derive(Default, Debug)]
 pub struct Door {
@@ -73,6 +185,11 @@ pub struct Door {
 pub fn handle(typed: &str) -> Option<String> {
     let h = typed.trim().trim_start_matches('@').to_lowercase();
     (!h.is_empty() && h.chars().count() <= 40 && !h.contains(char::is_whitespace)).then_some(h)
+}
+
+/// A ban's key, as a `cmdlog::Person`'s.
+fn key_of(b: &Banned) -> String {
+    crate::cmdlog::Person::new(&b.name, b.handle.as_deref()).key
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -139,6 +256,36 @@ impl Door {
             _ => false,
         })?;
         Some(if b.why.is_empty() { "You're banned from this world.".into() } else { format!("You're banned from this world: {}", b.why) })
+    }
+
+    /// How whoever has this key (a `cmdlog::Person`'s) stands.
+    pub fn stands(&self, key: &str) -> Stand {
+        Stand { ban: self.lists.ban.iter().find(|b| key_of(b) == key).cloned(), listed: key.strip_prefix('@').is_some_and(|h| self.lists.allow.iter().any(|a| a == h)) }
+    }
+
+    /// Does something to the lists, and says whose place in them it changed.
+    pub fn turning<T>(&mut self, change: impl FnOnce(&mut Door) -> Result<T, String>) -> Result<(T, Vec<Turned>), String> {
+        let was = self.lists.stands();
+        let got = change(self)?;
+        let now = self.lists.stands();
+        let keys: std::collections::BTreeSet<&String> = was.keys().chain(now.keys()).collect();
+        let stand = |all: &BTreeMap<String, Stand>, key| all.get(key).cloned().unwrap_or_default();
+        Ok((got, keys.into_iter().filter(|k| was.get(*k) != now.get(*k)).map(|k| Turned { key: k.clone(), was: stand(&was, k), now: stand(&now, k) }).collect()))
+    }
+
+    /// Puts someone where an undo says they stand.
+    fn stand(&mut self, key: &str, to: &Stand) -> Result<(), String> {
+        let mut lists = self.lists.clone();
+        lists.ban.retain(|b| key_of(b) != key);
+        lists.ban.extend(to.ban.clone());
+        if let Some(h) = key.strip_prefix('@') {
+            lists.allow.retain(|a| a != h);
+            lists.allow.extend(to.listed.then(|| h.to_string()));
+        }
+        if lists.ban.len() > MOST || lists.allow.len() > MOST {
+            return Err(format!("This world's lists are full ({MOST})."));
+        }
+        self.put(lists)
     }
 
     /// The handles let in where only a list is.
@@ -217,6 +364,49 @@ fn listed(all: Vec<String>, what: &str, none: &str) -> String {
     }
     let more = if all.len() > SHOW { format!(" and {} more", all.len() - SHOW) } else { String::new() };
     format!("{what}: {}{more}.", all[..all.len().min(SHOW)].join(", "))
+}
+
+impl crate::commands::Hands<'_> {
+    /// Changes who the world lets in, and notes it for `/undo`.
+    pub fn door<T>(&mut self, change: impl FnOnce(&mut Door) -> Result<T, String>) -> Result<T, String> {
+        let (got, turned) = self.net.door.turning(change)?;
+        self.beside.doors.extend(turned);
+        Ok(got)
+    }
+
+    /// Who's here with this key, but for the host.
+    fn here_by(&self, key: &str) -> Option<&crate::commands::Player> {
+        self.here.iter().find(|p| p.id != crate::chat::CONSOLE && Some(p.id) != self.owner && crate::cmdlog::Person::new(&p.name, self.net.handle_of(p.id).as_deref()).key == key)
+    }
+
+    /// Why `/undo` can't ban someone for `by`, as `/ban` couldn't.
+    pub fn bars(&self, by: u32, owns: bool, key: &str) -> Option<String> {
+        let here = self.here_by(key);
+        if here.is_some_and(|p| p.id == by) {
+            return Some("That would ban you.".into());
+        }
+        let op = here.is_some_and(|p| p.may_run()) || self.net.rules().is_some_and(|r| key.strip_prefix('@').is_some_and(|h| r.is_op(Some(h), "")));
+        (op && !owns).then(|| format!("{} is an op: only whoever owns this world can ban them.", here.map_or(key, |p| &p.name)))
+    }
+
+    /// Puts back who commands let in and kept out, as far as it goes.
+    pub fn put_doors(&mut self, by: u32, all: &[Turned], force: bool, owns: bool) {
+        let (all, stay, why) = back(all, &|key| self.net.door.stands(key), &|key| self.bars(by, owns, key), force);
+        self.beside.why.extend(why);
+        self.beside.stayed += stay;
+        for t in all {
+            if let Err(e) = self.door(|d| d.stand(&t.key, &t.now)) {
+                self.beside.why.push(e);
+                continue;
+            }
+            // whoever's banned again goes now, as `/ban` has it
+            if t.now.ban.is_some() && let Some((id, name)) = self.here_by(&t.key).map(|p| (p.id, p.name.clone())) {
+                let handle = self.net.handle_of(id);
+                let why = self.net.door.refuses(handle.as_deref(), &name).unwrap_or_default();
+                self.net.send_off(id, &why);
+            }
+        }
+    }
 }
 
 /// Keeps the lists with the world being played.

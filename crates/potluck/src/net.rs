@@ -512,6 +512,9 @@ pub struct Remote {
     pub watch: bool,
     /// Whether an op lets them fly: None leaves it to their mode.
     pub fly: Option<bool>,
+    /// When they came, in nanoseconds: tells this visit from others by the
+    /// same name, since what an op says of someone goes as they leave.
+    pub visit: u64,
     /// What the host lets them dig: seconds of digging in hand, and when
     /// that was counted; and blocks they may still change at once.
     pub dig: (f32, f64),
@@ -615,7 +618,8 @@ impl Remote {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    let visit = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos() as u64);
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -2516,6 +2520,16 @@ impl Net {
     pub fn fly_of(&self, pid: u32) -> Option<bool> {
         match &self.role {
             Role::Host(h) => h.players.get(&pid).and_then(|p| p.fly),
+            _ => None,
+        }
+    }
+
+    /// A player's visit, and what's been said of them for as long as it
+    /// lasts: whether they're an op, the mode they're kept in, and whether
+    /// they fly (the host).
+    pub fn said_of(&self, pid: u32) -> Option<(u64, bool, Option<bool>, Option<bool>)> {
+        match &self.role {
+            Role::Host(h) => h.players.get(&pid).filter(|p| p.welcomed).map(|p| (p.visit, p.op, p.kept, p.fly)),
             _ => None,
         }
     }

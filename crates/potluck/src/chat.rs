@@ -791,7 +791,7 @@ pub fn run(
                                 // giving things is no harm to be reminded of
                                 if !kept {
                                     hands.tell(pid, "What it was couldn't be written down, so this can't be undone.");
-                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| k.was != crate::commands::players::Is::Unset) {
+                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| !matches!(k.was, crate::commands::players::Is::Unset | crate::commands::players::Is::Here { .. })) || beside.doors.iter().any(|t| t.was.ban.is_some() && t.now.ban.is_none()) {
                                     hands.tell(pid, format!("/undo {id} puts it back."));
                                 }
                                 log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });
@@ -940,6 +940,12 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
             Err(why) => refused.push(why),
         }
     }
+    // `/fly NAME` and an op's own `/gamemode` are read as anyone's, but what
+    // changes a player's powers is written down whole, before it's done
+    let id = match id {
+        None if lines.iter().flatten().any(|a| matches!(a, Answer::Powers { .. } | Answer::Fly { .. })) => Some(log.start(&sent(to.clone())).map_err(unwritten)?),
+        id => id,
+    };
     // who /r went to
     for a in lines.iter().flatten() {
         if let Answer::Private(Line { to: Some(t), .. }) = a {

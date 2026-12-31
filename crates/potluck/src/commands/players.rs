@@ -1,11 +1,13 @@
-//! What a command sets about one player (`/effect`, `/spawnpoint`), and how
+//! What a command sets about one player (`/effect`, `/spawnpoint`,
+//! `/gamemode`, `/fly`, `/op`), and how
 //! `/undo` puts it back (docs/commands-plan.md, section 11).
 //!
 //! An effect is the same thing a creation's `world.perk`, `haste`, `might`,
 //! `healing` or `guard` gives, held under a name no creation can have
 //! (`FROM`), for a time. It goes when they leave, as a drink's does. Where
 //! someone wakes is kept with the world by their name (`Store::wakes`), and
-//! lying in a bed takes its place.
+//! lying in a bed takes its place. A mode, flying and being an op are for one
+//! visit: they're `Net`'s, and an undo leaves them alone once it's over.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -192,6 +194,8 @@ pub enum Is {
     Weather { kind: crate::sky::Kind, strength: f32, seconds: f32 },
     /// A season a command holds; Unset is by the days.
     Season(crate::sky::Season),
+    /// `MODE`, `FLYING` or `OP`, for this visit of theirs (`Remote::visit`).
+    Here { set: Option<bool>, visit: u64 },
 }
 
 /// Whose the time, the weather and the season are: nobody's.
@@ -199,6 +203,11 @@ const WORLD: &str = "";
 pub const TIME: &str = "time";
 pub const WEATHER: &str = "weather";
 pub const SEASON: &str = "season";
+/// The mode someone's kept in (survival is true), whether they may fly, and
+/// whether they're an op.
+pub const MODE: &str = "mode";
+pub const FLYING: &str = "flying";
+pub const OP: &str = "being an op";
 /// The longest a hold is written down as: a server's may never end.
 const LONGEST: f32 = 1e9;
 
@@ -239,6 +248,13 @@ impl Kept {
             };
         }
         match self.now {
+            Is::Here { set, .. } => match (what.as_str(), set) {
+                (MODE, Some(s)) => format!("{who}'s mode to {}", if s { "survival" } else { "creative" }),
+                (MODE, None) => format!("{who}'s mode to their own choice"),
+                (FLYING, Some(on)) => format!("{who}'s flying to {}", if on { "on" } else { "off" }),
+                (FLYING, None) => format!("{who}'s flying to go by their mode"),
+                (_, on) => format!("{who} as {} op", if on == Some(true) { "an" } else { "no" }),
+            },
             Is::Unset if what == SPAWNPOINT => format!("{who}'s spawn point to their bed or the start"),
             Is::Unset => format!("{who}'s {} to none", what.replace('_', " ")),
             Is::Wakes(p) => format!("{who}'s spawn point to {}", spot(p)),
@@ -262,17 +278,33 @@ pub fn said(all: &[Kept], verb: &str) -> Vec<String> {
     out
 }
 
+/// Why something set for one visit can't be undone after it.
+fn gone(k: &Kept) -> String {
+    format!("{} has left since, and {} went with them.", k.who, if k.what == OP { OP.into() } else { format!("their {}", k.what) })
+}
+
 /// What undoing all of these comes to, the newest first, how many have
 /// changed since and stay (none with `force`), and what can't be done. `is`
-/// is how one is now, or None for someone who has to be here.
-pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool) -> (Vec<Kept>, u32, Vec<String>) {
+/// is how one is now, or None for someone who has to be here. Who's an op is
+/// only for whoever `owns` the world to say, so undoing it is too.
+pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool, owns: bool) -> (Vec<Kept>, u32, Vec<String>) {
     let (mut out, mut stay, mut why): (Vec<Kept>, u32, Vec<String>) = (vec![], 0, vec![]);
     for k in all {
+        if k.what == OP && !owns {
+            let word = "Only whoever owns this world says who's an op.".to_string();
+            if !why.contains(&word) {
+                why.push(word);
+            }
+            continue;
+        }
         let i = match out.iter().position(|o| o.who == k.who && o.what == k.what) {
             Some(i) => i,
             None => {
                 let Some(is) = is(&k.who, &k.what) else {
-                    let word = format!("{} isn't here, and effects go when they do.", k.who);
+                    let word = match k.now {
+                        Is::Here { .. } => gone(k),
+                        _ => format!("{} isn't here, and effects go when they do.", k.who),
+                    };
                     if !why.contains(&word) {
                         why.push(word);
                     }
@@ -282,6 +314,13 @@ pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool) ->
                 out.len() - 1
             }
         };
+        // not even with force: it may be someone else by that name
+        if let (Is::Here { visit: a, .. }, Is::Here { visit: b, .. }) = (out[i].now, k.now) && a != b {
+            if !why.contains(&gone(k)) {
+                why.push(gone(k));
+            }
+            continue;
+        }
         if let (Is::Time(is), Is::Time(was), Is::Time(left)) = (out[i].now, k.was, k.now) {
             out[i].now = Is::Time((is + was - left).rem_euclid(1.0));
             continue;
@@ -325,6 +364,15 @@ impl Hands<'_> {
             return Some(sh.wake_of(who).map_or(Is::Unset, Is::Wakes));
         }
         let id = self.here_as(who)?;
+        if [MODE, FLYING, OP].contains(&what) {
+            let (visit, op, kept, fly) = self.net.said_of(id)?;
+            let set = match what {
+                MODE => kept,
+                FLYING => fly,
+                _ => Some(op),
+            };
+            return Some(Is::Here { set, visit });
+        }
         let e = NAMES.iter().find(|n| **n == what).and_then(|n| sh.effects.get(&(id, *n)));
         Some(e.map_or(Is::Unset, |e| Is::Has { power: e.power, seconds: (e.until - sh.ui.time) as f32 }))
     }
@@ -350,6 +398,18 @@ impl Hands<'_> {
             self.beside.kept.push(Kept { who: who.into(), what: what.into(), was, now });
             return;
         }
+        if let Is::Here { set, .. } = now {
+            let Some((id, (_, op, kept, _))) = self.here_as(who).and_then(|id| Some((id, self.net.said_of(id)?))) else { return };
+            match what {
+                MODE => self.net.set_powers(id, op, set),
+                FLYING => self.net.set_fly(id, set),
+                _ => self.net.set_powers(id, set == Some(true), kept),
+            }
+            if was != now {
+                self.beside.kept.push(Kept { who: who.into(), what: what.into(), was, now });
+            }
+            return;
+        }
         {
             let mut sh = self.scripts.shared.lock().unwrap();
             let name = NAMES.iter().find(|n| **n == what);
@@ -373,10 +433,30 @@ impl Hands<'_> {
         Done::all(1)
     }
 
+    /// Makes someone here an op or not, and keeps them in a mode.
+    pub(super) fn powers(&mut self, id: u32, op: bool, kept: Option<bool>) {
+        self.put_here(id, OP, Some(op));
+        self.put_here(id, MODE, kept);
+    }
+
+    /// Lets someone here fly or not.
+    pub(super) fn fly(&mut self, id: u32, allowed: Option<bool>) {
+        self.put_here(id, FLYING, allowed);
+    }
+
+    fn put_here(&mut self, id: u32, what: &str, set: Option<bool>) {
+        let who = self.name(id);
+        if let Some(Is::Here { visit, set: was }) = self.is(&who, what)
+            && was != set
+        {
+            self.put(&who, what, Is::Here { set, visit });
+        }
+    }
+
     /// Puts back what commands set, as far as it goes, and tells whoever
     /// it's about.
-    pub fn put_kept(&mut self, by: u32, all: &[Kept], force: bool) {
-        let (all, stay, why) = back(all, &|who, what| self.is(who, what), force);
+    pub fn put_kept(&mut self, by: u32, all: &[Kept], force: bool, owns: bool) {
+        let (all, stay, why) = back(all, &|who, what| self.is(who, what), force, owns);
         self.beside.why.extend(why);
         self.beside.stayed += stay;
         let from = self.name(by);
