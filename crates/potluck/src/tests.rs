@@ -1723,6 +1723,13 @@ fn a_remix_of_a_remix_is_suggested_and_merged_from_the_game() {
     assert_eq!((version, everyone), (1, true));
     assert!(message.contains("moderator"), "{message}");
     lib.mark(&a_id, Mark { code: a_code.clone(), version, everyone });
+    // a world Ada or Bo joins hears whose it is
+    for (jobs, who, made) in [(&ada_jobs, &ada, vec![crate::share::clean_code(&a_code)]), (&bo_jobs, &bo, vec![])] {
+        jobs.pass(who, "wss://play.example.org");
+        let Done::Pass { pass: Some(pass), .. } = done(jobs, "a pass") else { panic!("not a pass") };
+        let said = crate::share::who_made(&market, &pass, vec![a_code.clone()]).recv_timeout(Duration::from_secs(20));
+        assert_eq!(said, Ok(made), "{}", who.name);
+    }
 
     bo_jobs.load(&bo, &a_code, None);
     let Done::Loaded { code, version, payload } = done(&bo_jobs, "Bo loads Ada's") else { panic!("not a load") };
@@ -1859,6 +1866,10 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     assert!(why.contains("signed in"), "{why}");
     jobs.pass(&bo, "ws://elsewhere.example.org");
     let Done::Pass { pass: elsewhere, .. } = done(&jobs, "a pass for another server") else { panic!("not a pass") };
+    // Riverbend asks which of its creations Bo made, by that pass alone
+    let made = |pass: &str| crate::share::who_made(&market, pass, vec!["NXN-XNX".into()]).recv_timeout(Duration::from_secs(20)).ok();
+    assert_eq!(made(pass.as_deref().unwrap()), Some(vec![]), "the market answers");
+    assert_eq!(made("nonsense"), None);
     // a Potluck developer's pass says so once the market's own machine has
     let rules = crate::hosting::Rules { address: address.clone(), market_key: Some(crate::share::MarketLink::new(&market, "").key().unwrap()), ..Default::default() };
     let handle = Pass::open(pass.as_deref().unwrap(), rules.market_key.as_ref().unwrap(), &address).unwrap().handle;
