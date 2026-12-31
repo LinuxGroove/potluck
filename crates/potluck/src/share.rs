@@ -973,9 +973,9 @@ impl MarketLink {
 /// nothing, and then nobody has more than anyone.
 pub fn who_made(market: &str, pass: &str, mut codes: Vec<String>) -> std::sync::mpsc::Receiver<Vec<String>> {
     let (tx, rx) = std::sync::mpsc::channel();
-    codes = codes.iter().map(|c| clean_code(c)).filter(|c| !c.is_empty()).collect();
-    codes.sort();
-    codes.dedup();
+    // the first ones count, where there are too many
+    let mut once = std::collections::HashSet::new();
+    codes = codes.iter().map(|c| clean_code(c)).filter(|c| !c.is_empty() && once.insert(c.clone())).collect();
     codes.truncate(200);
     if market.is_empty() || codes.is_empty() {
         return rx;

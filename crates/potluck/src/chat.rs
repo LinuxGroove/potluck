@@ -693,7 +693,12 @@ pub fn run(
     // who made what runs here, for their games to know what they may type
     if now >= chat.told_makes {
         chat.told_makes = now + 2.0;
-        net.tell_makers(&lib);
+        for line in net.tell_makers(&lib) {
+            info!("{line}");
+            if me.is_some() {
+                toasts.push(line);
+            }
+        }
     }
     let young = settings.as_ref().is_some_and(|s| s.young);
     let muted = settings.as_ref().is_some_and(|s| !s.chat);

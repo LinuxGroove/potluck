@@ -96,6 +96,7 @@ impl Scope {
                 if name.split_once(':').is_none_or(|(c, _)| self.creations.iter().any(|o| plain(o) == plain(c))) { Ok(()) } else { Err("That creature isn't your creation's.".into()) }
             }
             Answer::Kill { who: Who::Creature(id), .. } if ask.creatures.iter().any(|c| c.id == *id && self.made(&c.creation)) => Ok(()),
+            Answer::Kill { who: Who::Player(id), .. } if *id == me => Err("Say which of your creation's creatures: /kill @e takes them all.".into()),
             Answer::Kill { .. } => Err("Only your creation's own creatures are yours to take away.".into()),
             Answer::Give { to, thing: t, .. } => thing(*t).and_then(|_| player(*to)),
             Answer::Clear { to, thing: Some(t), .. } => thing(*t).and_then(|_| player(*to)),

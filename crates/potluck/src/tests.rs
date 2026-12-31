@@ -1723,6 +1723,13 @@ fn a_remix_of_a_remix_is_suggested_and_merged_from_the_game() {
     assert_eq!((version, everyone), (1, true));
     assert!(message.contains("moderator"), "{message}");
     lib.mark(&a_id, Mark { code: a_code.clone(), version, everyone });
+    // a world Ada or Bo joins hears whose it is
+    for (jobs, who, made) in [(&ada_jobs, &ada, vec![crate::share::clean_code(&a_code)]), (&bo_jobs, &bo, vec![])] {
+        jobs.pass(who, "wss://play.example.org");
+        let Done::Pass { pass: Some(pass), .. } = done(jobs, "a pass") else { panic!("not a pass") };
+        let said = crate::share::who_made(&market, &pass, vec![a_code.clone()]).recv_timeout(Duration::from_secs(20));
+        assert_eq!(said, Ok(made), "{}", who.name);
+    }
 
     bo_jobs.load(&bo, &a_code, None);
     let Done::Loaded { code, version, payload } = done(&bo_jobs, "Bo loads Ada's") else { panic!("not a load") };
@@ -1859,6 +1866,10 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     assert!(why.contains("signed in"), "{why}");
     jobs.pass(&bo, "ws://elsewhere.example.org");
     let Done::Pass { pass: elsewhere, .. } = done(&jobs, "a pass for another server") else { panic!("not a pass") };
+    // Riverbend asks which of its creations Bo made, by that pass alone
+    let made = |pass: &str| crate::share::who_made(&market, pass, vec!["NXN-XNX".into()]).recv_timeout(Duration::from_secs(20)).ok();
+    assert_eq!(made(pass.as_deref().unwrap()), Some(vec![]), "the market answers");
+    assert_eq!(made("nonsense"), None);
     // a Potluck developer's pass says so once the market's own machine has
     let rules = crate::hosting::Rules { address: address.clone(), market_key: Some(crate::share::MarketLink::new(&market, "").key().unwrap()), ..Default::default() };
     let handle = Pass::open(pass.as_deref().unwrap(), rules.market_key.as_ref().unwrap(), &address).unwrap().handle;
@@ -16530,6 +16541,9 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     let mut own = until(&mut app, &ada, "the market's word", makes);
     own.sort();
     assert_eq!(own, ["storage", "woolly"]);
+    // whoever runs the world hears of it, once, and of nobody else
+    let told = |app: &App| app.world().resource::<crate::ui::Toasts>().0.iter().filter(|t| t.0.contains("has commands for it")).map(|t| t.0.clone()).collect::<Vec<_>>();
+    assert!(told(&app).len() == 1 && told(&app)[0].starts_with("ada made "), "{:?}", told(&app));
     says(&bo, "/summon woolly 200 60 200");
     until(&mut app, &bo, "bo made nothing here", toast("Only ops"));
 
@@ -16538,12 +16552,15 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     until(&mut app, &ada, "a woolly", toast("Summoned a Woolly"));
     says(&ada, "/summon duck 200 60 200");
     until(&mut app, &ada, "not a duck", toast("no creature called"));
-    let count = |app: &App, own: bool| app.world().resource::<Herd>().bodies.values().filter(|b| (b.creation == "woolly") == own).count();
-    let (mine, others) = (count(&app, true), count(&app, false));
-    assert!(mine > 0 && others > 0);
+    // ones that stay for good: wild ones come and go by themselves meanwhile
+    let others = |app: &App| app.world().resource::<Herd>().bodies.values().filter(|b| ["duck", "mossback", "hens"].contains(&b.creation.as_str())).map(|b| b.id).collect::<std::collections::BTreeSet<_>>();
+    let before = others(&app);
+    assert!(!before.is_empty() && app.world().resource::<Herd>().bodies.values().any(|b| b.creation == "woolly"));
     says(&ada, "/kill @e[type=!player]");
     until(&mut app, &ada, "only woollies went", toast("Done for all"));
-    assert_eq!(count(&app, false), others, "nobody else's");
+    assert!(before.is_subset(&others(&app)), "nobody else's");
+    says(&ada, "/kill");
+    until(&mut app, &ada, "nor themselves", toast("Say which"));
     says(&ada, "/kill bo");
     until(&mut app, &ada, "no players", toast("your creation's own creatures"));
 
@@ -16598,6 +16615,20 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     let found = log.look(crate::cmdlog::Find { command: Some("fill".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
     assert!(!found.is_empty());
 
+    // a creation that stops running here isn't theirs here any more
+    app.world_mut().resource_mut::<Library>().running.retain(|id| id != "storage");
+    assert_eq!(until(&mut app, &ada, "only the Woolly now", makes), ["woolly"]);
+    says(&ada, "/give ada Dispenser");
+    until(&mut app, &ada, "not theirs now", toast("isn't your creation's"));
+    // where another creation has a Woolly too, a bare name isn't theirs to
+    // use, and saying whose doesn't lend them the other one
+    app.world_mut().resource_scope(|w, mut herd: Mut<Herd>| w.resource_mut::<Scripts>().start(&creation(&BOX.replace("\"Thing\", count = 1", "\"Woolly\", count = 0")), &mut herd)).unwrap();
+    says(&ada, "/summon woolly 200 60 200");
+    until(&mut app, &ada, "whose", toast("More than one creation has a woolly"));
+    says(&ada, "/summon test:woolly 200 60 200");
+    until(&mut app, &ada, "somebody else's", toast("no creature called test:woolly"));
+    says(&ada, "/summon woolly:woolly 200 60 200");
+    until(&mut app, &ada, "their own", toast("Summoned a Woolly"));
     // the owner says no: it's gone at once
     app.world_mut().resource_mut::<Net>().makers = false;
     assert!(until(&mut app, &ada, "nothing's theirs", makes).is_empty());
