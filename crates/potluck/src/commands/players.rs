@@ -340,7 +340,7 @@ impl Hands<'_> {
                     self.net.broadcast_time(t);
                 }
                 (WEATHER, Is::Weather { kind, strength, seconds }) => self.scripts.hold_weather(kind, strength, seconds),
-                (WEATHER, Is::Unset) => self.scripts.tick_weather(f32::INFINITY),
+                (WEATHER, Is::Unset) => self.scripts.release_weather(),
                 (SEASON, Is::Season(s)) => self.scripts.lock_season(Some(s)),
                 (SEASON, Is::Unset) => self.scripts.lock_season(None),
                 _ => return,

@@ -5984,8 +5984,6 @@ impl Scripts {
         sh.sky_changed = true;
     }
 
-    /// Time passes for an op's weather: when it's over, the weather creations
-    /// asked for comes back.
     /// What every player carries, when that's changed (`world.carry`).
     pub fn carried_changes(&mut self) -> Option<Vec<(u32, Vec<crate::held::CarryBox>)>> {
         let mut sh = self.shared.lock().unwrap();
@@ -6009,6 +6007,13 @@ impl Scripts {
         self.shared.lock().unwrap().sharing = on;
     }
 
+    /// Lets an op's weather go now, for what creations asked for.
+    pub fn release_weather(&mut self) {
+        self.tick_weather(f32::INFINITY);
+    }
+
+    /// Time passes for an op's weather: when it's over, the weather creations
+    /// asked for comes back.
     pub fn tick_weather(&mut self, dt: f32) {
         let mut sh = self.shared.lock().unwrap();
         if sh.weather_hold <= 0.0 {

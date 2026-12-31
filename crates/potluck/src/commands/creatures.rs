@@ -17,8 +17,11 @@ use crate::script::{GameShared, KindDef, Scripts, MAX_CREATURES};
 
 /// The ids of creatures commands bring start here, past any the herd gives.
 pub const SUMMONED: u64 = 1 << 40;
-/// How often the world looks how its summoned creatures are, in ticks.
+/// How often the world looks whether its summoned creatures are here, and how
+/// often it writes down how they are, in ticks: reading what their creation
+/// keeps on each costs more than looking.
 const LOOK: u64 = 10;
+const WRITE: u64 = 100;
 
 /// A creature as a command sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -299,20 +302,22 @@ impl Scripts {
     /// Brings back the summoned creatures of a world that just started, and
     /// now and then writes down how each of them is.
     pub(crate) fn keep_summoned(&mut self, herd: &mut Herd) {
-        let ids: Vec<(u64, bool)> = {
+        let (ids, write): (Vec<(u64, bool)>, bool) = {
             let mut sh = self.shared.lock().unwrap();
             if sh.store.summoned.is_empty() {
                 return;
             }
-            sh.summoned_look = (sh.summoned_look + 1) % LOOK;
-            if sh.summoned_look != 0 {
+            sh.summoned_look = (sh.summoned_look + 1) % WRITE;
+            if !sh.summoned_look.is_multiple_of(LOOK) {
                 return;
             }
-            sh.store.summoned.keys().map(|id| (*id, sh.arrived.contains(id))).collect()
+            (sh.store.summoned.keys().map(|id| (*id, sh.arrived.contains(id))).collect(), sh.summoned_look == 0)
         };
         for (id, arrived) in ids {
             if herd.bodies.contains_key(&id) {
-                self.keep(herd, id);
+                if write {
+                    self.keep(herd, id);
+                }
             } else if arrived {
                 // its creation let it go
                 let mut sh = self.shared.lock().unwrap();
@@ -363,7 +368,10 @@ impl Hands<'_> {
     fn take_away(&mut self, id: u64) -> Option<String> {
         let run = self.scripts.shared.lock().unwrap().herd_run();
         let snap = self.scripts.snap(self.herd.bodies.get(&id)?, run);
-        self.herd.bodies.remove(&id);
+        // whoever's riding it finds they aren't (`game::riding`)
+        if let Some(rider) = self.herd.bodies.remove(&id).and_then(|b| b.rider) {
+            self.herd.riders.remove(&rider);
+        }
         let mut sh = self.scripts.shared.lock().unwrap();
         if sh.store.summoned.remove(&id).is_some() {
             sh.store.dirty = true;

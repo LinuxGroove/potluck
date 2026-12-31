@@ -8232,6 +8232,19 @@ fn creatures_come_and_go_by_command() {
     undo(&mut app, &n.to_string());
     assert_eq!((summoned(&app).len(), field(&app)), (3, Some(serde_json::json!(7))));
 
+    // whoever rides one gets off as it goes, and an undo leaves them off
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    app.world_mut().resource_mut::<Herd>().bodies.get_mut(&id).unwrap().rider = Some(me);
+    let riding = |app: &mut App| {
+        app.world_mut().run_system_once(crate::game::riding).unwrap();
+        app.world().resource::<crate::player::Me>().riding
+    };
+    assert_eq!(riding(&mut app), Some(id));
+    type_command(&mut app, &format!("/kill @n[type=woolly,{near}]"));
+    assert_eq!((summoned(&app).len(), riding(&mut app)), (2, None));
+    undo(&mut app, "last");
+    assert_eq!((summoned(&app).len(), riding(&mut app)), (3, None));
+
     // they're kept with the world: its store brings them back into a new herd
     ticks(&mut app, 12);
     let was = summoned(&app);

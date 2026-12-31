@@ -826,7 +826,7 @@ class Pages:
             ("<code>...</code>", "Another part of the same command goes here: for <code>/execute</code>, another step, or <code>run</code> and what to run."),
             ("<code>BLOCK</code>", "A block by its name, as in <a href=\"blocks.html\">Blocks</a>."),
             ("<code>X2 Y2 Z2</code>, <code>OLD</code>", "For <code>/fill</code> and <code>/clone</code>: the opposite corner of the box, written as <code>X Y Z</code> is, and the block that's replaced."),
-            ("<code>CREATURE</code>", "A kind of creature, like <code>woolly</code> or <code>bramble_boar</code>, from any creation running in the world. Tab lists them. Where two creations have one by the same name, say whose: <code>creation:woolly</code>."),
+            ("<code>CREATURE</code>", "A kind of creature, like <code>woolly</code> or <code>bramble_boar</code>, from any creation running in the world. Tab lists them. Where two creations have one by the same name, say whose: <code>creation:woolly</code>. One you summon is one more of its kind: a creation that keeps a single one, like the Phoenix, doesn't count it as that one."),
             ("<code>AMOUNT</code>", "For <code>/xp</code>: how many points, or levels if you say so after it. Under 0 takes some away."),
             ("<code>EFFECT</code>", "For <code>/effect</code>: <code>night_sight</code>, <code>leap</code>, <code>gills</code>, <code>feather</code>, <code>fireproof</code>, <code>luck</code>, <code>stride</code>, <code>warm</code>, <code>haste</code>, <code>strength</code>, <code>healing</code> or <code>guard</code>."),
             ("<code>SECONDS</code>, <code>POWER</code>", "For <code>/effect</code>: how long it lasts, 30 seconds if you don't say, and how strong it is, from 1 to 4."),
