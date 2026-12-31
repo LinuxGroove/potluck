@@ -69,7 +69,7 @@ pub struct Run {
     /// Round and up, as a player's own view has them.
     pub way: (f32, f32),
     /// `^` starts at the eyes, not the feet.
-    eyes: bool,
+    pub(super) eyes: bool,
     /// It's where, or toward where, this incognito player is, or
     /// the way they look: nobody is sent to a place that comes from it, and
     /// nothing is asked from there, as the answer would say where they are.
@@ -79,6 +79,9 @@ pub struct Run {
 impl Run {
     /// As whoever typed it, where they stand.
     pub fn new(ask: &Asked) -> Run {
+        if let Some(i) = ask.inside {
+            return i.run.clone();
+        }
         let own = ask.here.iter().find(|p| p.id == ask.who.id && p.id != CONSOLE);
         Run { who: Who::Player(ask.who.id), at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None }
     }
@@ -123,6 +126,10 @@ impl Run {
         Ok(self)
     }
 }
+
+/// Answers of their own rather than something gone wrong.
+pub const NOT_SO: &str = "The test didn't pass, so nothing was done.";
+pub const NOBODY: &str = "That finds nobody here.";
 
 const NOWHERE: &str = "The console is nowhere: say where from with x, y and z, or /execute positioned.";
 
@@ -260,7 +267,7 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a
         }),
     }
     found.truncate(s.limit.map_or(usize::MAX, |n| n as usize));
-    if found.is_empty() { Err("That finds nobody here.".into()) } else { Ok(found) }
+    if found.is_empty() { Err(NOBODY.into()) } else { Ok(found) }
 }
 
 /// What a step makes of one run: none when a test stops it.
@@ -348,7 +355,7 @@ pub fn runs<'s>(steps: impl IntoIterator<Item = &'s Step>, ask: &Asked) -> Resul
             }
         }
         if next.is_empty() {
-            return Err(why.unwrap_or_else(|| "The test didn't pass, so nothing was done.".into()));
+            return Err(why.unwrap_or_else(|| NOT_SO.into()));
         }
         all = next;
     }
@@ -392,7 +399,7 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
             }
         }
     }
-    if out.is_empty() { Err(why.unwrap_or_else(|| "That finds nobody here.".into())) } else { Ok((out, about)) }
+    if out.is_empty() { Err(why.unwrap_or_else(|| NOBODY.into())) } else { Ok((out, about)) }
 }
 
 /// Whoever this is where a name goes.
@@ -476,6 +483,10 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         | Command::AiControl(_)
         | Command::Blocks { .. }
         | Command::Clone { .. }
+        | Command::Function(_)
+        | Command::Functions
+        | Command::Schedule { .. }
+        | Command::Timers
         | Command::Setting { .. }
         | Command::Undo(_)
         | Command::Log(_)

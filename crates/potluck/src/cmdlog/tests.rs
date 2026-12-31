@@ -13,7 +13,7 @@ fn sent<'a>(who: &str, line: &'a str, gated: bool, to: &[&str]) -> Sent<'a> {
 }
 
 fn ok() -> Went {
-    Went { ok: true, count: 5, why: None }
+    Went { ok: true, count: 5, why: None, ran: None }
 }
 
 fn text(world: &Path) -> String {
@@ -34,7 +34,7 @@ fn a_gated_command_keeps_everything_and_a_public_one_no_line_or_place() {
     assert!(look(&log, Find::default())[0].contains("never finished"));
     log.finish(id, ok());
     log.whole(&sent("Kaden", "/msg Drew the treasure is by the lake", false, &["Drew"]), ok()).unwrap();
-    log.whole(&Sent { command: None, ..sent("Kaden", "/my secret", false, &[]) }, Went { ok: false, count: 0, why: Some("There's no /my".into()) }).unwrap();
+    log.whole(&Sent { command: None, ..sent("Kaden", "/my secret", false, &[]) }, Went { ok: false, count: 0, why: Some("There's no /my".into()), ran: None }).unwrap();
     let t = text(&w);
     // names are numbers, and what's private isn't there
     for never in ["Drew", "Kaden", "treasure", "secret", "/my"] {

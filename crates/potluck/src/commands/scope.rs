@@ -90,7 +90,12 @@ impl Scope {
             Answer::Private(_) => Ok(()),
             Answer::Tell { who, .. } | Answer::Own { who, .. } | Answer::Home { who } | Answer::Find { who } | Answer::Worlds { who } | Answer::Portal { who, .. } | Answer::Staff { who, .. } if *who == me => Ok(()),
             Answer::Go { who, going } if *who == me && going.by.is_none() => Ok(()),
+            Answer::Functions { .. } | Answer::Timers { .. } => Ok(()),
             // their creation's
+            Answer::Function { name, .. } | Answer::Schedule { name, .. } => {
+                let c = super::functions::home_of(name);
+                if self.made(c) { Ok(()) } else { Err(format!("{name} isn't your creation's.")) }
+            }
             Answer::Summon { name, .. } => {
                 // a name two creations have is told of when it's looked up
                 if name.split_once(':').is_none_or(|(c, _)| self.creations.iter().any(|o| plain(o) == plain(c))) { Ok(()) } else { Err("That creature isn't your creation's.".into()) }

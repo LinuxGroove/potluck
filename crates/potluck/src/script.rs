@@ -997,6 +997,9 @@ pub struct Store {
     /// The scores, tags and teams commands keep (`/scoreboard`, `/tag`, `/team`).
     #[serde(default, skip_serializing_if = "crate::commands::marks::Marks::is_empty")]
     pub marks: crate::commands::marks::Marks,
+    /// The functions that run later (`/schedule`), by name, in seconds.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub timers: BTreeMap<String, f32>,
     /// How many commands have brought.
     #[serde(default)]
     pub summons: u64,

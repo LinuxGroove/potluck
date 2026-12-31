@@ -794,11 +794,13 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
             // the players' own scores, tags and teams stay here
             let mut all: serde_json::Value = serde_json::from_str(&store).map_err(|e| e.to_string())?;
             let marks = all.get("marks").cloned().and_then(|m| serde_json::from_value::<crate::commands::marks::Marks>(m).ok());
+            // and so do the world's functions, with what waits to run
+            let timers = all.as_object_mut().is_some_and(|o| o.remove("timers").is_some());
             if let Some(mut m) = marks {
                 m.without_players();
                 all["marks"] = serde_json::to_value(m).map_err(|e| e.to_string())?;
             }
-            files.insert("store.json".to_string(), if all.get("marks").is_some() { all.to_string() } else { store });
+            files.insert("store.json".to_string(), if timers || all.get("marks").is_some() { all.to_string() } else { store });
         }
     }
     if let (false, Ok(bytes)) = (story, std::fs::read(d.join("world.potluck"))) {

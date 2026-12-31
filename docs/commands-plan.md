@@ -335,6 +335,17 @@ Each run of `/execute as @a run ...` counts once per target. At a limit the trig
 
 **The time isn't extra.** An idle survival world already averages 5.5 ms a tick (`docs/market-discovery.md`), so commands draw on the same budget as creations' code. When a server falls behind, tick functions **skip** the runs they missed instead of catching up, so a slow moment never becomes a pile of work. The log's entry for that minute says how many were skipped.
 
+**What came out of building `/function` and `/schedule`:**
+
+- A file's name is the function's: letters, digits, `_` and `-`. A bare name is the world's own, and in a creation's function that creation's.
+- The world's files run as an op's lines would, but never as the world's owner: `/op`, `/deop`, `/staff`, `/kick`, `/ban`, `/pardon`, `/allow`, `/log`, `/undo` and private messages aren't for functions. A creation's run only its own functions; the world's can run any.
+- Whoever runs one is looked at before every line, so one goes no further once they leave or stop being an op.
+- A run that uses its 5 ms goes on the next frame, and one with a big `/fill` waits for it, so each line finds what the ones before it did. A run may change 262,144 blocks in all.
+- A test that doesn't pass and a selector that finds nobody aren't failures. What else goes wrong is told with its file and line: the first in full, the rest counted.
+- `/schedule` replaces a time that's waiting, is kept with the world, stands still while cheats are off, and goes by the function's own rights. 64 can wait at once. A world shared on the market takes neither its functions nor its schedule along yet.
+- For now a creation's functions reach what its maker's commands do. Its own scores and data come with its namespaces, and it needs cheats on.
+- Still to come: load, tick and event functions, `if function`, `/reload` (files are read again within a second as it is), and Tab for functions' names.
+
 ### Creators' own commands
 
 A maker can give their creation, game or world commands of its own, with or without Luau. Without it, `potluck.toml` declares them, and a function does the work. A world or game package declares them in its `world.toml`, in the same way:
