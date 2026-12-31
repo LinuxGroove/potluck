@@ -116,6 +116,10 @@ impl Beside {
 /// What a command changed, as it's kept.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Undo {
+    /// It was also about whether someone may come in, whom the log can't
+    /// name any more.
+    #[serde(skip)]
+    pub unknown: bool,
     /// The commands this one undid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undid: Vec<u64>,
@@ -454,14 +458,22 @@ pub fn keep(log: &CommandLog, id: u64, by: &Person, undo: &Undo) -> bool {
 /// What `/undo` is about.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Which {
-    /// Do what the last one said.
-    Confirm,
+    /// Do what the last one said, if it was about this command alone when
+    /// there's a number: the log's page says which it showed.
+    Confirm(Option<u64>),
     /// The newest that isn't an undo and hasn't been undone.
     Last { force: bool },
     /// `menu`: asked from the command log's page, and shown there.
     One { id: u64, force: bool, menu: bool },
     /// Everything by someone, since some seconds ago.
     By { name: String, since: Option<i64>, force: bool },
+}
+
+impl Shown {
+    /// Whether it was about this command and no other.
+    pub fn only(&self, id: u64) -> bool {
+        self.ids == [id]
+    }
 }
 
 /// An `/undo` someone's been shown and hasn't said yes to.
@@ -498,7 +510,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     });
     let menu = matches!(which, Which::One { menu: true, .. });
     let force = match &which {
-        Which::Confirm => false,
+        Which::Confirm(_) => false,
         Which::Last { force } => {
             all.truncate(1);
             *force
@@ -527,7 +539,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     let ids: Vec<u64> = all.iter().map(|u| u.id).collect();
     // each as the world is once the ones before it are back
     let mut then: HashMap<IVec3, (BlockId, Option<Note>)> = HashMap::new();
-    let (mut back, mut stay) = (0u32, 0u32);
+    let (mut back, mut stay, mut unknown) = (0u32, 0u32, false);
     let (mut then_set, mut moved, mut kept, mut lives, mut doors) = (set, vec![], vec![], vec![], vec![]);
     for id in &ids {
         let undo = log.undo(*id)?;
@@ -536,6 +548,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
         kept.extend(undo.kept.iter().rev().cloned());
         lives.extend(undo.lives.iter().rev().cloned());
         doors.extend(undo.doors.iter().rev().cloned());
+        unknown |= undo.unknown;
         let [held, left] = undo.notes();
         for c in undo.back() {
             let there = then.get(&c.p).cloned().or_else(|| Some((v.known(c.p)?, v.notes.get(&c.p).cloned())));
@@ -562,6 +575,9 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     then.extend(door::said(&doors, false));
     stay += stays;
     why.extend(more);
+    if unknown {
+        why.push("Whether someone may come in stays as it is: the log doesn't know them by name any more.".into());
+    }
     let mut lives = creatures::back(&lives);
     lives.retain(|l| stuck(l).is_none_or(|w| {
         if !why.contains(&w) {

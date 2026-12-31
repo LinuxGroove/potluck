@@ -7735,7 +7735,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     drew.toasts.clear();
     assert!(survival(&kaden));
     say(&drew, "/gamemode creative Kaden");
-    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| !survival(k));
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| !survival(k) && !g[0].toasts.is_empty());
     toasts(&mut kaden);
     drew.toasts.clear();
     // younger players go and are gone to like anyone, and the host stays an op
@@ -16719,6 +16719,17 @@ fn the_command_log_page_shows_and_undoes() {
     let l = labels(&items);
     assert_eq!((title.as_str(), l[0].contains("sets fire_spreads to") && !l[0].contains("/undo")), ("Undo command 1?", true), "{l:?}");
     assert_ne!(fire(&app), was, "nothing's done until they say so");
+    // another undo asked for since isn't the one the page's button does
+    type_command(&mut app, "/time set noon");
+    let last = type_command(&mut app, "/undo last");
+    assert!(last[0].contains("/undo confirm"), "{last:?}");
+    press(&mut app, Ask::Confirm);
+    assert_ne!(fire(&app), was, "that was about the time");
+    press(&mut app, Ask::Undo(1, false));
+    // a list without it, once it's open, doesn't lose it
+    app.world_mut().resource_mut::<Focus>().log.page.rows.clear();
+    app.world_mut().resource_mut::<Focus>().go(Screen::LogEntry(1));
+    assert_eq!(crate::logpage::items(app.world().resource::<Focus>()).0, "Command 1");
     press(&mut app, Ask::Confirm);
     assert_eq!(fire(&app), was);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::CommandLog);
@@ -16811,7 +16822,7 @@ fn undo_takes_back_modes_flying_ops_and_bans() {
     until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
     let (cy, cy_id) = join(&mut app, "Cy");
     let (shown, _) = undo(&mut app, "last force");
-    assert!(shown.contains("puts nothing back. Cy has left since, and being an op went with them."), "{shown}");
+    assert!(shown.contains("puts nothing back. Cy has left or joined again since, and being an op went with them."), "{shown}");
     assert!(!said(&app, cy_id).unwrap().0);
 
     // a ban by one op is another's to take back

@@ -337,7 +337,7 @@ impl Hands<'_> {
             Answer::Setting { by, name, to } => self.setting(by, name, to),
             Answer::Undo { by, which, host } => {
                 use super::undo::{confirm, show, Now, Which, MAX_WORK};
-                let said = if which != Which::Confirm {
+                let said = if !matches!(which, Which::Confirm(_)) {
                     show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host }, which.clone(), self.now).map(|(shown, text)| {
                         let more = shown.stay > 0;
                         self.chat.undoing.insert(by, shown);
@@ -348,6 +348,8 @@ impl Hands<'_> {
                             _ => self.tell(by, text),
                         }
                     })
+                } else if let Which::Confirm(Some(id)) = which && self.chat.undoing.get(&by).is_some_and(|s| !s.only(id)) {
+                    Err(format!("You've asked about another undo since: /undo {id} again first."))
                 } else if self.chat.work.len() >= MAX_WORK || self.chat.work.iter().any(|w| !w.undid.is_empty()) {
                     Err("The world's still busy with the last ones: wait a moment.".into())
                 } else if !self.jobs.is_empty() {
