@@ -185,13 +185,29 @@ pub enum Is {
     /// An undo gives back the time that was left when the command took it,
     /// however long ago that was: a mistake costs nobody their effect.
     Has { power: u8, seconds: f32 },
+    /// The time of day, as the clock has it. It runs on, so an undo turns
+    /// it back by as much as the command moved it.
+    Time(f32),
+    /// Weather a command holds, and for how long; Unset is the world's own.
+    Weather { kind: crate::sky::Kind, strength: f32, seconds: f32 },
+    /// A season a command holds; Unset is by the days.
+    Season(crate::sky::Season),
 }
+
+/// Whose the time, the weather and the season are: nobody's.
+const WORLD: &str = "";
+pub const TIME: &str = "time";
+pub const WEATHER: &str = "weather";
+pub const SEASON: &str = "season";
+/// The longest a hold is written down as: a server's may never end.
+const LONGEST: f32 = 1e9;
 
 impl Is {
     /// Whether this is still what a command left: an effect's time runs on.
     fn still(&self, left: &Is) -> bool {
         match (self, left) {
             (Is::Has { power: a, seconds: s }, Is::Has { power: b, seconds: t }) => a == b && *s <= t + 1.0,
+            (Is::Weather { kind: a, strength: p, seconds: s }, Is::Weather { kind: b, strength: q, seconds: t }) => a == b && p == q && *s <= t + 1.0,
             _ => self == left,
         }
     }
@@ -212,11 +228,22 @@ impl Kept {
     /// "Kaden's haste to 2 for 0:40"
     fn said(&self) -> String {
         let Kept { who, what, .. } = self;
+        if who == WORLD {
+            return match self.now {
+                Is::Time(t) => format!("the time to {}", super::ticks_of(t)),
+                Is::Weather { kind, seconds, .. } if seconds < LONGEST => format!("the weather to {} for {}", kind.name(), clock(seconds)),
+                Is::Weather { kind, .. } => format!("the weather to {}", kind.name()),
+                Is::Season(s) => format!("the season to {}", s.name()),
+                _ if what == SEASON => "the season to go by the days".into(),
+                _ => format!("the {what} to the world's own"),
+            };
+        }
         match self.now {
             Is::Unset if what == SPAWNPOINT => format!("{who}'s spawn point to their bed or the start"),
             Is::Unset => format!("{who}'s {} to none", what.replace('_', " ")),
             Is::Wakes(p) => format!("{who}'s spawn point to {}", spot(p)),
             Is::Has { power, seconds } => format!("{who}'s {} to {power} for {}", what.replace('_', " "), clock(seconds)),
+            _ => what.clone(),
         }
     }
 }
@@ -255,10 +282,18 @@ pub fn back(all: &[Kept], is: &dyn Fn(&str, &str) -> Option<Is>, force: bool) ->
                 out.len() - 1
             }
         };
+        if let (Is::Time(is), Is::Time(was), Is::Time(left)) = (out[i].now, k.was, k.now) {
+            out[i].now = Is::Time((is + was - left).rem_euclid(1.0));
+            continue;
+        }
         // an effect that's run out is already how undoing it would leave it
         if out[i].now == k.was {
             let what = k.what.replace('_', " ");
-            why.push(format!("{}'s {} is as it was already.", k.who, if k.what == SPAWNPOINT { "spawn point" } else { &what }));
+            let whose = if k.who == WORLD { "The".into() } else { format!("{}'s", k.who) };
+            let word = format!("{whose} {} is as it was already.", if k.what == SPAWNPOINT { "spawn point" } else { &what });
+            if !why.contains(&word) {
+                why.push(word);
+            }
         } else if force || out[i].now.still(&k.now) {
             out[i].now = k.was;
         } else {
@@ -278,6 +313,14 @@ impl Hands<'_> {
     /// How something about someone is now (see `back`).
     pub fn is(&self, who: &str, what: &str) -> Option<Is> {
         let sh = self.scripts.shared.lock().unwrap();
+        if who == WORLD {
+            return Some(match what {
+                TIME => Is::Time(self.clock.time),
+                WEATHER if sh.weather_hold > 0.0 => Is::Weather { kind: sh.sky.kind, strength: sh.sky.strength, seconds: sh.weather_hold.min(LONGEST) },
+                SEASON => sh.season_lock.map_or(Is::Unset, Is::Season),
+                _ => Is::Unset,
+            });
+        }
         if what == SPAWNPOINT {
             return Some(sh.wake_of(who).map_or(Is::Unset, Is::Wakes));
         }
@@ -289,6 +332,24 @@ impl Hands<'_> {
     /// Sets one, and notes how it was.
     fn put(&mut self, who: &str, what: &str, now: Is) {
         let Some(was) = self.is(who, what) else { return };
+        if who == WORLD {
+            match (what, now) {
+                (TIME, Is::Time(t)) => {
+                    self.clock.time = t;
+                    self.scripts.set_day(t);
+                    self.net.broadcast_time(t);
+                }
+                (WEATHER, Is::Weather { kind, strength, seconds }) => self.scripts.hold_weather(kind, strength, seconds),
+                (WEATHER, Is::Unset) => self.scripts.release_weather(),
+                (SEASON, Is::Season(s)) => self.scripts.lock_season(Some(s)),
+                (SEASON, Is::Unset) => self.scripts.lock_season(None),
+                _ => return,
+            }
+            // as the sky took it
+            let now = self.is(who, what).unwrap_or(now);
+            self.beside.kept.push(Kept { who: who.into(), what: what.into(), was, now });
+            return;
+        }
         {
             let mut sh = self.scripts.shared.lock().unwrap();
             let name = NAMES.iter().find(|n| **n == what);
@@ -306,6 +367,12 @@ impl Hands<'_> {
         self.beside.kept.push(Kept { who: who.into(), what: what.into(), was, now });
     }
 
+    /// Sets the time, the weather or the season.
+    pub(super) fn put_sky(&mut self, what: &str, now: Is) -> Done {
+        self.put(WORLD, what, now);
+        Done::all(1)
+    }
+
     /// Puts back what commands set, as far as it goes, and tells whoever
     /// it's about.
     pub fn put_kept(&mut self, by: u32, all: &[Kept], force: bool) {
@@ -315,7 +382,7 @@ impl Hands<'_> {
         let from = self.name(by);
         for k in all {
             self.put(&k.who, &k.what, k.now);
-            if let Some(id) = self.here_as(&k.who).filter(|id| *id != by) {
+            if let Some(id) = self.here_as(&k.who).filter(|id| *id != by && k.who != WORLD) {
                 self.tell(id, format!("{from} set {}.", k.said()));
             }
         }

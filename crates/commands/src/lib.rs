@@ -15,7 +15,7 @@ mod suggest;
 
 pub use args::{Args, Coord, Kind, Value, ticks};
 pub use read::{Failure, Read, Why};
-pub use select::{Base, Is, Range, Selector, Sort};
+pub use select::{Base, Is, PLAYER, Range, Selector, Sort, plain};
 pub use suggest::{Tab, candidates, picked, tab};
 
 /// Who may use a part of the tree.
@@ -54,6 +54,14 @@ pub trait Env {
     }
     /// Blocks to offer for what's typed so far.
     fn blocks(&self, _typed: &str) -> Vec<String> {
+        vec![]
+    }
+    /// Whether there's a kind of creature by this name, as `plain` has it.
+    fn is_creature(&self, _name: &str) -> bool {
+        false
+    }
+    /// Every kind of creature, as it's typed.
+    fn creatures(&self) -> Vec<String> {
         vec![]
     }
 }
