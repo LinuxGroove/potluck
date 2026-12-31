@@ -7735,7 +7735,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     drew.toasts.clear();
     assert!(survival(&kaden));
     say(&drew, "/gamemode creative Kaden");
-    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| !survival(k));
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| !survival(k) && !g[0].toasts.is_empty());
     toasts(&mut kaden);
     drew.toasts.clear();
     // younger players go and are gone to like anyone, and the host stays an op
@@ -7805,7 +7805,7 @@ fn every_command_leaves_an_entry_in_the_log() {
         app.world_mut().run_system_once(crate::chat::run).unwrap();
     }
     let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
-    let look = |f: crate::cmdlog::Find| log.look(f.look(None).unwrap()).recv().unwrap();
+    let look = |f: crate::cmdlog::Find| log.look(f.look(None).unwrap()).recv().unwrap().lines();
     for (i, l) in lines.iter().enumerate() {
         let one = look(crate::cmdlog::Find { id: Some((i + 1).to_string()), ..Default::default() });
         assert_eq!(one[0].0, format!("Command {}", i + 1), "{l}: {one:?}");
@@ -8648,7 +8648,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, (&|_, _| Err(String::new()), &|_, _| None, &|_| None), Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
@@ -8883,6 +8883,36 @@ fn the_keyboard_on_the_screen_types_with_a_pad() {
     let mut k = Keys::new("x", "", "", 8);
     k.step(-1, 0);
     assert_eq!((k.row, k.col), (1, 9));
+}
+
+#[test]
+fn a_letter_typed_as_chat_opens_isnt_put_after_the_last_line_sent() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::input::Controls;
+    use crate::ui::{Act, Acts, Focus, Screen};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings::default()).insert_resource(crate::player::Me::default()).insert_resource(crate::KnobEdits::default()).init_resource::<crate::waypoints::Travel>();
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    // a line typed and sent, as the last thing chat showed
+    app.world_mut().resource_mut::<Focus>().go(Screen::Chat);
+    app.world_mut().resource_mut::<Focus>().fields.insert("say".into(), "/undo last".into());
+    app.world_mut().run_system_once(crate::chat::fill).unwrap();
+    app.world_mut().resource_mut::<Acts>().0 = vec![Act::Say("/undo last".into())];
+    app.world_mut().run_system_once(crate::chat::acts).unwrap();
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing);
+    // T, and the next frame already has a letter
+    let mut c = Controls::default();
+    c.chat = true;
+    app.insert_resource(c);
+    app.world_mut().run_system_once(crate::chat::keys).unwrap();
+    let mut c = Controls::default();
+    c.typed = "/u".into();
+    app.insert_resource(c);
+    app.world_mut().run_system_once(crate::ui::menu_input).unwrap();
+    assert_eq!(app.world().resource::<Focus>().fields.get("say").map(String::as_str), Some("/u"));
 }
 
 #[test]
@@ -16502,7 +16532,7 @@ fn only_the_markets_word_makes_a_potluck_developer() {
     let net = app.world().resource::<Net>();
     assert!(net.remote_players().iter().all(|p| p.staff.is_none() && p.op == (p.id == bo_id)) && !net.op_of(ada_id));
     let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
-    let found = log.look(crate::cmdlog::Find { command: Some("time".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap();
+    let found = log.look(crate::cmdlog::Find { command: Some("time".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
     assert!(found.iter().any(|(who, _)| who.contains("ada")), "{found:?}");
 }
 
@@ -16622,6 +16652,214 @@ fn ops_send_players_off_and_keep_them_out() {
     until(&mut app, &ada, "Ada's kick", refused);
     until(&mut app, &ada, "the end of Ada's line", |e| matches!(e, Event::Gone(_)).then_some(()));
     assert_eq!(here(&app), ["Drew", "Cy"]);
+}
+
+/// The Command log page: what's been run, one command's details, and undoing
+/// it, all by its buttons, with the host saying what there is.
+#[test]
+fn the_command_log_page_shows_and_undoes() {
+    use crate::logpage::Ask;
+    use crate::ui::{Act, Acts, Focus, Kind, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken Stone".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default()).init_resource::<Acts>().init_resource::<crate::waypoints::Travel>();
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    let press = |app: &mut App, ask: Ask| {
+        app.world_mut().resource_mut::<Acts>().0.push(Act::Log(ask));
+        let t = Instant::now();
+        // it's read on a thread, then shown on the next frame
+        loop {
+            for _ in 0..3 {
+                app.world_mut().run_system_once(crate::chat::acts).unwrap();
+                app.world_mut().run_system_once(crate::chat::run).unwrap();
+            }
+            app.world_mut().run_system_once(crate::chat::acts).unwrap();
+            let f = app.world().resource::<Focus>();
+            if !f.log.waiting && app.world().resource::<crate::chat::Chat>().looking.is_empty() || t.elapsed() > Duration::from_secs(20) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        crate::logpage::items(app.world().resource::<Focus>())
+    };
+    let labels = |items: &[crate::ui::Item]| items.iter().map(|i| i.label.clone()).collect::<Vec<_>>();
+    let fire = |app: &App| app.world().resource::<crate::script::Scripts>().shared.lock().unwrap().rules.fire_spreads;
+    let was = fire(&app);
+    type_command(&mut app, &format!("/gamerule fire_spreads {}", !was));
+    type_command(&mut app, "/time query");
+    type_command(&mut app, "/give Nobody Bread");
+    assert_ne!(fire(&app), was);
+
+    let (title, items) = press(&mut app, Ask::Look);
+    assert_eq!((title.as_str(), &app.world().resource::<Focus>().screen), ("Command log", &Screen::CommandLog));
+    let l = labels(&items);
+    // the newest first: looking is in the log too
+    assert_eq!(l[0], "Ken Stone: /log menu");
+    assert!(l[1].starts_with("Ken Stone: /give Nobody") && matches!(&items[1].kind, Kind::Go(_, s) if s.starts_with("didn't work")), "{l:?}");
+    assert!(l[3].starts_with("Ken Stone: /gamerule"), "{l:?}");
+    // only some of them, by a name with a space in it
+    app.world_mut().resource_mut::<Focus>().fields.insert("log_by".into(), "Ken Stone".into());
+    app.world_mut().resource_mut::<Focus>().fields.insert("log_command".into(), "gamerule".into());
+    let (_, items) = press(&mut app, Ask::Look);
+    let l = labels(&items);
+    assert!(l[0].starts_with("Ken Stone: /gamerule") && !l[1].starts_with("Ken Stone"), "{l:?}");
+    let row = app.world().resource::<Focus>().log.page.rows[0].clone();
+    assert!(row.undo && row.id == 1, "{row:?}");
+    assert_eq!(labels(&press(&mut app, Ask::Older).1)[0], "Nothing like that.");
+    press(&mut app, Ask::Look);
+
+    // one of them, and what undoing it would do
+    let (title, items) = press(&mut app, Ask::Show(1));
+    assert_eq!(title, "Command 1");
+    assert!(labels(&items).contains(&"Undo".to_string()), "{items:?}", items = labels(&items));
+    let (title, items) = press(&mut app, Ask::Undo(1, false));
+    let l = labels(&items);
+    assert_eq!((title.as_str(), l[0].contains("sets fire_spreads to") && !l[0].contains("/undo")), ("Undo command 1?", true), "{l:?}");
+    assert_ne!(fire(&app), was, "nothing's done until they say so");
+    // another undo asked for since isn't the one the page's button does
+    type_command(&mut app, "/time set noon");
+    let last = type_command(&mut app, "/undo last");
+    assert!(last[0].contains("/undo confirm"), "{last:?}");
+    press(&mut app, Ask::Confirm);
+    assert_ne!(fire(&app), was, "that was about the time");
+    press(&mut app, Ask::Undo(1, false));
+    // a list without it, once it's open, doesn't lose it
+    app.world_mut().resource_mut::<Focus>().log.page.rows.clear();
+    app.world_mut().resource_mut::<Focus>().go(Screen::LogEntry(1));
+    assert_eq!(crate::logpage::items(app.world().resource::<Focus>()).0, "Command 1");
+    press(&mut app, Ask::Confirm);
+    assert_eq!(fire(&app), was);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::CommandLog);
+    press(&mut app, Ask::Look);
+    let row = app.world().resource::<Focus>().log.page.rows[0].clone();
+    assert!(!row.undo && row.how.starts_with("undone by #"), "{row:?}");
+    // typed in chat, it opens the page
+    app.world_mut().resource_mut::<Focus>().go(Screen::Playing);
+    type_command(&mut app, "/log menu failed");
+    let t = Instant::now();
+    while app.world().resource::<Focus>().screen != Screen::CommandLog && t.elapsed() < Duration::from_secs(20) {
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
+        app.world_mut().run_system_once(crate::chat::acts).unwrap();
+    }
+    assert!(app.world().resource::<Focus>().log.page.rows.iter().all(|r| r.how.starts_with("didn't work")));
+}
+
+/// `/undo` for what ops set about who's here and who may come in: modes,
+/// flying and being an op for as long as they stay, bans and the list for
+/// good, and nothing an op couldn't do by the commands themselves.
+#[test]
+fn undo_takes_back_modes_flying_ops_and_bans() {
+    use crate::net::{self, Event, Msg, Net};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { ops: vec!["bo".into()], ..Default::default() } }).unwrap();
+    type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
+    fn until<T>(app: &mut App, l: &Line, what: &str, fits: impl Fn(Event) -> Option<T>) -> T {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(got) = l.1.try_iter().filter_map(net::decode).find_map(&fits) {
+                return got;
+            }
+        }
+        panic!("never heard: {what}");
+    }
+    let join = |app: &mut App, name: &str| -> (Line, u32) {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        let l = (to, rx);
+        let id = until(app, &l, "a welcome", |e| if let Event::Msg(_, Msg::Welcome { id, .. }) = e { Some(id) } else { None });
+        (l, id)
+    };
+    let refused = |e| if let Event::Msg(_, Msg::Refused(why)) = e { Some(why) } else { None };
+    let toast = |has: &'static str| move |e| if let Event::Msg(_, Msg::Toast(t)) = e { t.contains(has).then_some(t) } else { None };
+    let says = |l: &Line, line: &str| l.0.send(net::frame_msg(&Msg::Command(line.into(), 0.0))).unwrap();
+    let said = |app: &App, id: u32| app.world().resource::<Net>().said_of(id).map(|(_, op, kept, fly)| (op, kept, fly));
+    let undo = |app: &mut App, what: &str| {
+        let shown = type_command(app, &format!("/undo {what}"));
+        (shown[0].clone(), type_command(app, "/undo confirm")[0].clone())
+    };
+    let (drew, drew_id) = join(&mut app, "Drew");
+    let (cy, cy_id) = join(&mut app, "Cy");
+    let was = said(&app, cy_id).unwrap();
+    assert_eq!(was, (false, Some(true), None));
+
+    // a mode and flying go back to what they were
+    type_command(&mut app, "/gamemode creative Cy");
+    type_command(&mut app, "/fly Cy off");
+    assert_eq!(said(&app, cy_id), Some((false, Some(false), Some(false))));
+    let (shown, done) = undo(&mut app, "by=Ken since=1h");
+    assert_eq!(shown, "Undoing 2 commands sets Cy's flying to go by their mode, and sets Cy's mode to survival. /undo confirm does it.");
+    assert!(done.starts_with("Set Cy's "), "{done}");
+    assert_eq!(said(&app, cy_id), Some(was));
+
+    // an op can't undo what makes someone an op, and the owner can
+    type_command(&mut app, "/op Drew");
+    type_command(&mut app, "/op Cy");
+    type_command(&mut app, "/deop Cy");
+    says(&drew, "/undo last");
+    until(&mut app, &drew, "not Drew's", toast("Only whoever owns this world says who's an op."));
+    says(&drew, "/undo confirm");
+    until(&mut app, &drew, "nothing put back", toast("There was nothing to put back."));
+    assert_eq!(said(&app, cy_id).unwrap().0, false);
+    let (shown, _) = undo(&mut app, "last");
+    assert!(shown.contains("sets Cy as an op."), "{shown}");
+    assert!(said(&app, cy_id).unwrap().0);
+
+    // that's for one visit: whoever comes by that name next gets none of it
+    type_command(&mut app, "/deop Cy");
+    type_command(&mut app, "/kick Cy");
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    let (cy, cy_id) = join(&mut app, "Cy");
+    let (shown, _) = undo(&mut app, "last force");
+    assert!(shown.contains("puts nothing back. Cy has left or joined again since, and being an op went with them."), "{shown}");
+    assert!(!said(&app, cy_id).unwrap().0);
+
+    // a ban by one op is another's to take back
+    says(&drew, "/ban Cy Broke the bridge");
+    until(&mut app, &cy, "the ban", refused);
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.ends_with(" lets Cy back in. /undo confirm does it."), "{shown}");
+    assert!(done.starts_with("Let Cy back in."), "{done}");
+    // undoing that bans them again, for the same reason, and sends them off
+    let (cy, _) = join(&mut app, "Cy");
+    let id = done.rsplit("/undo ").next().unwrap().split(' ').next().unwrap().to_string();
+    let (shown, done) = undo(&mut app, &id);
+    assert!(shown.contains("bans Cy.") && done.starts_with("Banned Cy."), "{shown} {done}");
+    assert_eq!(until(&mut app, &cy, "the ban again", refused), "You're banned from this world: Broke the bridge");
+    until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
+    // a pardon says how to take it back
+    let lines = type_command(&mut app, "/pardon Cy");
+    assert!(lines[1].starts_with("/undo "), "{lines:?}");
+
+    // the list too, and a ban that took someone off it puts them back on
+    type_command(&mut app, "/allow @Ada");
+    type_command(&mut app, "/ban handle @Ada");
+    let stands = |app: &App| { let s = app.world().resource::<Net>().door.stands("@ada"); (s.ban.is_some(), s.listed) };
+    assert_eq!(stands(&app), (true, false));
+    let (shown, _) = undo(&mut app, "last");
+    assert!(shown.contains("lets @ada back in, puts @ada on the list."), "{shown}");
+    assert_eq!(stands(&app), (false, true));
+    let (shown, done) = undo(&mut app, "last");
+    assert_eq!(stands(&app), (false, false), "{shown} {done}");
+
+    // an op can't ban another by undoing a pardon
+    type_command(&mut app, "/ban handle @Bo");
+    type_command(&mut app, "/pardon Bo");
+    says(&drew, "/undo last");
+    until(&mut app, &drew, "not another op", toast("is an op: only whoever owns this world can ban them."));
+    assert!(said(&app, drew_id).unwrap().0);
 }
 
 /// Words an op puts in front of someone are chat: starred like it, not a

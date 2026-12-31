@@ -21,7 +21,7 @@ fn text(world: &Path) -> String {
 }
 
 fn look(log: &CommandLog, f: Find) -> Vec<String> {
-    log.look(f.look(Some(Vec3::ZERO)).unwrap()).recv().unwrap().into_iter().map(|(a, b)| format!("{a}: {b}")).collect()
+    log.look(f.look(Some(Vec3::ZERO)).unwrap()).recv().unwrap().lines().into_iter().map(|(a, b)| format!("{a}: {b}")).collect()
 }
 
 #[test]
@@ -238,4 +238,35 @@ fn what_commands_changed_is_kept_a_month() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(log.undos().iter().all(|u| u.id != 9));
+}
+
+/// Whoever a command banned is a number in what `/undo` keeps, handle and
+/// all, and can't be told once they're off the list of people.
+#[test]
+fn who_was_banned_is_kept_by_number() {
+    use crate::commands::undo::{Beside, Undo};
+    use crate::door::{Banned, Stand, Turned};
+    let w = folder("banned");
+    let log = CommandLog::server(w.clone());
+    let ken = Person::new("Ken", None);
+    let id = log.start(&Sent { to: vec![Person::new("Ada", Some("ada_b"))], ..sent("Ken", "/ban Ada Ada broke it", true, &[]) }).unwrap();
+    let ban = Banned { handle: Some("ada_b".into()), name: "Ada".into(), by: "Ken".into(), why: "Ada broke #1".into(), at: 5 };
+    let doors = vec![
+        Turned { key: "@ada_b".into(), was: Stand { ban: None, listed: true }, now: Stand { ban: Some(ban), listed: false } },
+        // one nobody here has met, and one who never signed in
+        Turned { key: "@bo".into(), was: Stand::default(), now: Stand { ban: None, listed: true } },
+        Turned { key: "name:cy".into(), was: Stand { ban: Some(Banned { name: "Cy".into(), at: 3, ..Default::default() }), listed: false }, now: Stand::default() },
+    ];
+    log.keep_undo(id, &ken, &Undo::new(Default::default(), vec![], &Beside { doors: doors.clone(), ..Default::default() })).unwrap();
+    assert_eq!(log.undo(id).unwrap().doors, doors);
+    let file = undo_files(&w.join(FOLDER)).remove(0).1;
+    let mut kept = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(fs::File::open(file).unwrap()), &mut kept).unwrap();
+    for never in ["ada", "Ada", "Ken", "bo", "Cy", "cy"] {
+        assert!(!kept.contains(never), "{never} in {kept}");
+    }
+    // off the list of people, there's nobody to put back
+    fs::write(w.join(FOLDER).join(PEOPLE), "{\"people\":[]}").unwrap();
+    assert!(CommandLog::server(w.clone()).undo(id).unwrap().doors.is_empty());
+    let _ = fs::remove_dir_all(&w);
 }

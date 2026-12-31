@@ -47,6 +47,7 @@ pub mod hosting;
 pub mod input;
 pub mod items;
 pub mod keyboard;
+pub mod logpage;
 pub mod keymap;
 pub mod made;
 pub mod map;

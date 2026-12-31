@@ -62,7 +62,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) | Screen::Sign(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::CommandLog | Screen::LogEntry(_) | Screen::LogUndo | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) | Screen::Sign(_) => Look::Sheet,
         _ => Look::Air,
     }
 }

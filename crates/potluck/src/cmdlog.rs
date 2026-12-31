@@ -45,7 +45,7 @@ const SHOW: usize = 10;
 
 /// What `/help log` adds.
 pub const HELP: [(&str, &str); 3] = [
-    ("Filters", "by=NAME, command=give, since=2h (or 30m, 3d), near=20 (blocks from you), failed, and id=12 for all of one"),
+    ("Filters", "by=NAME, command=give, since=2h (or 30m, 3d), near=20 (blocks from you), failed, and id=12 for all of one; before=12 for older ones, and menu opens them as a page"),
     ("What's kept", "all of a command only some may use; for the ones everyone has, who, when and which, never the line or the place"),
     ("Is it proof?", "In a world kept on somebody's own computer, no: whoever has the files can change them. potluck-server --log says if a line was changed or taken out."),
 ];
@@ -288,6 +288,15 @@ impl Book {
         Ok(n)
     }
 
+    /// The number of someone known by a `Person`'s key alone, who keeps the
+    /// name they have here.
+    fn keyed(&mut self, key: &str, name: &str) -> io::Result<u32> {
+        match self.people.people.iter().find(|k| k.key == key) {
+            Some(k) => Ok(k.n),
+            None => self.number(&Person { key: key.into(), name: name.into() }),
+        }
+    }
+
     /// Finds the end of the log as it is on disk, and carries on from there.
     fn resume(&mut self, dir: &Path, today: i64) -> io::Result<()> {
         make(dir)?;
@@ -396,6 +405,18 @@ impl Book {
         undo.kept.iter_mut().for_each(|k| k.who = self.people.show(&k.who));
         // whose a creature is may be among its fields
         undo.lives.iter_mut().for_each(|l| l.each_word(&|w| self.people.show(w)));
+        // someone taken off the list of people can't be told any more
+        let doors = undo.doors.len();
+        undo.doors.retain_mut(|t| {
+            let Some(k) = t.key.parse().ok().and_then(|n: u32| self.people.people.iter().find(|k| k.n == n)) else { return false };
+            t.key = k.key.clone();
+            t.bans().for_each(|ban| {
+                ban.handle = k.key.strip_prefix('@').map(str::to_string);
+                [&mut ban.name, &mut ban.by, &mut ban.why].into_iter().for_each(|w| *w = self.people.show(w));
+            });
+            true
+        });
+        undo.unknown = undo.doors.len() < doors;
         Ok(undo)
     }
 
@@ -544,6 +565,14 @@ impl CommandLog {
             // a word that's only like someone's name stays as it is
             if b.people.show(&hidden) == w { hidden } else { w.replace('#', "##") }
         }));
+        for t in &mut undo.doors {
+            t.key = b.keyed(&t.key, t.name())?.to_string();
+            let hide = |w: &mut String| *w = b.people.hide(w);
+            t.bans().for_each(|ban| {
+                ban.handle = None;
+                [&mut ban.name, &mut ban.by, &mut ban.why].into_iter().for_each(hide);
+            });
+        }
         let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
         serde_json::to_writer(&mut gz, &undo)?;
         let bytes = gz.finish()?;
@@ -589,18 +618,20 @@ impl CommandLog {
     }
 
     /// Looks through it on another thread: lines to show, newest first.
-    pub fn look(&self, look: Look) -> Receiver<Vec<(String, String)>> {
+    pub fn look(&self, look: Look) -> Receiver<Shown> {
         let (tx, rx) = channel();
-        let (people, dir, lines) = {
+        let (people, dir, lines, undos) = {
             let b = self.book.lock().unwrap();
-            (b.people.clone(), b.dir.clone(), b.lines.iter().cloned().collect::<Vec<_>>())
+            // from the disk on the thread, where there's a folder
+            let undos: Result<Vec<Undoes>, PathBuf> = b.dir.clone().map_or_else(|| Ok(b.undos.iter().map(|(u, _)| *u).collect()), Err);
+            (b.people.clone(), b.dir.clone(), b.lines.iter().cloned().collect::<Vec<_>>(), undos)
         };
         std::thread::spawn(move || {
             let found = match &dir {
                 Some(d) => search(days(d).into_iter().rev().map(|(day, p)| (day, read_day(&p).unwrap_or_default())), &people, &look, SHOW + 1),
                 None => search([(i64::MAX, lines.join("\n"))].into_iter(), &people, &look, SHOW + 1),
             };
-            let _ = tx.send(shown(found, &people, &look));
+            let _ = tx.send(if look.menu { Shown::Page(page(found, &people, &undos.unwrap_or_else(|d| undo_files(&d).into_iter().map(|(u, _)| u).collect()))) } else { Shown::Lines(shown(found, &people, &look)) });
         });
         rx
     }
@@ -806,6 +837,10 @@ pub struct Find {
     pub near: Option<String>,
     pub failed: bool,
     pub id: Option<String>,
+    /// Only ones before this number.
+    pub before: Option<String>,
+    /// For the Command log page.
+    pub menu: bool,
 }
 
 /// What to look for.
@@ -818,6 +853,8 @@ pub struct Look {
     near: Option<(Vec3, f32)>,
     failed: bool,
     id: Option<u64>,
+    before: Option<u64>,
+    menu: bool,
 }
 
 impl Find {
@@ -834,11 +871,12 @@ impl Find {
             }
             None => None,
         };
-        let id = match &self.id {
-            Some(n) => Some(n.trim_start_matches('#').parse::<u64>().map_err(|_| format!("id: expected a command's number, got \"{n}\"."))?),
-            None => None,
+        let number = |word: &str, n: &Option<String>| match n {
+            Some(n) => n.trim_start_matches('#').parse::<u64>().map(Some).map_err(|_| format!("{word}: expected a command's number, got \"{n}\".")),
+            None => Ok(None),
         };
-        Ok(Look { by: self.by, command: self.command.map(|c| c.trim_start_matches('/').to_lowercase()), since, near, failed: self.failed, id })
+        let (id, before) = (number("id", &self.id)?, number("before", &self.before)?);
+        Ok(Look { by: self.by, command: self.command.map(|c| c.trim_start_matches('/').to_lowercase()), since, near, failed: self.failed, id, before, menu: self.menu })
     }
 }
 
@@ -852,6 +890,7 @@ pub fn seconds(s: &str) -> Option<i64> {
 impl Look {
     fn takes(&self, e: &Entry, by: Option<&[u32]>) -> bool {
         self.id.is_none_or(|id| e.id == id)
+            && self.before.is_none_or(|n| e.id > 0 && e.id < n)
             && by.is_none_or(|by| e.by.is_some_and(|n| by.contains(&n)))
             && self.command.as_deref().is_none_or(|c| e.command.as_deref() == Some(c))
             && self.since.is_none_or(|t| e.at >= t)
@@ -913,7 +952,7 @@ fn search(days: impl Iterator<Item = (i64, String)>, people: &People, look: &Loo
 }
 
 /// How long ago, in a word or two.
-fn ago(secs: i64) -> String {
+pub fn ago(secs: i64) -> String {
     match secs {
         ..60 => "just now".into(),
         60..3600 => format!("{} min ago", secs / 60),
@@ -924,38 +963,115 @@ fn ago(secs: i64) -> String {
 
 /// One in a line: what was run and how it went.
 fn words(e: &Entry, gone: bool, people: &People) -> String {
+    let (what, how) = told(e, gone, people);
+    if how.is_empty() { what } else { format!("{what}: {how}") }
+}
+
+/// What was run, and what there's to say of how it went.
+fn told(e: &Entry, gone: bool, people: &People) -> (String, String) {
     if e.state == "flood" {
-        return format!("{} refused for coming too fast", e.count);
+        return (format!("{} refused for coming too fast", e.count), String::new());
     }
     let what = match (&e.line, &e.command) {
         (Some(l), _) => people.show(l),
         (None, Some(c)) => format!("/{c}{}", e.to.iter().map(|n| format!(" {}", people.name(*n))).collect::<String>()),
         (None, None) => "not a command".into(),
     };
-    let how = match (e.ok, &e.why) {
-        (None, _) => ": started, and never finished".to_string(),
-        (Some(false), Some(why)) => format!(": didn't work ({})", people.show(why).trim_end_matches('.')),
-        (Some(false), None) if e.command.is_some() => ": didn't work".into(),
-        _ => String::new(),
-    };
-    let how = match e.undid.as_slice() {
-        [] => how,
-        [one] => format!("{how}, undid #{one}"),
-        many => format!("{how}, undid {} commands", many.len()),
-    };
-    let how = if e.undone > 0 { format!("{how}, undone by #{}", e.undone) } else { how };
-    format!("{what}{how}{}", if gone { ", lost when the world went back to its last save" } else { "" })
+    let mut how = vec![];
+    match (e.ok, &e.why) {
+        (None, _) => how.push("started, and never finished".to_string()),
+        (Some(false), Some(why)) => how.push(format!("didn't work ({})", people.show(why).trim_end_matches('.'))),
+        (Some(false), None) if e.command.is_some() => how.push("didn't work".into()),
+        _ => {}
+    }
+    match e.undid.as_slice() {
+        [] => {}
+        [one] => how.push(format!("undid #{one}")),
+        many => how.push(format!("undid {} commands", many.len())),
+    }
+    if e.undone > 0 {
+        how.push(format!("undone by #{}", e.undone));
+    }
+    if gone {
+        how.push("lost when the world went back to its last save".into());
+    }
+    (what, how.join(", "))
+}
+
+/// A command as the Command log page shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub id: u64,
+    pub by: String,
+    pub line: String,
+    /// What there's to say of how it went: "didn't work (why)", "undone by #4".
+    pub how: String,
+    /// Seconds since.
+    pub ago: i64,
+    pub via: String,
+    pub at: Option<[i32; 3]>,
+    pub dusk: bool,
+    pub count: u64,
+    /// `/undo` can still put back what it changed.
+    pub undo: bool,
+}
+
+/// Some of the log, newest first, and whether there's more before it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Page {
+    pub rows: Vec<Row>,
+    pub more: bool,
+}
+
+/// What looking found, for the chat box or for the page.
+pub enum Shown {
+    Lines(Vec<(String, String)>),
+    Page(Page),
+}
+
+impl Shown {
+    pub fn lines(self) -> Vec<(String, String)> {
+        match self {
+            Shown::Lines(l) => l,
+            Shown::Page(p) => p.rows.into_iter().map(|r| (r.by, r.line)).collect(),
+        }
+    }
+
+    /// For the game of whoever asked.
+    pub fn told(self) -> crate::commands::Do {
+        match self {
+            Shown::Lines(l) => crate::commands::Do::Lines(l),
+            Shown::Page(p) => crate::commands::Do::Log(p),
+        }
+    }
+}
+
+/// How it came, when it wasn't typed in chat.
+fn via(e: &Entry) -> String {
+    match e.via.as_str() {
+        STAFF => "as a Potluck developer".to_string(),
+        "" => "from chat".into(),
+        v => format!("from {v}"),
+    }
+}
+
+fn page(mut found: Vec<Found>, people: &People, undos: &[Undoes]) -> Page {
+    let now = crate::hosting::now();
+    let more = found.len() > SHOW;
+    found.truncate(SHOW);
+    let rows = found.into_iter().map(|(e, gone)| {
+        let (line, how) = told(&e, gone, people);
+        let undo = e.id > 0 && !gone && undos.iter().any(|u| u.id == e.id && !u.undone);
+        Row { id: e.id, by: e.by.map(|n| people.name(n)).unwrap_or_default(), line, how, ago: now - e.at, via: via(&e), at: e.pos.map(|p| p.map(|n| n.floor() as i32)), dusk: e.place == "dusk", count: e.count as u64, undo }
+    });
+    Page { rows: rows.collect(), more }
 }
 
 /// What `/log` shows.
 fn shown(mut found: Vec<Found>, people: &People, look: &Look) -> Vec<(String, String)> {
     let now = crate::hosting::now();
     if let (Some(_), [(e, gone)]) = (look.id, found.as_slice()) {
-        let mut out = vec![(format!("Command {}", e.id), words(e, *gone, people)), ("By".into(), format!("{}, {}, {}", e.by.map(|n| people.name(n)).unwrap_or_default(), ago(now - e.at), match e.via.as_str() {
-            STAFF => "as a Potluck developer".to_string(),
-            "" => "from chat".into(),
-            v => format!("from {v}"),
-        }))];
+        let mut out = vec![(format!("Command {}", e.id), words(e, *gone, people)), ("By".into(), format!("{}, {}, {}", e.by.map(|n| people.name(n)).unwrap_or_default(), ago(now - e.at), via(e)))];
         if let Some(p) = e.pos {
             let dusk = if e.place == "dusk" { " in the Long Dusk" } else { "" };
             out.push(("At".into(), format!("{}, {}, {}{dusk}", p[0].floor(), p[1].floor(), p[2].floor())));
@@ -989,7 +1105,7 @@ fn shown(mut found: Vec<Found>, people: &People, look: &Look) -> Vec<(String, St
 /// own and each of its worlds', and checks them. Ends with 1 if one breaks.
 pub fn cli(data: &Path, args: &[String]) -> i32 {
     let arg = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}="))).map(str::to_string);
-    let find = Find { by: arg("by"), command: arg("command"), since: arg("since"), near: None, failed: args.iter().any(|a| a == "--failed"), id: arg("id") };
+    let find = Find { by: arg("by"), command: arg("command"), since: arg("since"), near: None, failed: args.iter().any(|a| a == "--failed"), id: arg("id"), before: arg("before"), menu: false };
     let look = match find.look(None) {
         Ok(l) => l,
         Err(e) => {

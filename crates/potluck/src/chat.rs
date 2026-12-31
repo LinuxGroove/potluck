@@ -326,6 +326,9 @@ pub struct Chat {
     pub out: Vec<Say>,
     /// Commands this game's own player typed, for the host.
     pub commands: Vec<String>,
+    /// The command log's page, and what an undo from it would do.
+    pub page: Option<crate::cmdlog::Page>,
+    pub would: Option<crate::logpage::Would>,
     /// What the host said they do on this game (`commands::own`).
     pub doing: Vec<crate::commands::Do>,
     /// What this player said to their party, for `party::tick`.
@@ -396,7 +399,7 @@ pub struct Looking {
     pub who: u32,
     /// The console's line it answers.
     pub console: Option<u64>,
-    pub found: std::sync::Mutex<std::sync::mpsc::Receiver<Vec<(String, String)>>>,
+    pub found: std::sync::Mutex<std::sync::mpsc::Receiver<crate::cmdlog::Shown>>,
 }
 
 /// Where the numbers of lines only this game shows start.
@@ -408,6 +411,8 @@ pub const CONSOLE: u32 = u32::MAX - 7;
 impl Default for Chat {
     fn default() -> Self {
         Chat {
+            page: None,
+            would: None,
             lines: VecDeque::new(),
             out: vec![],
             commands: vec![],
@@ -791,7 +796,7 @@ pub fn run(
                                 // giving things is no harm to be reminded of
                                 if !kept {
                                     hands.tell(pid, "What it was couldn't be written down, so this can't be undone.");
-                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| k.was != crate::commands::players::Is::Unset) {
+                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| !matches!(k.was, crate::commands::players::Is::Unset | crate::commands::players::Is::Here { .. })) || beside.doors.iter().any(|t| t.was.ban.is_some() && t.now.ban.is_none()) {
                                     hands.tell(pid, format!("/undo {id} puts it back."));
                                 }
                                 log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });
@@ -824,14 +829,14 @@ pub fn run(
                         chat.looking.push(l);
                         continue;
                     }
-                    Err(_) => vec![("Command log".into(), "It couldn't be read.".into())],
+                    Err(_) => crate::cmdlog::Shown::Lines(vec![("Command log".into(), "It couldn't be read.".into())]),
                 };
                 if let Some(n) = l.console {
-                    chat.console_replies.push((n, found.into_iter().map(|(who, words)| format!("{who}: {words}")).collect::<Vec<_>>().join("\n")));
+                    chat.console_replies.push((n, found.lines().into_iter().map(|(who, words)| format!("{who}: {words}")).collect::<Vec<_>>().join("\n")));
                 } else if me.is_some() && l.who == net.my_id {
-                    chat.doing.push(crate::commands::Do::Lines(found));
+                    chat.doing.push(found.told());
                 } else {
-                    net.send_to(l.who, crate::net::Msg::Do(crate::commands::Do::Lines(found)));
+                    net.send_to(l.who, crate::net::Msg::Do(found.told()));
                 }
             }
             for line in std::mem::take(&mut chat.inbox) {
@@ -940,6 +945,12 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
             Err(why) => refused.push(why),
         }
     }
+    // `/fly NAME` and an op's own `/gamemode` are read as anyone's, but what
+    // changes a player's powers is written down whole, before it's done
+    let id = match id {
+        None if lines.iter().flatten().any(|a| matches!(a, Answer::Powers { .. } | Answer::Fly { .. })) => Some(log.start(&sent(to.clone())).map_err(unwritten)?),
+        id => id,
+    };
     // who /r went to
     for a in lines.iter().flatten() {
         if let Answer::Private(Line { to: Some(t), .. }) = a {
@@ -1123,22 +1134,30 @@ pub fn open(focus: &mut Focus, settings: &Settings, toasts: &mut crate::ui::Toas
 
 /// T or Enter (D-pad up on a pad) opens chat while playing, and a slash
 /// opens it with one typed, for a command.
-pub fn keys(c: Res<crate::input::Controls>, mut focus: ResMut<Focus>, info: Res<WorldInfo>, settings: Res<Settings>, mut toasts: ResMut<crate::ui::Toasts>) {
+#[allow(clippy::too_many_arguments)]
+pub fn keys(c: Res<crate::input::Controls>, mut focus: ResMut<Focus>, info: Res<WorldInfo>, settings: Res<Settings>, chat: Res<Chat>, net: Res<Net>, mut toasts: ResMut<crate::ui::Toasts>) {
     if (c.chat || c.slash) && focus.playing() && info.in_world {
         open(&mut focus, &settings, &mut toasts);
         if c.slash && focus.screen == Screen::Chat {
             focus.fields.insert("say".into(), "/".into());
         }
+        // what's on it now, not when it was last open: a letter typed by the
+        // next frame goes after the field it finds here
+        fill_now(&mut focus, &chat, &net, &settings);
     }
 }
 
 /// The chat screen's items: the last lines, a field to type in (with a pad,
 /// the keyboard on the screen), quick lines and sharing where you are.
 pub fn fill(mut focus: ResMut<Focus>, chat: Res<Chat>, net: Res<Net>, settings: Res<Settings>) {
+    fill_now(&mut focus, &chat, &net, &settings);
+}
+
+fn fill_now(focus: &mut Focus, chat: &Chat, net: &Net, settings: &Settings) {
     if focus.screen != Screen::Chat {
         return;
     }
-    let v = items(&focus, &chat, net.chat_allowed(), &settings);
+    let v = items(focus, chat, net.chat_allowed(), settings);
     focus.made = ("Chat".into(), v);
 }
 
@@ -1246,9 +1265,25 @@ pub fn acts(
     for what in std::mem::take(&mut chat.doing) {
         crate::commands::own(what, crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, fly, now: time.elapsed_secs_f64() });
     }
+    if let Some(page) = chat.page.take().filter(|_| info.in_world) {
+        crate::logpage::found(&mut focus, page);
+    }
+    if let Some(w) = chat.would.take() {
+        crate::logpage::would(&mut focus, w);
+    }
+    if focus.log.again.is_some_and(|t| t <= time.elapsed_secs_f64()) {
+        focus.log.again = None;
+        if focus.screen == Screen::CommandLog {
+            acts.0.push(Act::Log(crate::logpage::Ask::Look));
+        }
+    }
     let mut rest = vec![];
     for act in std::mem::take(&mut acts.0) {
         match act {
+            Act::Log(ask) if info.in_world => {
+                let line = crate::logpage::act(&mut focus, ask, time.elapsed_secs_f64());
+                chat.commands.extend(line);
+            }
             Act::OpenChat if info.in_world => open(&mut focus, &settings, &mut toasts),
             Act::Say(text) => {
                 focus.fields.remove("say");

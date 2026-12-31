@@ -5,6 +5,7 @@ use super::execute::Who;
 use super::players::{Is, SEASON, TIME, WEATHER};
 use super::{Answer, Do, Player, SeasonHow, TimeHow, DAY_TICKS};
 use crate::chat::{Chat, Line, Source, CONSOLE};
+use crate::door::Door;
 use crate::net::{Msg, Net};
 use crate::script::Scripts;
 
@@ -115,8 +116,8 @@ impl Hands<'_> {
     }
 
     /// Changes who the world lets in, and says so, or why it couldn't.
-    fn kept(&mut self, by: u32, change: impl FnOnce(&mut crate::door::Door) -> Result<(), String>, text: String) -> Done {
-        match change(&mut self.net.door) {
+    fn kept(&mut self, by: u32, change: impl FnOnce(&mut Door) -> Result<(), String>, text: String) -> Done {
+        match self.door(change) {
             Ok(()) => {
                 self.tell(by, text);
                 Done::all(1)
@@ -153,11 +154,11 @@ impl Hands<'_> {
             // the host's own player is always an op, and never kept
             Answer::Powers { who, .. } | Answer::Fly { who, .. } if self.owner == Some(who) => Done::not(),
             Answer::Powers { who, op, kept } => {
-                self.net.set_powers(who, op, kept);
+                self.powers(who, op, kept);
                 Done::all(1)
             }
             Answer::Fly { who, allowed } => {
-                self.net.set_fly(who, allowed);
+                self.fly(who, allowed);
                 Done::all(1)
             }
             Answer::Staff { who, on } => {
@@ -179,7 +180,7 @@ impl Hands<'_> {
                 let (name, handle) = (self.name(who), self.net.handle_of(who));
                 let signed = handle.is_some();
                 let ban = crate::door::Banned { handle, name: name.clone(), by: self.name(by), why, at: crate::hosting::now() };
-                if let Err(e) = self.net.door.ban(ban) {
+                if let Err(e) = self.door(|d| d.ban(ban)) {
                     self.tell(by, e);
                     return Done::not();
                 }
@@ -207,7 +208,7 @@ impl Hands<'_> {
                 self.tell(by, text);
                 Done::all(0)
             }
-            Answer::Pardon { who, by } => match self.net.door.pardon(&who) {
+            Answer::Pardon { who, by } => match self.door(|d| d.pardon(&who)) {
                 Ok(name) => {
                     self.tell(by, format!("{name} may come back."));
                     Done::all(1)
@@ -334,13 +335,21 @@ impl Hands<'_> {
                 Done::not()
             }
             Answer::Setting { by, name, to } => self.setting(by, name, to),
-            Answer::Undo { by, which } => {
-                use super::undo::{confirm, show, Which, MAX_WORK};
-                let said = if which != Which::Confirm {
-                    show(self.log, self.voxels, self.set(), (&|who, thing| self.has(who, thing), &|who, what| self.is(who, what), &|l| self.stuck(l)), which, self.now).map(|(shown, text)| {
+            Answer::Undo { by, which, host } => {
+                use super::undo::{confirm, show, Now, Which, MAX_WORK};
+                let said = if !matches!(which, Which::Confirm(_)) {
+                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host }, which.clone(), self.now).map(|(shown, text)| {
+                        let more = shown.stay > 0;
                         self.chat.undoing.insert(by, shown);
-                        self.tell(by, text);
+                        match which {
+                            Which::One { id, menu: true, .. } if by != CONSOLE => {
+                                self.one(Answer::Own { who: by, what: Do::Undo(crate::logpage::Would { id, text, more }) });
+                            }
+                            _ => self.tell(by, text),
+                        }
                     })
+                } else if let Which::Confirm(Some(id)) = which && self.chat.undoing.get(&by).is_some_and(|s| !s.only(id)) {
+                    Err(format!("You've asked about another undo since: /undo {id} again first."))
                 } else if self.chat.work.len() >= MAX_WORK || self.chat.work.iter().any(|w| !w.undid.is_empty()) {
                     Err("The world's still busy with the last ones: wait a moment.".into())
                 } else if !self.jobs.is_empty() {
@@ -350,7 +359,8 @@ impl Hands<'_> {
                         self.put_settings(back.set)?;
                         self.put_moved(by, &back.moved);
                         self.beside.stayed = back.stayed;
-                        self.put_kept(by, &back.kept, back.force);
+                        self.put_kept(by, &back.kept, back.force, host);
+                        self.put_doors(by, &back.doors, back.force, host);
                         self.put_lives(&back.lives);
                         (self.jobs, self.undid) = (back.jobs, back.undid);
                         Ok(())
