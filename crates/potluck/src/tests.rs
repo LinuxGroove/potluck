@@ -7735,7 +7735,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     drew.toasts.clear();
     assert!(survival(&kaden));
     say(&drew, "/gamemode creative Kaden");
-    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| !survival(k));
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| !survival(k) && !g[0].toasts.is_empty());
     toasts(&mut kaden);
     drew.toasts.clear();
     // younger players go and are gone to like anyone, and the host stays an op
@@ -16438,6 +16438,15 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
     }
 }
 
+/// The commands a creation's maker has. One more needs `Scope::lets` to say
+/// what of it is theirs, and a word in the field guide (`commands_page`).
+#[test]
+fn a_creations_maker_has_these_commands_and_no_more() {
+    let mut has: Vec<&str> = crate::commands::list().into_iter().filter(|c| c.maker).map(|c| c.name).collect();
+    has.sort();
+    assert_eq!(has, ["clear", "clone", "fill", "give", "kill", "playsound", "setblock", "summon", "tellraw", "title", "undo"]);
+}
+
 /// A creation's maker, by the market's word, may bring, take away and give
 /// what's their creation's and change what's in its areas, and nothing else.
 #[test]
@@ -16877,6 +16886,17 @@ fn the_command_log_page_shows_and_undoes() {
     let l = labels(&items);
     assert_eq!((title.as_str(), l[0].contains("sets fire_spreads to") && !l[0].contains("/undo")), ("Undo command 1?", true), "{l:?}");
     assert_ne!(fire(&app), was, "nothing's done until they say so");
+    // another undo asked for since isn't the one the page's button does
+    type_command(&mut app, "/time set noon");
+    let last = type_command(&mut app, "/undo last");
+    assert!(last[0].contains("/undo confirm"), "{last:?}");
+    press(&mut app, Ask::Confirm);
+    assert_ne!(fire(&app), was, "that was about the time");
+    press(&mut app, Ask::Undo(1, false));
+    // a list without it, once it's open, doesn't lose it
+    app.world_mut().resource_mut::<Focus>().log.page.rows.clear();
+    app.world_mut().resource_mut::<Focus>().go(Screen::LogEntry(1));
+    assert_eq!(crate::logpage::items(app.world().resource::<Focus>()).0, "Command 1");
     press(&mut app, Ask::Confirm);
     assert_eq!(fire(&app), was);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::CommandLog);
@@ -16969,7 +16989,7 @@ fn undo_takes_back_modes_flying_ops_and_bans() {
     until(&mut app, &cy, "the end of the line", |e| matches!(e, Event::Gone(_)).then_some(()));
     let (cy, cy_id) = join(&mut app, "Cy");
     let (shown, _) = undo(&mut app, "last force");
-    assert!(shown.contains("puts nothing back. Cy has left since, and being an op went with them."), "{shown}");
+    assert!(shown.contains("puts nothing back. Cy has left or joined again since, and being an op went with them."), "{shown}");
     assert!(!said(&app, cy_id).unwrap().0);
 
     // a ban by one op is another's to take back

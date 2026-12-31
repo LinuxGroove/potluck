@@ -36,6 +36,8 @@ pub struct Would {
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub page: Page,
+    /// The one that's open, which the list may not have any more.
+    pub open: Option<Row>,
     /// It was asked for from the page, and hasn't come.
     pub waiting: bool,
     pub failed: bool,
@@ -72,6 +74,7 @@ pub fn act(focus: &mut Focus, ask: Ask, now: f64) -> Option<String> {
     let mut before = None;
     match ask {
         Ask::Show(id) => {
+            focus.log.open = focus.log.page.rows.iter().find(|r| r.id == id).cloned();
             focus.go(Screen::LogEntry(id));
             return None;
         }
@@ -88,7 +91,7 @@ pub fn act(focus: &mut Focus, ask: Ask, now: f64) -> Option<String> {
             focus.go(Screen::CommandLog);
             focus.up();
             focus.log.again = Some(now + 1.0);
-            return Some("/undo confirm".into());
+            return Some(format!("/undo confirm {}", focus.log.would.id));
         }
         Ask::Failed => focus.log.failed = !focus.log.failed,
         Ask::Older => before = focus.log.page.rows.last().map(|r| r.id),
@@ -139,7 +142,7 @@ pub fn items(focus: &Focus) -> (String, Vec<Item>) {
     let value = |key: &str| focus.fields.get(key).cloned().unwrap_or_default();
     match &focus.screen {
         Screen::LogEntry(id) => {
-            let Some(r) = log.page.rows.iter().find(|r| r.id == *id) else { return ("Gone".into(), vec![button("Back", Act::Back)]) };
+            let Some(r) = log.page.rows.iter().chain(&log.open).find(|r| r.id == *id) else { return ("Gone".into(), vec![button("Back", Act::Back)]) };
             let mut v = vec![note(r.line.clone())];
             if !r.how.is_empty() {
                 v.push(note(format!("It {}.", r.how.trim_end_matches('.'))));

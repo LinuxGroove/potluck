@@ -406,6 +406,7 @@ impl Book {
         // whose a creature is may be among its fields
         undo.lives.iter_mut().for_each(|l| l.each_word(&|w| self.people.show(w)));
         // someone taken off the list of people can't be told any more
+        let doors = undo.doors.len();
         undo.doors.retain_mut(|t| {
             let Some(k) = t.key.parse().ok().and_then(|n: u32| self.people.people.iter().find(|k| k.n == n)) else { return false };
             t.key = k.key.clone();
@@ -415,6 +416,7 @@ impl Book {
             });
             true
         });
+        undo.unknown = undo.doors.len() < doors;
         Ok(undo)
     }
 

@@ -339,7 +339,7 @@ impl Hands<'_> {
                 let scope = mine.then(|| self.here.iter().find(|p| p.id == by).and_then(|p| p.scope.clone()).unwrap_or_default());
                 let number = self.log.number_of(&crate::cmdlog::Person::new(&self.name(by), self.net.handle_of(by).as_deref()));
                 use super::undo::{confirm, show, Now, Which, MAX_WORK};
-                let said = if which != Which::Confirm {
+                let said = if !matches!(which, Which::Confirm(_)) {
                     show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host, mine: scope.as_ref().map(|s| (number, s)) }, which.clone(), self.now).map(|(shown, text)| {
                         let more = shown.stay > 0;
                         self.chat.undoing.insert(by, shown);
@@ -350,6 +350,8 @@ impl Hands<'_> {
                             _ => self.tell(by, text),
                         }
                     })
+                } else if let Which::Confirm(Some(id)) = which && self.chat.undoing.get(&by).is_some_and(|s| !s.only(id)) {
+                    Err(format!("You've asked about another undo since: /undo {id} again first."))
                 } else if self.chat.work.len() >= MAX_WORK || self.chat.work.iter().any(|w| !w.undid.is_empty()) {
                     Err("The world's still busy with the last ones: wait a moment.".into())
                 } else if !self.jobs.is_empty() {

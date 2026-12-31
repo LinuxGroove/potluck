@@ -280,7 +280,7 @@ pub fn said(all: &[Kept], verb: &str) -> Vec<String> {
 
 /// Why something set for one visit can't be undone after it.
 fn gone(k: &Kept) -> String {
-    format!("{} has left since, and {} went with them.", k.who, if k.what == OP { OP.into() } else { format!("their {}", k.what) })
+    format!("{} has left or joined again since, and {} went with them.", k.who, if k.what == OP { OP.into() } else { format!("their {}", k.what) })
 }
 
 /// What undoing all of these comes to, the newest first, how many have

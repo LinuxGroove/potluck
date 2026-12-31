@@ -335,7 +335,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         ops("difficulty", "how dangerous the world is, or sets it").runs(danger).then(end("LEVEL", DANGERS, danger)),
         made("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
-            .then(word("confirm").runs(|_| Command::Undo(undo::Which::Confirm)))
+            .then(word("confirm").runs((|_| Command::Undo(undo::Which::Confirm(None))) as Does).then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| Command::Undo(undo::Which::Confirm(a.whole("ID").map(|n| n as u64)))).about("only if that's the one it last told you of")))
             .then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| back(a, false)).about("by its number in /log").then(menu(false)).then(word("force").runs((|a| back(a, true)) as Does).then(menu(true))))
             .then(end("BY", UNDO, |a| Command::Undo(undo::Which::By {
                 name: a.filter("BY", "by").unwrap_or("").to_string(),
