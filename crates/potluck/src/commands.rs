@@ -28,6 +28,7 @@
 mod carry;
 pub mod creatures;
 pub mod execute;
+pub mod marks;
 pub mod players;
 pub mod pockets;
 pub mod scope;
@@ -148,6 +149,8 @@ pub enum Command {
     Summon { creature: String, at: Option<At> },
     /// Takes a creature away, or a player's health.
     Kill(String),
+    /// Scores, tags and teams.
+    Marks(marks::How),
     /// Puts back what a command changed.
     Undo(undo::Which),
     /// What's been run here (`cmdlog`).
@@ -226,9 +229,6 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
     // work with cheats off
     fn runs_it(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about).needs(Gate::World)
-    }
-    fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
-        arg(label, kind).runs(does)
     }
     let ask_xp: Does = |a| xp(a, |_, _| XpHow::Query);
     let ask_time: Does = |_| Command::Time(TimeHow::Query);
@@ -333,6 +333,9 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .runs((|_| Command::Setting { name: None, to: None }) as Does)
             .then(end("RULE", RULES, rule).then(end("on|off", ON_OFF, rule))),
         ops("difficulty", "how dangerous the world is, or sets it").runs(danger).then(end("LEVEL", DANGERS, danger)),
+        scoreboard(),
+        tag(),
+        team(),
         made("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
             .then(word("confirm").runs((|_| Command::Undo(undo::Which::Confirm(None))) as Does).then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| Command::Undo(undo::Which::Confirm(a.whole("ID").map(|n| n as u64)))).about("only if that's the one it last told you of")))
@@ -411,6 +414,76 @@ fn on_page(a: &Args, force: bool) -> Command {
     Command::Undo(undo::Which::One { id: a.whole("ID").unwrap_or(0) as u64, force, menu: true })
 }
 
+const SCORE: Kind = Kind::Whole { min: -marks::MAX_SCORE, max: marks::MAX_SCORE, offer: &["0", "1", "10"] };
+const OBJECTIVE: Kind = Kind::Label("an objective");
+
+/// An argument that ends a command.
+fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
+    arg(label, kind).runs(does)
+}
+
+/// `/scoreboard`.
+fn scoreboard() -> Node<Does> {
+    use marks::How;
+    use Kind::{Choice, Holder, Holders};
+    let add: Does = |a| Command::Marks(How::Add { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), by: a.whole("SCORE").unwrap_or(0) });
+    let less: Does = |a| Command::Marks(How::Add { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), by: -a.whole("SCORE").unwrap_or(0) });
+    let reset: Does = |a| Command::Marks(How::Reset { who: a.text("HOLDER"), objective: Some(a.text("OBJECTIVE")).filter(|o| !o.is_empty()) });
+    word("scoreboard")
+        .needs(Gate::World)
+        .cheat()
+        .then(
+            word("objectives")
+                .about("what scores are kept of; removing one takes every score of it away")
+                .then(word("add").then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: true }))))
+                .then(word("remove").then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: false }))))
+                .then(word("list").runs(|_| Command::Marks(How::Objectives))),
+        )
+        .then(
+            word("players")
+                .about("keeps scores, for players, creatures and names of your own like #round: remove takes that many off, reset clears one or all, and operation changes a score by another (= copies it, < and > keep the lower or higher, >< swaps them)")
+                .then(word("set").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(end("SCORE", SCORE, |a| Command::Marks(How::Set { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), to: a.whole("SCORE").unwrap_or(0) }))))))
+                .then(word("add").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(end("SCORE", SCORE, add)))))
+                .then(word("remove").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(end("SCORE", SCORE, less)))))
+                .then(word("get").then(arg("HOLDER", Holder).then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Get { who: a.text("HOLDER"), objective: a.text("OBJECTIVE") })))))
+                .then(word("list").then(end("HOLDER", Holder, |a| Command::Marks(How::Scores { who: a.text("HOLDER") }))))
+                .then(word("reset").then(end("HOLDER", Holders, reset).then(end("OBJECTIVE", OBJECTIVE, reset))))
+                .then(word("operation").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(arg("SIGN", Choice(&marks::SIGNS)).then(arg("HOLDER2", Holder).then(end("OBJECTIVE2", OBJECTIVE, |a| {
+                    Command::Marks(How::Operate { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), sign: a.choice("SIGN").unwrap_or("="), from: a.text("HOLDER2"), other: a.text("OBJECTIVE2") })
+                }))))))),
+        )
+}
+
+/// `/tag`.
+fn tag() -> Node<Does> {
+    use marks::How;
+    const TAG: Kind = Kind::Label("a tag");
+    word("tag").about("short labels on players and creatures, for selectors to find them by").needs(Gate::World).cheat().then(
+        arg("NAME", Kind::Entities)
+            .then(word("add").then(end("TAG", TAG, |a| Command::Marks(How::Tag { who: a.text("NAME"), tag: a.text("TAG"), on: true }))))
+            .then(word("remove").then(end("TAG", TAG, |a| Command::Marks(How::Tag { who: a.text("NAME"), tag: a.text("TAG"), on: false }))))
+            .then(word("list").runs(|a| Command::Marks(How::Tags { who: a.text("NAME") }))),
+    )
+}
+
+/// `/team`.
+fn team() -> Node<Does> {
+    use marks::How;
+    const TEAM: Kind = Kind::Label("a team");
+    let join: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: Some(a.text("TEAM")) });
+    let teams: Does = |_| Command::Marks(How::Teams);
+    let leave: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: None });
+    word("team")
+        .about("puts players and creatures (or you) in teams, one each, for selectors to find them by")
+        .needs(Gate::World)
+        .cheat()
+        .then(word("add").then(end("TEAM", TEAM, |a| Command::Marks(How::Team { name: a.text("TEAM"), on: true }))))
+        .then(word("remove").then(end("TEAM", TEAM, |a| Command::Marks(How::Team { name: a.text("TEAM"), on: false }))))
+        .then(word("join").then(arg("TEAM", TEAM).runs(join).then(arg("NAME", Kind::Entities).runs(join))))
+        .then(word("leave").runs(leave).then(arg("NAME", Kind::Entities).runs(leave)))
+        .then(word("list").runs(teams).then(end("TEAM", TEAM, |a| Command::Marks(How::Members { name: a.text("TEAM") }))))
+}
+
 /// `/execute` and its steps.
 fn execute() -> Node<Does> {
     use Kind::{Block, Choice, Entities, Spot, Turn};
@@ -428,7 +501,19 @@ fn execute() -> Node<Does> {
             Command::Step(Step::If { not: NOT, test: Test::Block(x, y, z, a.text("BLOCK")) })
         };
         let entity: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Entity(who(a)) });
+        fn of(a: &Args, label: &str) -> Value {
+            a.get(label).cloned().unwrap_or(Value::Player(String::new()))
+        }
+        let within: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Score(of(a, "HOLDER"), a.text("OBJECTIVE"), a.range("RANGE").unwrap_or(potluck_commands::Whole { from: 0, to: 0 })) });
+        let than: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Scores(of(a, "HOLDER"), a.text("OBJECTIVE"), a.choice("COMPARE").unwrap_or("="), of(a, "HOLDER2"), a.text("OBJECTIVE2")) });
         part(name, about)
+            .then(word("score").then(
+                arg("HOLDER", Kind::Holder).then(
+                    arg("OBJECTIVE", OBJECTIVE)
+                        .then(word("matches").then(step("RANGE", Kind::Range, within).runs(within)))
+                        .then(arg("COMPARE", Choice(&marks::COMPARES)).then(arg("HOLDER2", Kind::Holder).then(step("OBJECTIVE2", OBJECTIVE, than).runs(than)))),
+                ),
+            ))
             .then(word("block").then(arg("X Y Z", Spot).then(step("BLOCK", Block, block).runs(block))))
             .then(word("entity").then(step("NAME", Entities, entity).runs(entity)))
     }
@@ -468,7 +553,7 @@ fn execute() -> Node<Does> {
             let on = a.choice("AXES").unwrap_or("");
             Command::Step(Step::Align(["x", "y", "z"].map(|c| on.contains(c))))
         })))
-        .then(test::<false>("if", "goes on only if that block is there, or someone is found"))
+        .then(test::<false>("if", "goes on only if that block is there, someone is found, or a score is so"))
         .then(test::<true>("unless", "goes on only if not"))
         .then(part("run", "the command, by your own rights whoever it runs as").before_any())
 }
@@ -850,6 +935,8 @@ pub struct Asked<'a> {
     /// Every creature here, and the kinds there are.
     pub creatures: &'a [Creature],
     pub kinds: &'a [String],
+    /// The scores, tags and teams there are.
+    pub marks: &'a marks::Marks,
     /// The host's own player, if it has one (a server hasn't).
     pub owner: Option<u32>,
     /// The world has cheats, as far as this player goes.
@@ -882,6 +969,8 @@ pub enum Answer {
     Powers { who: u32, op: bool, kept: Option<bool> },
     /// Blocks to change.
     Blocks { by: u32, job: undo::Job },
+    /// Scores, tags and teams, and who that's about (and whose score it goes by).
+    Marks { by: u32, how: marks::How, who: Option<marks::Holder>, from: Option<marks::Holder> },
     /// One of the world's settings: says it, or sets it.
     Setting { by: u32, name: Option<&'static str>, to: Option<&'static str> },
     /// What `/undo` would do, or do it. `host`: they own the world, or are
@@ -1404,6 +1493,11 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
                 None => Who::Player(find(&name)?.id),
             };
             Ok(vec![Answer::Kill { who: them, by: who.id }])
+        }
+        Command::Marks(mut how) => {
+            let them = how.who().map(|n| marks::holder(&ask, n)).transpose()?;
+            let from = if let marks::How::Operate { from, .. } = &how { Some(marks::holder(&ask, from)?) } else { None };
+            Ok(vec![Answer::Marks { by: who.id, how, who: them, from }])
         }
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),

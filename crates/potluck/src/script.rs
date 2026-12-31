@@ -994,6 +994,9 @@ pub struct Store {
     /// Creatures commands brought, by their ids, which stay the same.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub summoned: BTreeMap<u64, crate::commands::creatures::Snap>,
+    /// The scores, tags and teams commands keep (`/scoreboard`, `/tag`, `/team`).
+    #[serde(default, skip_serializing_if = "crate::commands::marks::Marks::is_empty")]
+    pub marks: crate::commands::marks::Marks,
     /// How many commands have brought.
     #[serde(default)]
     pub summons: u64,
@@ -1052,7 +1055,9 @@ fn entry_size(key: &str, value: &serde_json::Value) -> usize {
 
 impl Store {
     pub fn load(path: &std::path::Path) -> Store {
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let mut store: Store = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        store.marks.tidy(|id| store.summoned.contains_key(&id));
+        store
     }
 
     pub fn save(&mut self, path: &std::path::Path) {

@@ -80,7 +80,7 @@ impl Hands<'_> {
             return lines.into_iter().map(|a| self.carry(a)).next().unwrap_or(Done::not());
         }
         // some of them may be creatures
-        let each = if lines.iter().flatten().any(|a| matches!(a, Answer::Kill { .. })) { "" } else { " players" };
+        let each = if lines.iter().flatten().any(|a| matches!(a, Answer::Kill { .. } | Answer::Marks { .. })) { "" } else { " players" };
         self.quiet = Some(who);
         let mut why = refused.into_iter().next().unwrap_or_default();
         let mut done = vec![];
@@ -334,13 +334,15 @@ impl Hands<'_> {
                 self.tell(by, why);
                 Done::not()
             }
+            Answer::Marks { by, how, who, from } => self.mark(by, how, who, from),
             Answer::Setting { by, name, to } => self.setting(by, name, to),
             Answer::Undo { by, which, host, mine } => {
                 let scope = mine.then(|| self.here.iter().find(|p| p.id == by).and_then(|p| p.scope.clone()).unwrap_or_default());
                 let number = self.log.number_of(&crate::cmdlog::Person::new(&self.name(by), self.net.handle_of(by).as_deref()));
                 use super::undo::{confirm, show, Now, Which, MAX_WORK};
+                let marks = self.marks();
                 let said = if !matches!(which, Which::Confirm(_)) {
-                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host, mine: scope.as_ref().map(|s| (number, s)) }, which.clone(), self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), marks: &marks, owns: host, mine: scope.as_ref().map(|s| (number, s)) }, which.clone(), self.now).map(|(shown, text)| {
                         let more = shown.stay > 0;
                         self.chat.undoing.insert(by, shown);
                         match which {
@@ -364,6 +366,9 @@ impl Hands<'_> {
                         self.put_kept(by, &back.kept, back.force, host);
                         self.put_doors(by, &back.doors, back.force, host);
                         self.put_lives(&back.lives);
+                        let (put, stay) = marks.back(&back.marks, back.force);
+                        self.beside.stayed += stay;
+                        self.put_marks(put);
                         (self.jobs, self.undid) = (back.jobs, back.undid);
                         Ok(())
                     })

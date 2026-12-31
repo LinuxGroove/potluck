@@ -21,6 +21,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::creatures::{self, Life};
+use super::marks::{self, Mark, Marks};
 use super::players::{self, Is, Kept};
 use super::pockets::{self, Moved};
 use super::scope::Scope;
@@ -102,6 +103,8 @@ pub struct Beside {
     pub lives: Vec<Life>,
     /// Who was banned, let back in, or put on the list or off it.
     pub doors: Vec<Turned>,
+    /// Scores, tags and teams.
+    pub marks: Vec<Mark>,
     /// How much an undo left, as it had been changed since.
     pub stayed: u32,
     /// What else an undo couldn't put back, and why.
@@ -110,7 +113,7 @@ pub struct Beside {
 
 impl Beside {
     pub fn is_empty(&self) -> bool {
-        self.settings.is_empty() && self.moved.is_empty() && self.kept.is_empty() && self.lives.is_empty() && self.doors.is_empty()
+        self.settings.is_empty() && self.moved.is_empty() && self.kept.is_empty() && self.lives.is_empty() && self.doors.is_empty() && self.marks.is_empty()
     }
 }
 
@@ -151,6 +154,9 @@ pub struct Undo {
     /// Who it kept out or let in, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doors: Vec<Turned>,
+    /// The scores, tags and teams it changed, players by number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Mark>,
 }
 
 impl Undo {
@@ -159,6 +165,7 @@ impl Undo {
         self.settings.is_empty()
             && self.kept.is_empty()
             && self.doors.is_empty()
+            && self.marks.is_empty()
             && self.moved.iter().all(|m| m.thing.as_deref().and_then(crate::items::by_name).is_some_and(|t| s.makes(t)))
             && self.lives.iter().all(|l| {
                 let (Life::Came(c) | Life::Went(c)) = l;
@@ -169,7 +176,7 @@ impl Undo {
 
     pub fn new(n: Noting, undid: Vec<u64>, beside: &Beside) -> Undo {
         let notes = |all: Vec<(IVec3, Note)>| all.into_iter().map(|(p, n)| (p.to_array(), n)).collect();
-        let mut out = Undo { undid, settings: beside.settings.clone(), moved: beside.moved.clone(), kept: beside.kept.clone(), lives: beside.lives.clone(), doors: beside.doors.clone(), held: notes(n.held), left: notes(n.left), ..default() };
+        let mut out = Undo { undid, settings: beside.settings.clone(), moved: beside.moved.clone(), kept: beside.kept.clone(), lives: beside.lives.clone(), doors: beside.doors.clone(), marks: beside.marks.clone(), held: notes(n.held), left: notes(n.left), ..default() };
         for c in &n.cells {
             for id in [c.was, c.now] {
                 if !out.names.iter().any(|(b, _)| *b == id) {
@@ -415,10 +422,10 @@ impl Work {
         let count = noted.cells.iter().filter(|c| !c.quiet).count() as u32;
         let set = super::settings::said(&beside.settings);
         let mut moved = pockets::did(&beside.moved);
-        for k in players::said(&beside.kept, "set").into_iter().chain(creatures::said(&beside.lives, true)).chain(door::said(&beside.doors, true)) {
+        for k in players::said(&beside.kept, "set").into_iter().chain(creatures::said(&beside.lives, true)).chain(door::said(&beside.doors, true)).chain(marks::said(&beside.marks, true)) {
             moved = if moved.is_empty() { k } else { format!("{moved}, {k}") };
         }
-        let changed = count + (beside.settings.len() + beside.moved.len() + beside.kept.len() + beside.lives.len() + beside.doors.len()) as u32;
+        let changed = count + (beside.settings.len() + beside.moved.len() + beside.kept.len() + beside.lives.len() + beside.doors.len() + beside.marks.len()) as u32;
         let nothing = noted.cells.is_empty() && beside.is_empty();
         let kept = nothing || keep(&log, id, &by, &Undo::new(noted, undid.clone(), &beside));
         // one that put nothing back leaves what it was about as it is
@@ -513,6 +520,7 @@ pub struct Now<'a> {
     /// Whether someone may come in, and why whoever asks can't ban them.
     pub stands: &'a dyn Fn(&str) -> Stand,
     pub bars: &'a dyn Fn(&str) -> Option<String>,
+    pub marks: &'a Marks,
     /// Whoever asks owns the world, or is staff.
     pub owns: bool,
     /// Only what this one did, by number in the log, to what's their
@@ -521,7 +529,7 @@ pub struct Now<'a> {
 }
 
 /// Finds what to undo and says what that would do.
-pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands, bars, owns, mine }: Now, which: Which, now: f64) -> Result<(Shown, String), String> {
+pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands, bars, marks, owns, mine }: Now, which: Which, now: f64) -> Result<(Shown, String), String> {
     let mut all = log.undos();
     all.retain(|u| match &which {
         Which::One { id, .. } => u.id == *id,
@@ -539,7 +547,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
         }
         Which::One { id, force, .. } => {
             match all.first() {
-                None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, players' pockets, XP, effects and spawn points, modes, flying, ops and bans, creatures, the time, the weather, the season, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
+                None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, players' pockets, XP, effects, spawn points, scores, tags and teams, modes, flying, ops and bans, creatures, the time, the weather, the season, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
                 Some(Undoes { undone: true, .. }) => return Err(format!("Command {id} is undone already.")),
                 _ => {}
             }
@@ -562,7 +570,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     // each as the world is once the ones before it are back
     let mut then: HashMap<IVec3, (BlockId, Option<Note>)> = HashMap::new();
     let (mut back, mut stay, mut unknown) = (0u32, 0u32, false);
-    let (mut then_set, mut moved, mut kept, mut lives, mut doors) = (set, vec![], vec![], vec![], vec![]);
+    let (mut then_set, mut moved, mut kept, mut lives, mut doors, mut marked) = (set, vec![], vec![], vec![], vec![], vec![]);
     for id in &ids {
         let undo = log.undo(*id)?;
         if mine.is_some_and(|(_, s)| !undo.within(s)) {
@@ -573,6 +581,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
         kept.extend(undo.kept.iter().rev().cloned());
         lives.extend(undo.lives.iter().rev().cloned());
         doors.extend(undo.doors.iter().rev().cloned());
+        marked.extend(undo.marks.iter().rev().cloned());
         unknown |= undo.unknown;
         let [held, left] = undo.notes();
         for c in undo.back() {
@@ -600,6 +609,9 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     then.extend(door::said(&doors, false));
     stay += stays;
     why.extend(more);
+    let (marked, stays) = marks.back(&marked, force);
+    then.extend(super::marks::said(&marked, false));
+    stay += stays;
     if unknown {
         why.push("Whether someone may come in stays as it is: the log doesn't know them by name any more.".into());
     }
@@ -642,6 +654,7 @@ pub struct Back {
     pub lives: Vec<Life>,
     /// Who was kept out or let in, the newest first.
     pub doors: Vec<Turned>,
+    pub marks: Vec<Mark>,
     /// What's changed since goes back too.
     pub force: bool,
     /// How many settings had changed since, and stay.
@@ -658,7 +671,7 @@ pub fn confirm(log: &CommandLog, shown: Option<Shown>, mut set: Set, now: f64) -
     if let Some(id) = shown.ids.iter().find(|id| !all.iter().any(|u| u.id == **id && !u.undone)) {
         return Err(format!("Command {id} is undone already."));
     }
-    let (mut jobs, mut moved, mut kept, mut lives, mut doors, mut stayed) = (vec![], vec![], vec![], vec![], vec![], 0);
+    let (mut jobs, mut moved, mut kept, mut lives, mut doors, mut marks, mut stayed) = (vec![], vec![], vec![], vec![], vec![], vec![], 0);
     for id in &shown.ids {
         let undo = log.undo(*id)?;
         stayed += set.back(&undo.settings, shown.force).len() as u32;
@@ -666,7 +679,8 @@ pub fn confirm(log: &CommandLog, shown: Option<Shown>, mut set: Set, now: f64) -
         kept.extend(undo.kept.iter().rev().cloned());
         lives.extend(undo.lives.iter().rev().cloned());
         doors.extend(undo.doors.iter().rev().cloned());
+        marks.extend(undo.marks.iter().rev().cloned());
         jobs.push(Job::back(&undo, shown.force));
     }
-    Ok(Back { jobs, set, moved, kept, lives: creatures::back(&lives), doors, force: shown.force, stayed, undid: shown.ids })
+    Ok(Back { jobs, set, moved, kept, lives: creatures::back(&lives), doors, marks, force: shown.force, stayed, undid: shown.ids })
 }

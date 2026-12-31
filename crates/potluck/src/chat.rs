@@ -793,7 +793,11 @@ pub fn run(
                 };
                 let own = here.iter().find(|p| p.id == pid).and_then(|p| p.scope.as_ref());
                 let (creatures, kinds) = (crate::commands::creatures::all(&herd), own.map_or_else(|| scripts.kind_names(), |s| scripts.kind_names_of(&s.creations)));
-                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
+                let marks = {
+                    let sh = scripts.shared.lock().unwrap();
+                    sh.store.marks.of_run(sh.herd_run)
+                };
+                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));
@@ -819,7 +823,7 @@ pub fn run(
                                 // giving things is no harm to be reminded of
                                 if !kept {
                                     hands.tell(pid, "What it was couldn't be written down, so this can't be undone.");
-                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| !matches!(k.was, crate::commands::players::Is::Unset | crate::commands::players::Is::Here { .. })) || beside.doors.iter().any(|t| t.was.ban.is_some() && t.now.ban.is_none()) {
+                                } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| !matches!(k.was, crate::commands::players::Is::Unset | crate::commands::players::Is::Here { .. })) || beside.doors.iter().any(|t| t.was.ban.is_some() && t.now.ban.is_none()) || beside.marks.iter().any(|m| m.takes_all()) {
                                     hands.tell(pid, format!("/undo {id} puts it back."));
                                 }
                                 log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });

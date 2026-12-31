@@ -808,7 +808,7 @@ fn a_world_without_cheats_has_no_commands_that_change_the_game() {
     use crate::commands::{host, Asked, Do, Player};
     let mut chat = crate::chat::Chat::default();
     let here = [Player { id: 1, name: "Ken".into(), op: true, trips: (false, true), ..Default::default() }];
-    let mut ask = |text: &str| host(&mut chat, Asked { who: crate::chat::Speaker { id: 1, name: "Ken", young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: false, block: &|_| None, chat: true, now: 0.0 });
+    let mut ask = |text: &str| host(&mut chat, Asked { who: crate::chat::Speaker { id: 1, name: "Ken", young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: false, block: &|_| None, chat: true, now: 0.0 });
     for line in ["/gamemode survival", "/tp 1 2 3", "/time set noon", "/give Ada Planks", "/weather rain", "/gamemode spectator"] {
         assert_eq!(ask(line).unwrap_err(), "Cheats are off in this world.", "{line}");
     }
@@ -7567,7 +7567,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
         use crate::commands::{host, Asked, Player};
         let mut chat = crate::chat::Chat::default();
         let here = [Player { id: 2, name: "Drew".into(), ..Default::default() }];
-        let why = host(&mut chat, Asked { who: crate::chat::Speaker { id: 2, name: "Drew", young: false }, text: "/tp 1 2 3", here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
+        let why = host(&mut chat, Asked { who: crate::chat::Speaker { id: 2, name: "Drew", young: false }, text: "/tp 1 2 3", here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
         assert!(why.unwrap_err().contains("doesn't let players teleport"));
     }
     // every command goes to the host before anything's done
@@ -7982,7 +7982,7 @@ fn a_copy_of_hidden_ore_is_rock() {
     let here = |staff| [Player { id: 1, name: "Ada".into(), op: true, staff, ..Default::default() }];
     for staff in [false, true] {
         let here = here(staff);
-        let ask = Asked { who: crate::chat::Speaker { id: 1, name: "Ada", young: false }, text: "/clone 0 0 0 1 1 1 5 5 5", here: &here, creatures: &[], kinds: &[], owner: None, cheats: true, block: &|_| by_name("Stone"), chat: true, now: 0.0 };
+        let ask = Asked { who: crate::chat::Speaker { id: 1, name: "Ada", young: false }, text: "/clone 0 0 0 1 1 1 5 5 5", here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: None, cheats: true, block: &|_| by_name("Stone"), chat: true, now: 0.0 };
         let got = host(&mut crate::chat::Chat::default(), ask).unwrap();
         assert!(matches!(got.as_slice(), [Answer::Blocks { job: Job::Copy { sees, .. }, .. }] if *sees == staff), "{got:?}");
     }
@@ -8295,6 +8295,145 @@ fn creatures_come_and_go_by_command() {
     assert_eq!(app.world_mut().resource_mut::<Scripts>().health_changes(), [(me, -10_000.0, 0.0)]);
     app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
     assert_eq!(type_command(&mut app, "/kill Ken"), ["Ken isn't playing survival, so nothing hurts them."]);
+}
+
+/// `/scoreboard`, `/tag` and `/team` keep things about players, creatures and
+/// made-up names, selectors and `/execute if score` go by them, and `/undo`
+/// puts them back.
+#[test]
+fn scores_tags_and_teams_are_kept_found_by_and_put_back() {
+    use crate::commands::marks::Marks;
+    use crate::script::{Scripts, Store};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    fn run(app: &mut App, line: &str) -> String {
+        type_command(app, line).first().cloned().unwrap_or_default()
+    }
+    fn undo(app: &mut App, what: &str) -> (String, String) {
+        (run(app, &format!("/undo {what}")), run(app, "/undo confirm"))
+    }
+    let kept = |app: &App| app.world().resource::<Scripts>().shared.lock().unwrap().store.marks.clone();
+
+    // scores
+    assert_eq!(run(&mut app, "/scoreboard players set Ken kills 1"), "There's no objective called kills: /scoreboard objectives add kills makes it.");
+    for (line, said) in [
+        ("/scoreboard objectives add kills", "Made the objective kills."),
+        ("/scoreboard objectives add kills", "There's an objective called kills already."),
+        ("/scoreboard objectives add round", "Made the objective round."),
+        ("/scoreboard objectives list", "Objectives: kills, round."),
+        ("/scoreboard players get Ken kills", "Ken has no kills score."),
+        ("/scoreboard players set Ken kills 7", "Ken's kills is 7."),
+        ("/scoreboard players add ken kills 5", "Ken's kills is 12."),
+        ("/scoreboard players remove @s kills 2", "Ken's kills is 10."),
+        ("/scoreboard players set #most round 4", "#most's round is 4."),
+        ("/scoreboard players operation Ken kills %= #most round", "Ken's kills is 2."),
+        ("/scoreboard players operation Ken kills -= #most round", "Ken's kills is -2."),
+        ("/scoreboard players operation Ken kills >< #most round", "Ken's kills is 4."),
+        ("/scoreboard players get #most round", "#most's round is -2."),
+        ("/scoreboard players operation #most round *= #most round", "#most's round is 4."),
+        ("/scoreboard players operation #most round > Ken kills", "#most's round is 4."),
+        ("/scoreboard players set #none round 0", "#none's round is 0."),
+        ("/scoreboard players operation Ken kills /= #none round", "Nothing divides by 0."),
+        ("/scoreboard players operation Ken kills += #nobody round", "#nobody has no round score."),
+        ("/scoreboard players set #big round 2147483647", "#big's round is 2147483647."),
+        ("/scoreboard players add #big round 1", "#big's round is 2147483647."),
+        ("/scoreboard players list Ken", "Ken's scores: kills 4."),
+        ("/execute if score Ken kills matches 1..5", "That's so."),
+        ("/execute unless score Ken kills matches 5..", "That's so."),
+        ("/execute if score Ken kills = #most round", "That's so."),
+        ("/execute if score Ken kills <= #none round run heal", ""),
+        ("/execute if entity @a[scores={kills=1..5}]", "That's so."),
+        ("/execute if entity @s[scores={kills=4,round=..9}]", ""),
+        ("/execute unless score #nobody round matches ..5", "That's so."),
+    ] {
+        let was = run(&mut app, line);
+        if said.is_empty() {
+            assert!(was != "That's so." && !was.is_empty(), "{line}: {was}");
+        } else {
+            assert_eq!(was, said, "{line}");
+        }
+    }
+    app.world_mut().resource_mut::<crate::chat::Chat>().use_words("blast");
+    for line in ["/scoreboard objectives add Blast", "/scoreboard players set #blast kills 1", "/team add the_blast", "/tag Ken add blast"] {
+        assert_eq!(run(&mut app, line), "Pick another name: chat hides a word in that one.", "{line}");
+    }
+    assert!(run(&mut app, "/execute if score Ken deaths matches 1").contains("no objective called deaths"));
+
+    // taking an objective away takes its scores, and an undo brings them all
+    let before = kept(&app);
+    let said = type_command(&mut app, "/scoreboard objectives remove round");
+    assert_eq!(said[0], "Removed the objective round.");
+    assert!(said[1].starts_with("/undo "), "{said:?}");
+    let (shown, done) = undo(&mut app, "last");
+    assert!(shown.contains("makes the objective round"), "{shown}");
+    assert!(done.contains("Made the objective round") && done.contains("set #most's round to 4"), "{done}");
+    assert_eq!(kept(&app), before);
+    // what's changed since stays
+    run(&mut app, "/scoreboard players set Ken kills 20");
+    let n = app.world().resource::<crate::cmdlog::CommandLog>().undos()[0].id;
+    run(&mut app, "/scoreboard players add Ken kills 1");
+    let (shown, _) = undo(&mut app, &n.to_string());
+    assert!(shown.contains("changed since"), "{shown}");
+    assert_eq!(run(&mut app, "/scoreboard players get Ken kills"), "Ken's kills is 21.");
+    undo(&mut app, "last");
+    assert_eq!(run(&mut app, "/scoreboard players get Ken kills"), "Ken's kills is 20.");
+
+    // tags and teams, on creatures too
+    let (x, z) = (150, 150);
+    let y = app.world().resource::<Voxels>().top(x, z) + 1;
+    let near = format!("x={x},y={y},z={z},distance=..6");
+    for _ in 0..2 {
+        run(&mut app, &format!("/summon duck {x} {y} {z}"));
+    }
+    for (line, said) in [
+        ("/team add red".into(), "Made team red."),
+        ("/team join blue".into(), "There's no team called blue: /team add blue makes it."),
+        ("/team join red".into(), "Ken is in team red."),
+        ("/team join red Ken".into(), "Ken is in team red already."),
+        ("/tag Ken add it".into(), "Tagged Ken it."),
+        ("/tag Ken list".into(), "Ken's tags: it."),
+        (format!("/tag @n[type=duck,{near}] add boss"), "Tagged the Duck boss."),
+        (format!("/team join red @e[type=duck,tag=boss,{near}]"), "the Duck is in team red."),
+        (format!("/scoreboard players set @e[type=duck,{near}] kills 3"), "Done for all 2."),
+        ("/team list".into(), "Teams: red (2)."),
+        ("/team list red".into(), "Team red: Ken, a creature."),
+        (format!("/execute as @e[type=duck,{near}] if entity @s[tag=boss]"), "That's so."),
+        (format!("/execute as @e[type=duck,{near}] if entity @s[tag=!boss,team=]"), "That's so."),
+        (format!("/execute as @e[type=duck,{near}] if score @s kills matches 3"), "That's so 2 times."),
+        ("/execute if entity @a[team=red,tag=it]".into(), "That's so."),
+        ("/execute as Ken run tag @s remove it".into(), "Took the tag it off Ken."),
+        ("/team leave".into(), "Ken left their team."),
+    ] {
+        assert_eq!(run(&mut app, &line), said, "{line}");
+    }
+    undo(&mut app, "last");
+    undo(&mut app, "last");
+    assert_eq!(run(&mut app, "/execute if entity @a[team=red,tag=it]"), "That's so.");
+    assert_eq!(run(&mut app, "/scoreboard players set @a kills x").is_empty(), false);
+
+    // names aren't in what's kept to undo with, only the numbers they go by
+    let log = app.world().resource::<crate::cmdlog::CommandLog>();
+    let last = log.undos()[0].id;
+    assert!(log.undo(last).is_ok_and(|u| u.marks.iter().all(|m| !m.who.starts_with("p:") || m.who == "p:Ken")));
+
+    // kept with the world: summoned ones too, while they're there
+    let store = app.world().resource::<Scripts>().shared.lock().unwrap().store.clone();
+    let path = std::env::temp_dir().join(format!("marks-{}.json", std::process::id()));
+    std::fs::write(&path, serde_json::to_string(&store).unwrap()).unwrap();
+    assert_eq!(Store::load(&path).marks, store.marks);
+    let mut gone = store.clone();
+    gone.summoned.clear();
+    std::fs::write(&path, serde_json::to_string(&gone).unwrap()).unwrap();
+    let loaded = serde_json::to_string(&Store::load(&path).marks).unwrap();
+    assert!(!loaded.contains("s:") && loaded.contains("p:ken") && loaded.contains("#most"), "{loaded}");
+    let mut shared: Marks = store.marks.clone();
+    shared.without_players();
+    assert!(!serde_json::to_string(&shared).unwrap().contains("ken"));
+    let _ = std::fs::remove_file(&path);
 }
 
 /// `/undo` puts back the time by as much as it was moved, and the weather and
@@ -8659,7 +8798,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { mine: None, has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { marks: &crate::commands::marks::NONE, mine: None, has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
@@ -13601,7 +13740,7 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
     let here = vec![at(1, "Ken", true), at(2, "Drew", false), at(3, "Boss", true)];
     let mut chat = Chat::default();
-    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name, young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name, young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
     match ask(1, "Ken", "/give Drew Stone 5").unwrap().as_slice() {
         [Answer::Give { to: 2, n: 5, by: 1, .. }] => {}
         other => panic!("{other:?}"),
@@ -13642,7 +13781,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, ..Default::default() };
     let here = vec![at(1, "Ken", true), at(2, "Drew", false)];
     let mut chat = Chat::default();
-    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name, young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name, young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
     let one = |a: Vec<Answer>| a.into_iter().next().unwrap();
     assert!(matches!(one(ask(1, "Ken", "/time set midnight").unwrap()), Answer::Time { how: TimeHow::Set(t), .. } if t == 0.0));
     assert!(matches!(one(ask(1, "Ken", "/time set 6000").unwrap()), Answer::Time { how: TimeHow::Set(t), .. } if t == 0.5));
@@ -16231,7 +16370,7 @@ fn selectors_find_players_by_what_the_host_knows() {
     // two players share a name
     let here = [at(1, "Ken", 0.0, true, 3), at(2, "Drew", 5.0, true, 10), at(3, "Drew", 50.0, false, 0), Player { young: true, ..at(4, "Cy", 20.0, true, 1) }, at(CONSOLE, "Console", 0.0, false, 0)];
     let mut chat = Chat::default();
-    let mut ask = |id: u32, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name: "Somebody", young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(CONSOLE), cheats: true, block: &|_| None, chat: true, now: 0.0 });
+    let mut ask = |id: u32, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name: "Somebody", young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(CONSOLE), cheats: true, block: &|_| None, chat: true, now: 0.0 });
     let mut healed = |id: u32, who: &str| -> Result<Vec<u32>, String> {
         Ok(ask(id, &format!("/heal {who}"))?.into_iter().map(|a| if let Answer::Vital { to, .. } = a { to } else { panic!("{a:?}") }).collect())
     };
@@ -16280,7 +16419,7 @@ fn execute_runs_a_command_as_and_where_others_are() {
     let gold = crate::blocks::by_name("Sandstone").unwrap();
     let block = |p: IVec3| (p.x < 100).then_some(if p == IVec3::new(5, 9, 0) { gold } else { crate::blocks::STONE });
     let mut chat = Chat::default();
-    let mut ask = |id: u32, owner: u32, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name: "Ken", young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(owner), cheats: true, block: &block, chat: true, now: 0.0 });
+    let mut ask = |id: u32, owner: u32, text: &str| host(&mut chat, crate::commands::Asked { who: Speaker { id, name: "Ken", young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(owner), cheats: true, block: &block, chat: true, now: 0.0 });
     let mut healed = |line: &str| -> Result<Vec<u32>, String> { Ok(ask(1, CONSOLE, line)?.into_iter().filter_map(|a| if let Answer::Vital { to, .. } = a { Some(to) } else { None }).collect()) };
     for (line, found) in [
         ("/execute as @a run heal", vec![1, 2, 3, 4]),
@@ -16350,7 +16489,7 @@ fn execute_runs_a_command_as_and_where_others_are() {
     let pony = |id: u64, rider: Option<u32>| crate::commands::creatures::Creature { id, creation: "ponies".into(), kind: "Pony".into(), pos: Vec3::new(20.5, 1.0, 0.5), yaw: 0.0, tall: 1.0, rider };
     let ponies = [pony(7, Some(4)), pony(8, None)];
     let on = |owner: u32, n: usize, text: &str| {
-        let ask = crate::commands::Asked { who: Speaker { id: 1, name: "Ken", young: false }, text, here: &here, creatures: &ponies[n..n + 1], kinds: &["pony".to_string()], owner: Some(owner), cheats: true, block: &block, chat: true, now: 0.0 };
+        let ask = crate::commands::Asked { who: Speaker { id: 1, name: "Ken", young: false }, text, here: &here, creatures: &ponies[n..n + 1], kinds: &["pony".to_string()], marks: &crate::commands::marks::NONE, owner: Some(owner), cheats: true, block: &block, chat: true, now: 0.0 };
         host(&mut Chat::default(), ask)
     };
     for line in ["/execute at @e[type=pony] run tp ~ ~ ~", "/execute positioned as @e[type=pony] run summon pony", "/execute at @e[type=pony] if block ~ ~-1 ~ stone"] {
@@ -16369,7 +16508,7 @@ fn execute_runs_a_command_as_and_where_others_are() {
     assert!(matches!(ask(1, 1, "/execute as Bo run gamemode creative").unwrap()[0], Answer::Powers { who: 3, kept: Some(false), .. }));
     // and the log keeps none of the words
     let line = "/execute as Bo run msg Drew a secret";
-    let ask_of = |text| crate::commands::Asked { who: Speaker { id: 1, name: "Ken", young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &block, chat: true, now: 0.0 };
+    let ask_of = |text| crate::commands::Asked { who: Speaker { id: 1, name: "Ken", young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &block, chat: true, now: 0.0 };
     assert_eq!(&line[..crate::commands::hear(&ask_of(line)).unwrap().keep], "/execute as Bo run ");
     // a line may only test
     assert!(matches!(&ask(1, 1, "/execute as @a at @s if block ~ ~-1 ~ stone").unwrap()[..], [Answer::Tell { who: 1, text }] if text.contains("3 times")));
@@ -16405,7 +16544,7 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
     use crate::commands::{host, Player};
     let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), op, vouched: op, ..Default::default() };
     let here = [at(1, "Ken", true), at(2, "Drew", false), at(3, "Cy", false)];
-    let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), crate::commands::Asked { who: Speaker { id, name, young: false }, text: line, here: &here, creatures: &[], kinds: &["woolly".to_string()], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
+    let mut said = |id: u32, name: &str, line: &str| host(&mut Chat::default(), crate::commands::Asked { who: Speaker { id, name, young: false }, text: line, here: &here, creatures: &[], kinds: &["woolly".to_string()], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 });
     let example = |word: &str| {
         match word.trim_matches(['[', ']']) {
             "NAME" => "Cy",
@@ -16742,7 +16881,7 @@ fn a_potluck_developer_may_do_everything_but_write_to_younger_players() {
     use crate::commands::{host, Answer, Asked, Player};
     let at = |id: u32, name: &str| Player { id, name: name.into(), ..Default::default() };
     let here = [Player { staff: true, trips: (false, true), ..at(1, "Ada") }, Player { op: true, ..at(2, "Bo") }, Player { young: true, ..at(3, "Cy") }, Player { op: true, ..at(4, "Ken") }];
-    let ask = |text: &str| host(&mut Chat::default(), Asked { who: Speaker { id: 1, name: "Ada", young: false }, text, here: &here, creatures: &[], kinds: &[], owner: Some(4), cheats: false, block: &|_| None, chat: true, now: 0.0 });
+    let ask = |text: &str| host(&mut Chat::default(), Asked { who: Speaker { id: 1, name: "Ada", young: false }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(4), cheats: false, block: &|_| None, chat: true, now: 0.0 });
     for line in ["/kick Bo", "/ban Bo", "/deop Bo", "/op Cy", "/give @a Stone", "/tp Bo Ken", "/tp Ken", "/time set noon", "/log", "/staff off", "/heal Cy", "/tp Cy", "/tp Cy Bo", "/tp Bo Cy", "/execute at Cy run tp ~ ~ ~"] {
         assert!(ask(line).is_ok(), "{line}: {:?}", ask(line));
     }
@@ -17074,13 +17213,13 @@ fn what_ops_write_on_others_screens_follows_chats_rules() {
     let with_young = [at(1, "Ken", true), Player { young: true, ..at(2, "Drew", false) }];
     for line in ["/title Drew Hello", "/tellraw Drew Hello", "/kick Drew Hello", "/ban Drew Hello", "/title @a[name=Drew] Hello"] {
         for (owner, may) in [(Some(1), true), (Some(9), false), (None, false)] {
-            let got = host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: line, here: &with_young, creatures: &[], kinds: &[], owner, cheats: false, block: &|_| None, chat: true, now: 0.0 });
+            let got = host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: line, here: &with_young, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner, cheats: false, block: &|_| None, chat: true, now: 0.0 });
             assert_eq!(got.is_ok(), may, "{line} {owner:?}");
             assert!(may || got.unwrap_err().contains("can't write to Drew"), "{line}");
         }
     }
-    assert!(host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: "/kick Drew", here: &with_young, creatures: &[], kinds: &[], owner: None, cheats: false, block: &|_| None, chat: true, now: 0.0 }).is_ok(), "sending them off needs no words");
-    let mut ask = |young: bool, text: &str| host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: false, block: &|_| None, chat: true, now: 0.0 });
+    assert!(host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young: false }, text: "/kick Drew", here: &with_young, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: None, cheats: false, block: &|_| None, chat: true, now: 0.0 }).is_ok(), "sending them off needs no words");
+    let mut ask = |young: bool, text: &str| host(&mut chat, Asked { who: Speaker { id: 1, name: "Ken", young }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: false, block: &|_| None, chat: true, now: 0.0 });
     for line in ["/title Drew Blast off", "/tellraw Drew Blast off", "/say Blast off", "/kick Drew Blast off", "/ban Drew Blast off"] {
         let words = match ask(false, line).unwrap().swap_remove(0) {
             Answer::Own { who: 2, what: Do::Title(w) | Do::Told { words: w, .. } } | Answer::Say { words: w, .. } | Answer::Kick { why: w, .. } | Answer::Ban { why: w, .. } => w,
@@ -17159,7 +17298,7 @@ fn younger_players_write_privately_only_with_friends() {
     chat.use_words("blast");
     let mut ask = |id: u32, text: &str| {
         let p = here.iter().find(|p| p.id == id).unwrap();
-        host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: id as f64 * 100.0 })
+        host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: id as f64 * 100.0 })
     };
     for (from, to) in [(2, "Cy"), (3, "Ada")] {
         let got = ask(from, &format!("/msg {to} blast it")).unwrap();
@@ -17184,7 +17323,7 @@ fn younger_players_write_privately_only_with_friends() {
     here[2].friends.clear();
     let mut ask = |id: u32, text: &str| {
         let p = here.iter().find(|p| p.id == id).unwrap();
-        host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 1000.0 })
+        host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 1000.0 })
     };
     assert!(ask(3, "/r hi").unwrap_err().contains("only to your friends"));
     assert_eq!(ask(2, "/r hi").unwrap_err(), "Only Cy's friends can write to them.");
@@ -17203,6 +17342,7 @@ fn a_younger_players_words_go_only_to_friends_whatever_the_command() {
     let lines = [
         "/msg Ada zebra", "/msg Bo zebra", "/r zebra", "/p zebra", "/kick Bo zebra", "/ban Bo zebra", "/say zebra", "/tellraw Bo zebra", "/tellraw @a zebra", "/title Bo zebra", "/title @a zebra",
         "/execute as Bo run say zebra", "/execute as Bo run tellraw Ada zebra", "/world zebra", "/send Bo zebra", "/staff on zebra", "/op zebra", "/give Bo zebra",
+        "/scoreboard objectives add zebra", "/scoreboard players set #zebra kills 1", "/tag Bo add zebra", "/team add zebra",
     ];
     // and those that take none
     let wordless = [
@@ -17215,13 +17355,16 @@ fn a_younger_players_words_go_only_to_friends_whatever_the_command() {
     for line in lines {
         let mut chat = Chat::default();
         chat.replies.insert(1, 3);
-        let ask = Asked { who: Speaker { id: 1, name: "Cy", young: true }, text: line, here: &here, creatures: &[], kinds: &[], owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 };
+        let ask = Asked { who: Speaker { id: 1, name: "Cy", young: true }, text: line, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0 };
         for a in host(&mut chat, ask).unwrap_or_default() {
             let theirs = match &a {
                 Answer::Private(l) => l.to.as_ref().is_some_and(|t| t.id == 2),
                 Answer::Tell { who, .. } | Answer::Own { who, .. } => *who == 1,
                 // where someone's sent isn't read by them
                 Answer::Portal { .. } => true,
+                // a name for a score, a tag or a team is told to nobody: an op
+                // reads it by asking for the list, and the filter's been over it
+                Answer::Marks { .. } => true,
                 _ => false,
             };
             assert!(theirs || !format!("{a:?}").contains("zebra"), "{line}: {a:?}");
