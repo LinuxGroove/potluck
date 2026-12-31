@@ -24,6 +24,9 @@ pub enum Gate {
     /// Everyone.
     #[default]
     Everyone,
+    /// Its ops, and whoever made a creation that runs here, for what's
+    /// that creation's.
+    Maker,
     /// Whoever runs this world: its ops.
     World,
     /// The one whose world it is.
@@ -287,6 +290,8 @@ pub struct Listed {
     pub gated: bool,
     /// Only for Potluck developers.
     pub staff: bool,
+    /// Whoever made a creation that runs here has it too, for what's theirs.
+    pub maker: bool,
     /// Only where the world has cheats on.
     pub cheat: bool,
     /// Its lines of `/help`, as someone who may do everything sees them.
@@ -335,7 +340,7 @@ impl<R> Tree<R> {
                 if lines.is_empty() {
                     lines.push(Help { how: join(&format!("/{}", n.label()), n.ways(&Anything, true)), what: "", gated: n.gated() });
                 }
-                Listed { name: n.label(), also: if let What::Word(_, o) = n.what { o } else { &[] }, gated: n.gated(), staff: n.gate == Gate::Staff, cheat: n.cheat, lines }
+                Listed { name: n.label(), also: if let What::Word(_, o) = n.what { o } else { &[] }, gated: n.gated(), staff: n.gate == Gate::Staff, maker: n.gate == Gate::Maker, cheat: n.cheat, lines }
             })
             .collect()
     }

@@ -41,6 +41,15 @@ The list is the market's route table when this was written; the reference client
 - **A pass without `staff` grants nothing.** That covers an older market and any account that isn't a developer's.
 - **Who they are** is kept on the market and given only by `potluck-share developer NAME on|off` on its own machine. Moderators and the web pages can't change it.
 
+## Who made what runs in a world
+
+A creation's own maker has commands for what belongs to it, wherever it runs (docs/commands-plan.md, section 5). The world asks the market who that is.
+
+- **`POST /api/pass/owns`** takes `{"pass": "...", "codes": ["...", ...]}`, at most 200 codes, and answers `{"owns": ["..."]}`: those of the codes whoever the pass is for made. It takes no sign-in: the pass a player came in on is all the leave it needs, so a world hears only of players who came to it.
+- **The pass has to be the market's, in date, and for some server.** Anything else is a 403.
+- **The answer is empty** for a younger player, a banned account and someone playing incognito, and leaves out what a moderator hid or took down. It never says which of those it was.
+- **An error, or an older market without the call, means nobody made anything here**, and the world goes on as before.
+
 ## Web maps
 
 A fleet node draws each of its worlds from above (`webmap.rs`, tiles of 256 x 256 pixels, zoom 0 a pixel a block up to zoom 4; the surface only) and sends the tiles to the market, which serves them on the public map page (docs/public-maps-plan.md). A world's `map = false` in `server.toml` keeps it off.

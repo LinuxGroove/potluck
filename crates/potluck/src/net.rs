@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 100;
+pub const PROTOCOL: u32 = 101;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -503,6 +503,10 @@ pub struct Remote {
     /// when their powers are on here.
     pub vouched: Option<Instant>,
     pub staff: Option<Instant>,
+    /// The market codes of creations here that they made, as the market
+    /// said when they joined, and which of them their game was told of.
+    pub makes: Vec<String>,
+    told_makes: Vec<String>,
     /// The mode the world keeps them in (Some(true) survival), if it does.
     pub kept: Option<bool>,
     /// A mini game has them watching (`arena.mode`): they change nothing,
@@ -619,7 +623,7 @@ impl Remote {
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
     let visit = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos() as u64);
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -650,6 +654,9 @@ pub struct HostNet {
     commands: Vec<(u32, String, f32)>,
     /// Players sent off (`Net::send_off`), let go of on the next frame.
     sent_off: Vec<u32>,
+    /// The market being asked which creations here a player made, by who
+    /// and which visit.
+    asking: Vec<(u32, u64, Mutex<Receiver<Vec<String>>>)>,
     /// Players welcomed since chat last looked, for its history.
     welcomed: Vec<u32>,
     /// Where connections tell the world about themselves, and the next
@@ -772,6 +779,9 @@ pub struct Net {
     /// have their commands. Off in a world that says so (`cheats = false`
     /// in a world's world.toml or a server's server.toml).
     pub cheats: bool,
+    /// Whether the makers of creations that run here have commands for them
+    /// (`creation_developers`). Needs `cheats` too.
+    pub makers: bool,
     /// This player leads a party, so a portal takes all of them; and where
     /// one just sent this player.
     pub leads: bool,
@@ -798,8 +808,16 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![], door: Default::default(), pals: Default::default() }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, makers: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![], door: Default::default(), pals: Default::default() }
     }
+}
+
+/// Those of these market codes that run here, as the ids they run by.
+fn made_here(codes: &[String], lib: &Library) -> Vec<String> {
+    if codes.is_empty() {
+        return vec![];
+    }
+    lib.running.iter().filter(|id| lib.list.get(*id).and_then(|c| c.code.as_deref()).is_some_and(|c| codes.contains(&crate::share::clean_code(c)))).cloned().collect()
 }
 
 impl HostNet {
@@ -824,6 +842,7 @@ impl HostNet {
             says: vec![],
             commands: vec![],
             sent_off: vec![],
+            asking: vec![],
             welcomed: vec![],
             tx,
             next,
@@ -1609,6 +1628,11 @@ pub fn host_net(
                     // an AI player's game needs a few seconds to read the world before it knows the ground
                     p.free_until = h.now + if p.ai { FREE_FOR * 5.0 } else { FREE_FOR };
                     h.welcomed.push(id);
+                    // which creations here they made, for commands of their own
+                    if let (false, false, Some(pass)) = (is_ai, p.young, pass.as_deref().and_then(|t| rules.pass_of(t, p.handle.as_deref()))) {
+                        let codes = lib.list.values().filter_map(|c| c.code.clone()).collect();
+                        h.asking.push((id, p.visit, Mutex::new(crate::share::who_made(&rules.market, pass, codes))));
+                    }
                     h.sent.0 += sent;
                     h.since_roster = 9.0;
                     toasts.push(format!("{} joined", p.name));
@@ -2855,6 +2879,39 @@ impl Net {
     /// developer.
     pub fn vouched(&self, pid: u32) -> bool {
         matches!(&self.role, Role::Host(h) if h.players.get(&pid).is_some_and(|p| p.vouched.is_some_and(|t| t.elapsed() < VOUCHED_FOR)))
+    }
+
+    /// Takes what the market has said since of who made what runs here, and
+    /// tells their games when it's changed.
+    pub fn tell_makers(&mut self, lib: &Library) {
+        let on = self.cheats && self.makers;
+        let Role::Host(h) = &mut self.role else { return };
+        let HostNet { asking, players, .. } = h;
+        asking.retain_mut(|(id, visit, said)| {
+            let said = said.get_mut().unwrap().try_recv();
+            if let (Ok(codes), Some(p)) = (&said, players.get_mut(id).filter(|p| p.visit == *visit)) {
+                p.makes = codes.clone();
+            }
+            matches!(said, Err(std::sync::mpsc::TryRecvError::Empty))
+        });
+        for p in players.values_mut().filter(|p| !p.makes.is_empty()) {
+            let now = if on { made_here(&p.makes, lib) } else { vec![] };
+            if now != p.told_makes {
+                p.told_makes = now.clone();
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Do(crate::commands::Do::Makes(now))));
+                }
+            }
+        }
+    }
+
+    /// The creations running here that a guest made, by id, where this
+    /// world lets makers have commands for them.
+    pub fn makes(&self, pid: u32, lib: &Library) -> Vec<String> {
+        match &self.role {
+            Role::Host(h) if self.cheats && self.makers => h.players.get(&pid).map_or(vec![], |p| made_here(&p.makes, lib)),
+            _ => vec![],
+        }
     }
 
     /// A Potluck developer's powers begin or end, and their game hears it.

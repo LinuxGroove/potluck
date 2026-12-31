@@ -335,10 +335,12 @@ impl Hands<'_> {
                 Done::not()
             }
             Answer::Setting { by, name, to } => self.setting(by, name, to),
-            Answer::Undo { by, which, host } => {
+            Answer::Undo { by, which, host, mine } => {
+                let scope = mine.then(|| self.here.iter().find(|p| p.id == by).and_then(|p| p.scope.clone()).unwrap_or_default());
+                let number = self.log.number_of(&crate::cmdlog::Person::new(&self.name(by), self.net.handle_of(by).as_deref()));
                 use super::undo::{confirm, show, Now, Which, MAX_WORK};
                 let said = if !matches!(which, Which::Confirm(_)) {
-                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host }, which.clone(), self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host, mine: scope.as_ref().map(|s| (number, s)) }, which.clone(), self.now).map(|(shown, text)| {
                         let more = shown.stay > 0;
                         self.chat.undoing.insert(by, shown);
                         match which {
@@ -355,7 +357,7 @@ impl Hands<'_> {
                 } else if !self.jobs.is_empty() {
                     Err("Once is enough.".into())
                 } else {
-                    confirm(self.log, self.chat.undoing.remove(&by), self.set(), self.now).and_then(|back| {
+                    confirm(self.log, self.chat.undoing.remove(&by).filter(|s| s.mine == mine), self.set(), self.now).and_then(|back| {
                         self.put_settings(back.set)?;
                         self.put_moved(by, &back.moved);
                         self.beside.stayed = back.stayed;

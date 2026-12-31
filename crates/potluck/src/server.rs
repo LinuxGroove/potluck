@@ -476,6 +476,7 @@ fn main() {
         shared.kit = cfg.kit.clone();
     }
     app.world_mut().resource_mut::<net::Net>().cheats = cfg.cheats;
+    app.world_mut().resource_mut::<net::Net>().makers = cfg.creation_developers;
     // a held time stands still, and held weather never runs out
     if let Some(t) = cfg.held_time() {
         let mut c = app.world_mut().resource_mut::<render::Clock>();

@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::creatures::{self, Life};
 use super::players::{self, Is, Kept};
 use super::pockets::{self, Moved};
+use super::scope::Scope;
 use super::settings::{Set, Was};
 use crate::blocks::{self, BlockId, AIR};
 use crate::cmdlog::{CommandLog, Person, Undoes, Went};
@@ -153,6 +154,19 @@ pub struct Undo {
 }
 
 impl Undo {
+    /// Whether all it did was to what's a creation maker's here.
+    fn within(&self, s: &Scope) -> bool {
+        self.settings.is_empty()
+            && self.kept.is_empty()
+            && self.doors.is_empty()
+            && self.moved.iter().all(|m| m.thing.as_deref().and_then(crate::items::by_name).is_some_and(|t| s.makes(t)))
+            && self.lives.iter().all(|l| {
+                let (Life::Came(c) | Life::Went(c)) = l;
+                s.made(&c.creation)
+            })
+            && self.back().iter().all(|c| s.holds(c.p, c.p))
+    }
+
     pub fn new(n: Noting, undid: Vec<u64>, beside: &Beside) -> Undo {
         let notes = |all: Vec<(IVec3, Note)>| all.into_iter().map(|(p, n)| (p.to_array(), n)).collect();
         let mut out = Undo { undid, settings: beside.settings.clone(), moved: beside.moved.clone(), kept: beside.kept.clone(), lives: beside.lives.clone(), doors: beside.doors.clone(), held: notes(n.held), left: notes(n.left), ..default() };
@@ -484,6 +498,8 @@ pub struct Shown {
     at: f64,
     /// How much has changed since, and stays.
     pub stay: u32,
+    /// It was shown to someone as their creation's.
+    pub mine: bool,
 }
 
 /// How things are now, for `show` to say what an undo would do.
@@ -499,15 +515,21 @@ pub struct Now<'a> {
     pub bars: &'a dyn Fn(&str) -> Option<String>,
     /// Whoever asks owns the world, or is staff.
     pub owns: bool,
+    /// Only what this one did, by number in the log, to what's their
+    /// creation's: they're here only as its maker.
+    pub mine: Option<(Option<u32>, &'a Scope)>,
 }
 
 /// Finds what to undo and says what that would do.
-pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands, bars, owns }: Now, which: Which, now: f64) -> Result<(Shown, String), String> {
+pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands, bars, owns, mine }: Now, which: Which, now: f64) -> Result<(Shown, String), String> {
     let mut all = log.undos();
     all.retain(|u| match &which {
         Which::One { id, .. } => u.id == *id,
         _ => !u.undone && !u.is_undo,
     });
+    if let Some((n, _)) = mine {
+        all.retain(|u| Some(u.by) == n);
+    }
     let menu = matches!(which, Which::One { menu: true, .. });
     let force = match &which {
         Which::Confirm(_) => false,
@@ -543,6 +565,9 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     let (mut then_set, mut moved, mut kept, mut lives, mut doors) = (set, vec![], vec![], vec![], vec![]);
     for id in &ids {
         let undo = log.undo(*id)?;
+        if mine.is_some_and(|(_, s)| !undo.within(s)) {
+            return Err(format!("Command {id} did more than is your creation's here now, so only an op can undo it."));
+        }
         stay += then_set.back(&undo.settings, force).len() as u32;
         moved.extend(undo.moved.iter().rev().cloned());
         kept.extend(undo.kept.iter().rev().cloned());
@@ -601,7 +626,7 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     if !menu {
         text += " /undo confirm does it.";
     }
-    Ok((Shown { ids, force, at: now, stay }, text))
+    Ok((Shown { ids, force, at: now, stay, mine: mine.is_some() }, text))
 }
 
 /// What someone said yes to.

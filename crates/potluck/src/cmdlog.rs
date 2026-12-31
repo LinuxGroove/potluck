@@ -64,7 +64,7 @@ struct Entry {
     /// Who, as a number in `people.json`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     by: Option<u32>,
-    /// `chat`, `console` or `ai`.
+    /// `chat`, `console`, `ai`, `staff` or `creation`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     via: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -466,6 +466,8 @@ impl Book {
 
 /// How a command came when it's by a Potluck developer's powers.
 pub const STAFF: &str = "staff";
+/// `via` for what someone did as the maker of a creation that runs here.
+pub const MAKER: &str = "creation";
 
 /// The world's command log. Clones share it.
 #[derive(Resource, Clone)]
@@ -615,6 +617,11 @@ impl CommandLog {
     /// Everyone by that name, or that handle, by their numbers.
     pub fn called(&self, name: &str) -> Vec<u32> {
         self.book.lock().unwrap().people.called(name)
+    }
+
+    /// Someone's number here, if they've one yet.
+    pub fn number_of(&self, p: &Person) -> Option<u32> {
+        self.book.lock().unwrap().people.people.iter().find(|k| k.key == p.key).map(|k| k.n)
     }
 
     /// Looks through it on another thread: lines to show, newest first.
@@ -1050,6 +1057,7 @@ impl Shown {
 fn via(e: &Entry) -> String {
     match e.via.as_str() {
         STAFF => "as a Potluck developer".to_string(),
+        MAKER => "as the maker of a creation here".to_string(),
         "" => "from chat".into(),
         v => format!("from {v}"),
     }

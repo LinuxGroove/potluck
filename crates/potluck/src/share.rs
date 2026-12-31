@@ -968,6 +968,29 @@ impl MarketLink {
     }
 }
 
+/// Asks the market which of these codes whoever this pass is for made, for a
+/// world they came to (`/api/pass/owns`). An older market, or none, says
+/// nothing, and then nobody has more than anyone.
+pub fn who_made(market: &str, pass: &str, mut codes: Vec<String>) -> std::sync::mpsc::Receiver<Vec<String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    codes = codes.iter().map(|c| clean_code(c)).filter(|c| !c.is_empty()).collect();
+    codes.sort();
+    codes.dedup();
+    codes.truncate(200);
+    if market.is_empty() || codes.is_empty() {
+        return rx;
+    }
+    let (link, body) = (MarketLink::new(market, ""), json!({ "pass": pass, "codes": codes }));
+    std::thread::spawn(move || {
+        if let Ok(v) = link.ctx.market.call("POST", "/api/pass/owns", None, "", Some(&body)) {
+            let own = v["owns"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).map(clean_code);
+            // only what was asked about
+            let _ = tx.send(own.filter(|c| codes.contains(c)).collect());
+        }
+    });
+    rx
+}
+
 /// A small file by its address, or nothing.
 pub(crate) fn fetch_bytes(url: &str, most: u64) -> Option<Vec<u8>> {
     let mut r = agent(20).get(url).call().ok()?;

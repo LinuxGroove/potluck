@@ -30,6 +30,7 @@ pub mod creatures;
 pub mod execute;
 pub mod players;
 pub mod pockets;
+pub mod scope;
 pub mod settings;
 pub mod undo;
 
@@ -213,6 +214,10 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
     fn ops(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about).needs(Gate::World).cheat()
     }
+    // for a creation's own maker too, on what's its own (`scope`)
+    fn made(name: &'static str, about: &'static str) -> Node<Does> {
+        word(name).about(about).needs(Gate::Maker).cheat()
+    }
     // one op can't make more, so a bad one stays one
     fn owner(name: &'static str, about: &'static str) -> Node<Does> {
         word(name).about(about).needs(Gate::Owner).cheat()
@@ -263,9 +268,9 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         word("help").about("every command you may use, or more about one").or(&["?"]).runs((|_| Command::Help) as Does).then(end("COMMAND", Text, |a| Command::HelpOf(a.text("COMMAND")))),
         owner("op", "makes them an op until they leave; only the world's owner can").then(end("NAME", Player, |a| Command::Op(a.text("NAME")))),
         owner("deop", "makes them not an op; only the world's owner can").then(end("NAME", Player, |a| Command::Deop(a.text("NAME")))),
-        ops("give", "puts N of an item in their pockets").then(arg("NAME", Players).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
+        made("give", "puts N of an item in their pockets").then(arg("NAME", Players).then(end("ITEM", Item, give).then(end("N", COUNT, give)))),
         ops("kit", "gives them (or you) the world's starting kit").runs(|a| Command::Kit(a.text("NAME"))).then(end("NAME", Players, |a| Command::Kit(a.text("NAME")))),
-        ops("clear", "empties their pockets, or yours; or takes only ITEM, or N of it")
+        made("clear", "empties their pockets, or yours; or takes only ITEM, or N of it")
             .runs(clear)
             .then(end("NAME", Players, clear).then(end("ITEM", Item, clear).then(end("N", COUNT, clear)))),
         ops("xp", "how much XP they have; give or take some, or set it")
@@ -282,8 +287,8 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(end("NAME", Players, spawnpoint)
                 .then(word("reset").about("by their bed, or at the start, again").runs(|a| Command::Spawnpoint { name: a.text("NAME"), at: None }))
                 .then(end("X Y Z", Spot, spawnpoint))),
-        ops("summon", "brings a creature here, or to a place; it stays with the world").then(end("CREATURE", Kind::Creature, summon).then(end("X Y Z", Spot, summon))),
-        ops("kill", "takes creatures away, or a player's health; you, when you name nobody").runs(kill).then(end("NAME", Entities, kill)),
+        made("summon", "brings a creature here, or to a place; it stays with the world").then(end("CREATURE", Kind::Creature, summon).then(end("X Y Z", Spot, summon))),
+        made("kill", "takes creatures away, or a player's health; you, when you name nobody").runs(kill).then(end("NAME", Entities, kill)),
         // where someone is isn't the game's to change, so not a cheat
         runs_it("kick", "sends them out of this world; they can come back")
             .then(end("NAME", Players, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }).then(end("WHY", Text, |a| Command::Kick { name: a.text("NAME"), why: a.text("WHY") }))),
@@ -296,15 +301,15 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(word("remove").then(end("HANDLE", Text, |a| Command::Allow { who: a.text("HANDLE"), on: false })))
             .then(end("HANDLE", Text, |a| Command::Allow { who: a.text("HANDLE"), on: true })),
         runs_it("say", "says it to everyone here, in chat").then(end("words", Text, |a| Command::Say(a.text("words")))),
-        runs_it("tellraw", "puts it in their chat alone").then(arg("NAME", Players).then(end("words", Text, |a| Command::Tellraw { name: a.text("NAME"), words: a.text("words") }))),
-        runs_it("title", "puts it big across their screen").then(arg("NAME", Players).then(end("words", Text, |a| Command::Title { name: a.text("NAME"), words: a.text("words") }))),
-        runs_it("playsound", "plays them a sound, or yourself")
+        word("tellraw").about("puts it in their chat alone").needs(Gate::Maker).then(arg("NAME", Players).then(end("words", Text, |a| Command::Tellraw { name: a.text("NAME"), words: a.text("words") }))),
+        word("title").about("puts it big across their screen").needs(Gate::Maker).then(arg("NAME", Players).then(end("words", Text, |a| Command::Title { name: a.text("NAME"), words: a.text("words") }))),
+        word("playsound").about("plays them a sound, or yourself").needs(Gate::Maker)
             .then(end("SOUND", Kind::Named { all: SOUNDS.as_slice(), what: "one of the game's sounds" }, playsound).then(end("NAME", Players, playsound))),
         word("send").needs(Gate::World).about("sends them through that world's portal").then(arg("NAME", Players).then(end("WORLD", Text, |a| Command::Send { name: a.text("NAME"), world: a.text("WORLD") }))),
         execute(),
-        ops("setblock", "puts a block there")
+        made("setblock", "puts a block there")
             .then(arg("X Y Z", Spot).then(end("BLOCK", Kind::Block, |a| set(a, Fill::All)).then(word("keep").about("only if nothing's there").runs(|a| set(a, Fill::Keep))))),
-        ops("fill", "fills the box between two places, up to 32,768 blocks").then(
+        made("fill", "fills the box between two places, up to 32,768 blocks").then(
             arg("X Y Z", Spot).then(
                 arg("X2 Y2 Z2", Spot).then(
                     end("BLOCK", Kind::Block, |a| set(a, Fill::All))
@@ -315,7 +320,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
                 ),
             ),
         ),
-        ops("clone", "copies the box between two places, up to 32,768 blocks, to a third: its lowest corner").then(
+        made("clone", "copies the box between two places, up to 32,768 blocks, to a third: its lowest corner").then(
             arg("X Y Z", Spot).then(
                 arg("X2 Y2 Z2", Spot).then(
                     end("X3 Y3 Z3", Spot, |a| copy(a, false, false))
@@ -328,7 +333,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .runs((|_| Command::Setting { name: None, to: None }) as Does)
             .then(end("RULE", RULES, rule).then(end("on|off", ON_OFF, rule))),
         ops("difficulty", "how dangerous the world is, or sets it").runs(danger).then(end("LEVEL", DANGERS, danger)),
-        ops("undo", "says what putting back what a command changed would do; confirm then does it")
+        made("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
             .then(word("confirm").runs((|_| Command::Undo(undo::Which::Confirm(None))) as Does).then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| Command::Undo(undo::Which::Confirm(a.whole("ID").map(|n| n as u64)))).about("only if that's the one it last told you of")))
             .then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| back(a, false)).about("by its number in /log").then(menu(false)).then(word("force").runs((|a| back(a, true)) as Does).then(menu(true))))
@@ -535,6 +540,8 @@ pub struct Words<'a> {
     pub owner: bool,
     /// The market says they're a Potluck developer.
     pub staff: bool,
+    /// They made a creation that runs here.
+    pub maker: bool,
     /// The world has cheats.
     pub cheats: bool,
     /// The kinds of creature here, as they're typed.
@@ -547,6 +554,7 @@ impl Env for Words<'_> {
     fn may(&self, gate: Gate) -> bool {
         match gate {
             Gate::Everyone => true,
+            Gate::Maker => self.op || self.maker,
             Gate::World => self.op,
             Gate::Owner => self.owner,
             Gate::Staff => self.staff,
@@ -593,7 +601,7 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 
 /// The commands a player may type, and what each does, for `/help`.
 pub fn help(op: bool, owner: bool) -> Vec<Help> {
-    TREE.help(&Words { players: &[], op, owner, staff: false, cheats: true, creatures: &[], everyone: false })
+    TREE.help(&Words { players: &[], op, owner, staff: false, maker: false, cheats: true, creatures: &[], everyone: false })
 }
 
 /// Every command there is, for the website's field guide.
@@ -621,6 +629,9 @@ pub enum Do {
     /// would do (PROTOCOL 100).
     Log(crate::cmdlog::Page),
     Undo(crate::logpage::Would),
+    /// The creations running here that this player made, by id: their
+    /// commands are theirs to use (PROTOCOL 101).
+    Makes(Vec<String>),
     /// A Potluck developer's powers here are on, or off (PROTOCOL 95).
     Staff(bool),
     /// Where this player wakes after a fall, by a command; None is by their
@@ -670,7 +681,7 @@ pub fn kept_line(survival: bool) -> &'static str {
 /// What a command's words are for the party alone: they go through the
 /// market, so this world's host never gets them.
 pub fn party(text: &str) -> Option<String> {
-    let w = Words { players: &[], op: false, owner: false, staff: false, cheats: true, creatures: &[], everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false };
     match read(text, &w) {
         Some(Ok(Command::Party(words))) => Some(words),
         _ => None,
@@ -683,13 +694,13 @@ pub const VOUCH_AGAIN: f64 = 15.0 * 60.0;
 
 /// Whether this needs the market's word that a Potluck developer typed it.
 pub fn asks_for_staff(text: &str) -> bool {
-    let w = Words { players: &[], op: false, owner: false, staff: true, cheats: true, creatures: &[], everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: true, maker: false, cheats: true, creatures: &[], everyone: false };
     matches!(read(text, &w), Some(Ok(Command::Staff(Some(_)))))
 }
 
 /// Whether the answer to this may be a trip this game takes.
 pub fn asks_to_go(text: &str) -> bool {
-    let w = Words { players: &[], op: true, owner: false, staff: false, cheats: true, creatures: &[], everyone: false };
+    let w = Words { players: &[], op: true, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false };
     matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
 }
 
@@ -712,6 +723,10 @@ pub fn own(what: Do, mut h: Here) {
         // `chat::acts` has the menus
         Do::Log(page) => h.chat.page = Some(page),
         Do::Undo(w) => h.chat.would = Some(w),
+        Do::Makes(ids) => {
+            h.chat.makes = ids;
+            h.chat.kinds_at = 0.0;
+        }
         Do::Staff(on) => {
             h.chat.staff = on;
             h.chat.vouch_at = h.now + VOUCH_AGAIN;
@@ -799,6 +814,9 @@ pub struct Player {
     /// now), and one who is: every command there is, until it runs out.
     pub vouched: bool,
     pub staff: bool,
+    /// What's theirs here by a creation of their own; None for ops, who
+    /// have more, and for whoever made nothing that runs here.
+    pub scope: Option<scope::Scope>,
     /// An AI player, and what it last said it's doing.
     pub ai: Option<String>,
     /// Playing survival.
@@ -844,6 +862,14 @@ pub struct Asked<'a> {
     pub now: f64,
 }
 
+impl<'a> Asked<'a> {
+    /// What whoever typed it is held to, if they're here only as a
+    /// creation's maker.
+    pub fn scope(&self) -> Option<&'a scope::Scope> {
+        self.here.iter().find(|p| p.id == self.who.id && !p.may_run())?.scope.as_ref()
+    }
+}
+
 /// What the host does with a command a player sent.
 #[derive(Debug)]
 pub enum Answer {
@@ -858,8 +884,9 @@ pub enum Answer {
     Blocks { by: u32, job: undo::Job },
     /// One of the world's settings: says it, or sets it.
     Setting { by: u32, name: Option<&'static str>, to: Option<&'static str> },
-    /// What `/undo` would do, or do it. `host`: they own the world, or are staff.
-    Undo { by: u32, which: undo::Which, host: bool },
+    /// What `/undo` would do, or do it. `host`: they own the world, or are
+    /// staff. `mine`: only their own, on what their creation made.
+    Undo { by: u32, which: undo::Which, host: bool, mine: bool },
     /// What's in the command log, for them.
     Log { who: u32, find: crate::cmdlog::Look },
     /// A Potluck developer's powers begin or end.
@@ -1014,7 +1041,7 @@ pub fn hear(ask: &Asked) -> Option<Heard> {
     let own = ask.here.iter().find(|p| p.id == ask.who.id);
     let (op, staff) = (own.is_some_and(Player::may_run), own.is_some_and(|p| p.staff));
     let vouched = staff || own.is_some_and(|p| p.vouched);
-    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: staff || ask.owner == Some(ask.who.id), staff: vouched, cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true })? {
+    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true })? {
         Ok(r) => r,
         Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() } }),
     };
@@ -1043,6 +1070,15 @@ pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
 
 /// What the host does about a command it has read, or why not.
 pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<Answer>, String> {
+    let out = decided(chat, ask, run, cmd)?;
+    // a creation's maker, who's no op: only what's their creation's
+    if let Some(s) = ask.scope() {
+        out.iter().try_for_each(|a| s.lets(a, &ask))?;
+    }
+    Ok(out)
+}
+
+fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<Answer>, String> {
     let Asked { who, here, owner, chat: allowed, now, .. } = ask;
     let own = here.iter().find(|p| p.id == who.id);
     let op = own.is_some_and(Player::may_run);
@@ -1175,9 +1211,9 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
             may_go(&Goal::Spot, own.trips.0, own.trips.1, false, 0.0)?;
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
-        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, creatures: &[], everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
         Command::HelpOf(name) => {
-            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), cheats: true, creatures: &[], everyone: false };
+            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false };
             let name = name.trim().trim_start_matches('/').to_lowercase();
             let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
             if lines.is_empty() {
@@ -1216,7 +1252,7 @@ pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Ve
         Command::Setting { name, to } => Ok(vec![Answer::Setting { by: who.id, name, to }]),
         Command::Undo(undo::Which::By { name, .. }) if name.is_empty() => Err("Say whose: /undo by=NAME since=1h.".into()),
         Command::Undo(undo::Which::By { since: Some(-1), .. }) => Err("since: expected a time like 30m, 2h or 3d.".into()),
-        Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which, host: owns }]),
+        Command::Undo(which) => Ok(vec![Answer::Undo { by: who.id, which, host: owns, mine: own.is_some_and(|p| p.scope.is_some()) }]),
         Command::Log(find) => {
             if find.near.is_some() {
                 run.asks_from_here()?;

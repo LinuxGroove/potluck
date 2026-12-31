@@ -7366,7 +7366,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
 fn slash_commands_read_what_players_type() {
     use crate::commands::{Command, Coord};
     let names: Vec<String> = ["Ken", "Ken V", "Kaden", "Bo", "bo"].map(String::from).to_vec();
-    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, staff: true, cheats: true, creatures: &[], everyone });
+    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone });
     let ok = |t: &str| parse(t, false).unwrap().unwrap();
     let err = |t: &str| parse(t, true).unwrap().unwrap_err().to_string();
     assert!(parse("hello / goodbye", false).is_none(), "a line, not a command");
@@ -8648,7 +8648,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     assert!(go(&mut v, vec![Job::fill(mid, mid, looks, How::All, false)], vec![]).starts_with("Nothing changed"));
     assert_eq!(v.at(mid), looks);
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
-    let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
+    let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { mine: None, has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
     let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
@@ -13562,15 +13562,15 @@ fn base_goals_chain_up_without_loops() {
 fn give_and_fly_parse_complete_and_check_who_may() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, host, picked, read, tab, Answer, Command, Player, Tab, Words};
-    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, staff: true, cheats: true, creatures: &[], everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true });
     assert_eq!(parse("/give ken Stone 5"), Some(Ok(Command::Give { to: "Ken".into(), item: "Stone".into(), n: 5 })));
     assert!(matches!(parse("/give"), Some(Err(_))));
     assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
     assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "Drew".into(), on: Some(false) })));
     assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
     let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, staff: true, cheats: true, creatures: &[], everyone: true };
-    let plain = Words { players: &names, op: false, owner: false, staff: false, cheats: true, creatures: &[], everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: true };
     // tab: one way finishes, many open the selector, ops' commands stay hidden
     assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
     assert_eq!(tab("/gi", &plain), Tab::Nothing);
@@ -13618,7 +13618,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, clock_of, host, read, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
     use crate::sky::{Kind, Season};
-    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, staff: true, cheats: true, creatures: &[], everyone: true });
+    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true });
     assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
     assert!(matches!(parse("/time"), Some(Err(_))));
     assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather { .. }))));
@@ -13657,8 +13657,8 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert!(ask(2, "Drew", "/season query").is_err());
     // tab
     let names = vec!["Ken".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, staff: true, cheats: true, creatures: &[], everyone: true };
-    let plain = Words { players: &names, op: false, owner: false, staff: false, cheats: true, creatures: &[], everyone: true };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: true };
     assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
     assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
     assert_eq!(candidates("/season set w", &ops).1, ["winter"]);
@@ -16436,6 +16436,173 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
         assert!(refused.starts_with("Only "), "{l}: {refused}");
         assert!(!said(1, "Ken", &l).is_err_and(|e| e.starts_with("Only ") || e.contains("expected")), "{l} is a real line, for an op");
     }
+}
+
+/// The commands a creation's maker has. One more needs `Scope::lets` to say
+/// what of it is theirs, and a word in the field guide (`commands_page`).
+#[test]
+fn a_creations_maker_has_these_commands_and_no_more() {
+    let mut has: Vec<&str> = crate::commands::list().into_iter().filter(|c| c.maker).map(|c| c.name).collect();
+    has.sort();
+    assert_eq!(has, ["clear", "clone", "fill", "give", "kill", "playsound", "setblock", "summon", "tellraw", "title", "undo"]);
+}
+
+/// A creation's maker, by the market's word, may bring, take away and give
+/// what's their creation's and change what's in its areas, and nothing else.
+#[test]
+fn a_creations_maker_has_commands_for_whats_theirs_alone() {
+    use crate::arena::{Area, Rule};
+    use crate::hosting::{now, Rules};
+    use crate::net::{self, Event, Msg, Net};
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    use std::io::{Read, Write};
+    home();
+    // a market that says ada made the Woolly, and bo made something nobody asked of
+    let market = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", market.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in market.incoming() {
+            let mut c = c.unwrap();
+            let (mut got, mut buf) = (String::new(), [0; 4096]);
+            while !got.contains("codes") || !got.trim_end().ends_with('}') {
+                let n = c.read(&mut buf).unwrap();
+                got += &String::from_utf8_lossy(&buf[..n]);
+            }
+            assert!(got.starts_with("POST /api/pass/owns"), "{got}");
+            let pass = got.split("\"pass\":\"").nth(1).unwrap().split('.').next().unwrap();
+            let who = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(pass).unwrap();
+            let body = if String::from_utf8_lossy(&who).contains("\"ada\"") { r#"{"owns":["WXXXXX","SXXXXX"]}"# } else { r#"{"owns":["ZZZZZZ"]}"# };
+            write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let here = "world.example.org";
+    let pass = |handle: &str| {
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let text = serde_json::json!({ "handle": handle, "name": handle, "aud": here, "exp": now() + 300 }).to_string();
+        format!("{}.{}", b64.encode(&text), b64.encode(key.sign(text.as_bytes()).to_bytes()))
+    };
+    let rules = Rules { max_players: 8, address: here.into(), market: address, market_key: Some(base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes())), ..Default::default() };
+    // a pass for nowhere, somebody else's or a younger player's is never sent on
+    assert!(rules.pass_of(&pass("ada"), Some("ada")).is_some() && rules.pass_of(&pass("ada"), Some("bo")).is_none() && rules.pass_of(&pass("ada"), None).is_none());
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<Library>().list.get_mut("woolly").unwrap().code = Some("WXX-XXX".into());
+    app.world_mut().resource_mut::<Library>().list.get_mut("storage").unwrap().code = Some("SXXXXX".into());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules }).unwrap();
+    type Line = (std::sync::mpsc::Sender<Vec<u8>>, std::sync::mpsc::Receiver<transport::Wire>);
+    let join = |handle: &str| -> Line {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: handle.into(), protocol: net::PROTOCOL, pass: Some(pass(handle)), young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        (to, rx)
+    };
+    fn until<T>(app: &mut App, l: &Line, what: &str, fits: impl Fn(Event) -> Option<T>) -> T {
+        let t = Instant::now();
+        let mut heard = vec![];
+        while t.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            for e in l.1.try_iter().filter_map(net::decode) {
+                if let Event::Msg(_, Msg::Toast(t)) = &e {
+                    heard.push(t.clone());
+                }
+                if let Some(got) = fits(e) {
+                    return got;
+                }
+            }
+        }
+        panic!("never heard: {what}, but {heard:?}");
+    }
+    let welcome = |e| if let Event::Msg(_, Msg::Welcome { id, .. }) = e { Some(id) } else { None };
+    let toast = |has: &'static str| move |e| if let Event::Msg(_, Msg::Toast(t)) = e { t.contains(has).then_some(t) } else { None };
+    let makes = |e| if let Event::Msg(_, Msg::Do(crate::commands::Do::Makes(ids))) = e { Some(ids) } else { None };
+    let says = |l: &Line, line: &str| l.0.send(net::frame_msg(&Msg::Command(line.into(), 0.0))).unwrap();
+    let (ada, bo) = (join("ada"), join("bo"));
+    let ada_id = until(&mut app, &ada, "ada's welcome", welcome);
+    until(&mut app, &bo, "bo's welcome", welcome);
+    let mut own = until(&mut app, &ada, "the market's word", makes);
+    own.sort();
+    assert_eq!(own, ["storage", "woolly"]);
+    says(&bo, "/summon woolly 200 60 200");
+    until(&mut app, &bo, "bo made nothing here", toast("Only ops"));
+
+    // creatures: only the Woolly's, however they're asked for
+    says(&ada, "/summon woolly 200 60 200");
+    until(&mut app, &ada, "a woolly", toast("Summoned a Woolly"));
+    says(&ada, "/summon duck 200 60 200");
+    until(&mut app, &ada, "not a duck", toast("no creature called"));
+    let count = |app: &App, own: bool| app.world().resource::<Herd>().bodies.values().filter(|b| (b.creation == "woolly") == own).count();
+    let (mine, others) = (count(&app, true), count(&app, false));
+    assert!(mine > 0 && others > 0);
+    says(&ada, "/kill @e[type=!player]");
+    until(&mut app, &ada, "only woollies went", toast("Done for all"));
+    assert_eq!(count(&app, false), others, "nobody else's");
+    says(&ada, "/kill bo");
+    until(&mut app, &ada, "no players", toast("your creation's own creatures"));
+
+    // blocks: only inside its own areas, with nobody else's in the way
+    let area = |key: &str, min: [i32; 3], max: [i32; 3]| Area { key: key.into(), min: IVec3::from_array(min), max: IVec3::from_array(max), rule: Rule::All, players: None, breaks: Default::default(), pvp: false };
+    {
+        let mut v = app.world_mut().resource_mut::<Voxels>();
+        v.arena.put(area("woolly/pen", [200, 100, 200], [220, 110, 220])).unwrap();
+        v.arena.put(area("duck/pond", [215, 100, 215], [218, 104, 218])).unwrap();
+    }
+    let at = |app: &App, x, y, z| app.world().resource::<Voxels>().at(IVec3::new(x, y, z));
+    says(&ada, "/fill 201 101 201 203 101 203 Stone");
+    until(&mut app, &ada, "a floor", toast("9 blocks"));
+    assert_ne!(at(&app, 201, 101, 201), crate::blocks::AIR);
+    for line in ["/setblock 199 101 201 Stone", "/fill 210 100 210 219 105 219 Stone", "/clone 201 101 201 203 101 203 230 101 201"] {
+        says(&ada, line);
+        until(&mut app, &ada, line, toast("inside one of your creation's areas"));
+    }
+    // undoing: their own, and only while it's still theirs
+    says(&ada, "/undo last force");
+    until(&mut app, &ada, "never by force", toast("isn't yours to put back"));
+    says(&ada, "/undo last");
+    until(&mut app, &ada, "what it would do", toast("/undo confirm"));
+    says(&ada, "/undo confirm");
+    until(&mut app, &ada, "it's back", toast("ack"));
+    assert_eq!(at(&app, 201, 101, 201), crate::blocks::AIR);
+
+    // things: nothing that isn't its own; words: only to those inside
+    says(&ada, "/give ada Stone 5");
+    until(&mut app, &ada, "not the game's own", toast("isn't your creation's"));
+    app.world().resource::<Scripts>().shared.lock().unwrap().pockets.entry(ada_id).or_default().survival = true;
+    says(&ada, "/give ada Dispenser 2");
+    until(&mut app, &ada, "its own", toast("2 Dispenser"));
+    says(&ada, "/give bo Dispenser");
+    until(&mut app, &ada, "bo's elsewhere", toast("isn't in one of your creation's areas"));
+    says(&ada, "/clear ada");
+    until(&mut app, &ada, "not everything", toast("Say which"));
+    says(&ada, "/title bo hello");
+    until(&mut app, &ada, "bo's elsewhere", toast("isn't in one of your creation's areas"));
+    // no faster than anyone may
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(10_100) {
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for line in ["/time set noon", "/op ada", "/gamemode creative bo", "/tp bo 1 80 1", "/log", "/kick bo", "/say hi", "/execute as @a run fly"] {
+        says(&ada, line);
+        until(&mut app, &ada, line, toast("Only"));
+    }
+    // the log says how they came by it
+    let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
+    let found = log.look(crate::cmdlog::Find { command: Some("fill".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
+    assert!(!found.is_empty());
+
+    // the owner says no: it's gone at once
+    app.world_mut().resource_mut::<Net>().makers = false;
+    assert!(until(&mut app, &ada, "nothing's theirs", makes).is_empty());
+    says(&ada, "/summon woolly 200 60 200");
+    until(&mut app, &ada, "like anyone", toast("Only ops"));
 }
 
 /// A Potluck developer's powers come from the market's word for this very

@@ -210,6 +210,12 @@ impl Scripts {
         all
     }
 
+    /// Those of `kind_names` that these creations make.
+    pub fn kind_names_of(&self, creations: &[String]) -> Vec<String> {
+        let own: Vec<(String, String)> = self.kinds().filter(|(c, _)| creations.iter().any(|o| o == c)).map(|(c, k)| (c.to_string(), k.name.clone())).collect();
+        self.kind_names().into_iter().filter(|n| own.iter().any(|(c, k)| is(&plain(n), c, k))).collect()
+    }
+
     /// The kind of creature this names, and whose it is.
     fn kind_of(&self, name: &str) -> Result<(String, KindDef), String> {
         let mut found = self.kinds().filter(|(c, k)| is(name, c, &k.name));
