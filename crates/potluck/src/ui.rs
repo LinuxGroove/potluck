@@ -118,6 +118,11 @@ pub enum Screen {
     Unpublish(String),
     /// Putting the version before the newest back on the market.
     GoBack(String),
+    /// The command log, one command in it, and whether to undo that
+    /// (`logpage`).
+    CommandLog,
+    LogEntry(u64),
+    LogUndo,
     /// A draft for the player's friends to try.
     TestDraft(String),
     /// A maker the player follows, by handle.
@@ -553,6 +558,8 @@ pub enum Act {
     DraftOut(String),
     DraftEnd(String),
     OpenGoBack(String),
+    /// The command log page's.
+    Log(crate::logpage::Ask),
     OpenDraft(String),
     OpenUndo(String),
     GoBackDo(String),
@@ -847,6 +854,7 @@ pub struct Focus {
     pub touch: TouchList,
     /// What Arrange the HUD is changing (`arrange`).
     pub arrange: crate::arrange::State,
+    pub log: crate::logpage::State,
     pub screen: Screen,
     /// The creation's own screen that's open (`Screen::Own`), and where its
     /// buttons are.
@@ -1109,6 +1117,7 @@ impl Default for Focus {
         Self {
             touch: TouchList::default(),
             arrange: Default::default(),
+            log: Default::default(),
             seat: None,
             stands: None,
             numbers: None,
@@ -1857,6 +1866,8 @@ pub struct WorldInfo {
     /// One of a server of many worlds: its portals as this player sees them,
     /// whether this is the Lobby, and whether there's a way back to it.
     pub portals: Option<(Vec<crate::portals::View>, bool, bool)>,
+    /// This player runs it: the host, or an op.
+    pub ops: bool,
     /// This world has no map, minimap or waypoints (a Lobby's).
     pub no_map: bool,
     /// Potluck's parts a game took off the screen or drew its own way
@@ -2039,6 +2050,9 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             v.push(go("This world", Act::OpenThisWorld, focus.shared.as_ref().map(|_| "shared".to_string()).unwrap_or_default()));
             if focus.account.as_ref().is_some_and(|a| a.tester) {
                 v.push(button("Send feedback", Act::OpenFeedback));
+            }
+            if info.ops {
+                v.push(button("Command log", Act::Log(crate::logpage::Ask::Look)));
             }
             v.push(button("Settings", Act::OpenSettings));
             v.push(button("Leave this world", Act::Leave));
@@ -3402,6 +3416,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
         Screen::Offer(code) => crate::arcade::offer_page(focus, code),
         Screen::Numbers(code) => crate::numbers::page(focus, code),
         Screen::Film => crate::film::page(focus, settings, info),
+        Screen::CommandLog | Screen::LogEntry(_) | Screen::LogUndo => crate::logpage::items(focus),
         Screen::Crew => crate::film::crew_page(focus, info),
         Screen::Get => crate::shop::page(focus, settings),
         Screen::Shooting => (String::new(), vec![]),

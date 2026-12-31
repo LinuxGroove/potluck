@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 99;
+pub const PROTOCOL: u32 = 100;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -1288,6 +1288,7 @@ pub fn host_net(
         info.quiet = false;
     }
     info.portals = net.portals().cloned();
+    info.ops = matches!(&net.role, Role::Client(c) if c.op) || !matches!(&net.role, Role::Client(_));
     info.no_map = matches!(&net.role, Role::Client(c) if c.no_map) || me.as_ref().is_some_and(|m| m.map_hidden());
     if !info.joined {
         // alone or hosting, what you wear is what creations say

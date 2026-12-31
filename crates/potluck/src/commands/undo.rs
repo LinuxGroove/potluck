@@ -458,7 +458,8 @@ pub enum Which {
     Confirm,
     /// The newest that isn't an undo and hasn't been undone.
     Last { force: bool },
-    One { id: u64, force: bool },
+    /// `menu`: asked from the command log's page, and shown there.
+    One { id: u64, force: bool, menu: bool },
     /// Everything by someone, since some seconds ago.
     By { name: String, since: Option<i64>, force: bool },
 }
@@ -469,6 +470,8 @@ pub struct Shown {
     ids: Vec<u64>,
     force: bool,
     at: f64,
+    /// How much has changed since, and stays.
+    pub stay: u32,
 }
 
 /// How things are now, for `show` to say what an undo would do.
@@ -493,13 +496,14 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
         Which::One { id, .. } => u.id == *id,
         _ => !u.undone && !u.is_undo,
     });
+    let menu = matches!(which, Which::One { menu: true, .. });
     let force = match &which {
         Which::Confirm => false,
         Which::Last { force } => {
             all.truncate(1);
             *force
         }
-        Which::One { id, force } => {
+        Which::One { id, force, .. } => {
             match all.first() {
                 None => return Err(format!("There's nothing to put back for command {id}. Only what commands do to blocks, players' pockets, XP, effects and spawn points, modes, flying, ops and bans, creatures, the time, the weather, the season, the rules and the difficulty can be undone, for {} days.", crate::cmdlog::KEEP_UNDO_DAYS)),
                 Some(Undoes { undone: true, .. }) => return Err(format!("Command {id} is undone already.")),
@@ -573,13 +577,15 @@ pub fn show(log: &CommandLog, v: &Voxels, set: Set, Now { has, is, stuck, stands
     }
     let mut text = format!("{what} {}.", then.join(", and "));
     if stay > 0 {
-        text += &format!(" {stay} changed since and would stay; add force to put those back too.");
+        text += &format!(" {stay} changed since and would stay{}", if menu { "." } else { "; add force to put those back too." });
     }
     for w in why {
         text += &format!(" {w}");
     }
-    text += " /undo confirm does it.";
-    Ok((Shown { ids, force, at: now }, text))
+    if !menu {
+        text += " /undo confirm does it.";
+    }
+    Ok((Shown { ids, force, at: now, stay }, text))
 }
 
 /// What someone said yes to.

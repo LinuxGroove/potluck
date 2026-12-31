@@ -193,7 +193,7 @@ const SECONDS: Kind = Kind::Whole { min: 1, max: players::MAX_SECONDS, offer: &[
 const POWER: Kind = Kind::Whole { min: 1, max: players::MAX_POWER, offer: &["1", "2", "3", "4"] };
 
 /// What `/log` looks for.
-const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true)]);
+const LOG: Kind = Kind::Filters(&[("by", true), ("command", true), ("since", true), ("near", true), ("failed", false), ("id", true), ("before", true), ("menu", false)]);
 
 /// What `/undo` looks for.
 const UNDO: Kind = Kind::Filters(&[("by", true), ("since", true), ("force", false)]);
@@ -331,7 +331,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         ops("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
             .then(word("confirm").runs(|_| Command::Undo(undo::Which::Confirm)))
-            .then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| back(a, false)).about("by its number in /log").then(word("force").runs(|a| back(a, true))))
+            .then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| back(a, false)).about("by its number in /log").then(menu(false)).then(word("force").runs((|a| back(a, true)) as Does).then(menu(true))))
             .then(end("BY", UNDO, |a| Command::Undo(undo::Which::By {
                 name: a.filter("BY", "by").unwrap_or("").to_string(),
                 // a time that can't be read is told of when it's decided
@@ -389,11 +389,21 @@ fn danger(a: &Args) -> Command {
 }
 
 fn back(a: &Args, force: bool) -> Command {
-    Command::Undo(undo::Which::One { id: a.whole("ID").unwrap_or(0) as u64, force })
+    Command::Undo(undo::Which::One { id: a.whole("ID").unwrap_or(0) as u64, force, menu: false })
 }
 
 fn who(a: &Args) -> Value {
     a.who("NAME").cloned().unwrap_or(Value::Player(String::new()))
+}
+
+/// `/undo ID menu`, as the command log's page asks.
+fn menu(force: bool) -> Node<Does> {
+    let runs: Does = if force { |a| on_page(a, true) } else { |a| on_page(a, false) };
+    word("menu").hidden().runs(runs)
+}
+
+fn on_page(a: &Args, force: bool) -> Command {
+    Command::Undo(undo::Which::One { id: a.whole("ID").unwrap_or(0) as u64, force, menu: true })
 }
 
 /// `/execute` and its steps.
@@ -503,7 +513,7 @@ fn fly(a: &Args) -> Command {
 
 fn log(a: &Args) -> Command {
     let f = |word| a.filter("FILTERS", word).map(str::to_string);
-    Command::Log(crate::cmdlog::Find { by: f("by"), command: f("command"), since: f("since"), near: f("near"), failed: f("failed").is_some(), id: f("id") })
+    Command::Log(crate::cmdlog::Find { by: f("by"), command: f("command"), since: f("since"), near: f("near"), failed: f("failed").is_some(), id: f("id"), before: f("before"), menu: f("menu").is_some() })
 }
 
 fn weather(a: &Args) -> Command {
@@ -607,6 +617,10 @@ pub enum Do {
     Told { by: String, words: String },
     /// Words an op puts across this player's screen (PROTOCOL 94).
     Title(String),
+    /// The command log, for its page, and what an undo asked for from there
+    /// would do (PROTOCOL 100).
+    Log(crate::cmdlog::Page),
+    Undo(crate::logpage::Would),
     /// A Potluck developer's powers here are on, or off (PROTOCOL 95).
     Staff(bool),
     /// Where this player wakes after a fall, by a command; None is by their
@@ -695,6 +709,9 @@ pub fn own(what: Do, mut h: Here) {
             h.me.stage.card = Some(crate::stage::Card { title, color: [255, 255, 255], seconds: 4.0, n, ..Default::default() });
             h.me.stage = std::mem::take(&mut h.me.stage).tidy();
         }
+        // `chat::acts` has the menus
+        Do::Log(page) => h.chat.page = Some(page),
+        Do::Undo(w) => h.chat.would = Some(w),
         Do::Staff(on) => {
             h.chat.staff = on;
             h.chat.vouch_at = h.now + VOUCH_AGAIN;

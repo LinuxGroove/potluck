@@ -7805,7 +7805,7 @@ fn every_command_leaves_an_entry_in_the_log() {
         app.world_mut().run_system_once(crate::chat::run).unwrap();
     }
     let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
-    let look = |f: crate::cmdlog::Find| log.look(f.look(None).unwrap()).recv().unwrap();
+    let look = |f: crate::cmdlog::Find| log.look(f.look(None).unwrap()).recv().unwrap().lines();
     for (i, l) in lines.iter().enumerate() {
         let one = look(crate::cmdlog::Find { id: Some((i + 1).to_string()), ..Default::default() });
         assert_eq!(one[0].0, format!("Command {}", i + 1), "{l}: {one:?}");
@@ -8883,6 +8883,36 @@ fn the_keyboard_on_the_screen_types_with_a_pad() {
     let mut k = Keys::new("x", "", "", 8);
     k.step(-1, 0);
     assert_eq!((k.row, k.col), (1, 9));
+}
+
+#[test]
+fn a_letter_typed_as_chat_opens_isnt_put_after_the_last_line_sent() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::input::Controls;
+    use crate::ui::{Act, Acts, Focus, Screen};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings::default()).insert_resource(crate::player::Me::default()).insert_resource(crate::KnobEdits::default()).init_resource::<crate::waypoints::Travel>();
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    // a line typed and sent, as the last thing chat showed
+    app.world_mut().resource_mut::<Focus>().go(Screen::Chat);
+    app.world_mut().resource_mut::<Focus>().fields.insert("say".into(), "/undo last".into());
+    app.world_mut().run_system_once(crate::chat::fill).unwrap();
+    app.world_mut().resource_mut::<Acts>().0 = vec![Act::Say("/undo last".into())];
+    app.world_mut().run_system_once(crate::chat::acts).unwrap();
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing);
+    // T, and the next frame already has a letter
+    let mut c = Controls::default();
+    c.chat = true;
+    app.insert_resource(c);
+    app.world_mut().run_system_once(crate::chat::keys).unwrap();
+    let mut c = Controls::default();
+    c.typed = "/u".into();
+    app.insert_resource(c);
+    app.world_mut().run_system_once(crate::ui::menu_input).unwrap();
+    assert_eq!(app.world().resource::<Focus>().fields.get("say").map(String::as_str), Some("/u"));
 }
 
 #[test]
@@ -16502,7 +16532,7 @@ fn only_the_markets_word_makes_a_potluck_developer() {
     let net = app.world().resource::<Net>();
     assert!(net.remote_players().iter().all(|p| p.staff.is_none() && p.op == (p.id == bo_id)) && !net.op_of(ada_id));
     let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
-    let found = log.look(crate::cmdlog::Find { command: Some("time".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap();
+    let found = log.look(crate::cmdlog::Find { command: Some("time".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
     assert!(found.iter().any(|(who, _)| who.contains("ada")), "{found:?}");
 }
 
@@ -16622,6 +16652,88 @@ fn ops_send_players_off_and_keep_them_out() {
     until(&mut app, &ada, "Ada's kick", refused);
     until(&mut app, &ada, "the end of Ada's line", |e| matches!(e, Event::Gone(_)).then_some(()));
     assert_eq!(here(&app), ["Drew", "Cy"]);
+}
+
+/// The Command log page: what's been run, one command's details, and undoing
+/// it, all by its buttons, with the host saying what there is.
+#[test]
+fn the_command_log_page_shows_and_undoes() {
+    use crate::logpage::Ask;
+    use crate::ui::{Act, Acts, Focus, Kind, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken Stone".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default()).init_resource::<Acts>().init_resource::<crate::waypoints::Travel>();
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    let press = |app: &mut App, ask: Ask| {
+        app.world_mut().resource_mut::<Acts>().0.push(Act::Log(ask));
+        let t = Instant::now();
+        // it's read on a thread, then shown on the next frame
+        loop {
+            for _ in 0..3 {
+                app.world_mut().run_system_once(crate::chat::acts).unwrap();
+                app.world_mut().run_system_once(crate::chat::run).unwrap();
+            }
+            app.world_mut().run_system_once(crate::chat::acts).unwrap();
+            let f = app.world().resource::<Focus>();
+            if !f.log.waiting && app.world().resource::<crate::chat::Chat>().looking.is_empty() || t.elapsed() > Duration::from_secs(20) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        crate::logpage::items(app.world().resource::<Focus>())
+    };
+    let labels = |items: &[crate::ui::Item]| items.iter().map(|i| i.label.clone()).collect::<Vec<_>>();
+    let fire = |app: &App| app.world().resource::<crate::script::Scripts>().shared.lock().unwrap().rules.fire_spreads;
+    let was = fire(&app);
+    type_command(&mut app, &format!("/gamerule fire_spreads {}", !was));
+    type_command(&mut app, "/time query");
+    type_command(&mut app, "/give Nobody Bread");
+    assert_ne!(fire(&app), was);
+
+    let (title, items) = press(&mut app, Ask::Look);
+    assert_eq!((title.as_str(), &app.world().resource::<Focus>().screen), ("Command log", &Screen::CommandLog));
+    let l = labels(&items);
+    // the newest first: looking is in the log too
+    assert_eq!(l[0], "Ken Stone: /log menu");
+    assert!(l[1].starts_with("Ken Stone: /give Nobody") && matches!(&items[1].kind, Kind::Go(_, s) if s.starts_with("didn't work")), "{l:?}");
+    assert!(l[3].starts_with("Ken Stone: /gamerule"), "{l:?}");
+    // only some of them, by a name with a space in it
+    app.world_mut().resource_mut::<Focus>().fields.insert("log_by".into(), "Ken Stone".into());
+    app.world_mut().resource_mut::<Focus>().fields.insert("log_command".into(), "gamerule".into());
+    let (_, items) = press(&mut app, Ask::Look);
+    let l = labels(&items);
+    assert!(l[0].starts_with("Ken Stone: /gamerule") && !l[1].starts_with("Ken Stone"), "{l:?}");
+    let row = app.world().resource::<Focus>().log.page.rows[0].clone();
+    assert!(row.undo && row.id == 1, "{row:?}");
+    assert_eq!(labels(&press(&mut app, Ask::Older).1)[0], "Nothing like that.");
+    press(&mut app, Ask::Look);
+
+    // one of them, and what undoing it would do
+    let (title, items) = press(&mut app, Ask::Show(1));
+    assert_eq!(title, "Command 1");
+    assert!(labels(&items).contains(&"Undo".to_string()), "{items:?}", items = labels(&items));
+    let (title, items) = press(&mut app, Ask::Undo(1, false));
+    let l = labels(&items);
+    assert_eq!((title.as_str(), l[0].contains("sets fire_spreads to") && !l[0].contains("/undo")), ("Undo command 1?", true), "{l:?}");
+    assert_ne!(fire(&app), was, "nothing's done until they say so");
+    press(&mut app, Ask::Confirm);
+    assert_eq!(fire(&app), was);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::CommandLog);
+    press(&mut app, Ask::Look);
+    let row = app.world().resource::<Focus>().log.page.rows[0].clone();
+    assert!(!row.undo && row.how.starts_with("undone by #"), "{row:?}");
+    // typed in chat, it opens the page
+    app.world_mut().resource_mut::<Focus>().go(Screen::Playing);
+    type_command(&mut app, "/log menu failed");
+    let t = Instant::now();
+    while app.world().resource::<Focus>().screen != Screen::CommandLog && t.elapsed() < Duration::from_secs(20) {
+        app.world_mut().run_system_once(crate::chat::run).unwrap();
+        app.world_mut().run_system_once(crate::chat::acts).unwrap();
+    }
+    assert!(app.world().resource::<Focus>().log.page.rows.iter().all(|r| r.how.starts_with("didn't work")));
 }
 
 /// `/undo` for what ops set about who's here and who may come in: modes,

@@ -338,9 +338,15 @@ impl Hands<'_> {
             Answer::Undo { by, which, host } => {
                 use super::undo::{confirm, show, Now, Which, MAX_WORK};
                 let said = if which != Which::Confirm {
-                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host }, which, self.now).map(|(shown, text)| {
+                    show(self.log, self.voxels, self.set(), Now { has: &|who, thing| self.has(who, thing), is: &|who, what| self.is(who, what), stuck: &|l| self.stuck(l), stands: &|key| self.net.door.stands(key), bars: &|key| self.bars(by, host, key), owns: host }, which.clone(), self.now).map(|(shown, text)| {
+                        let more = shown.stay > 0;
                         self.chat.undoing.insert(by, shown);
-                        self.tell(by, text);
+                        match which {
+                            Which::One { id, menu: true, .. } if by != CONSOLE => {
+                                self.one(Answer::Own { who: by, what: Do::Undo(crate::logpage::Would { id, text, more }) });
+                            }
+                            _ => self.tell(by, text),
+                        }
                     })
                 } else if self.chat.work.len() >= MAX_WORK || self.chat.work.iter().any(|w| !w.undid.is_empty()) {
                     Err("The world's still busy with the last ones: wait a moment.".into())

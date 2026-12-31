@@ -460,6 +460,23 @@ pub fn cases() -> Vec<Case> {
         Case { long: true, name: "make and collect", set: |w| { found(w); go(w, Screen::Discover(true)) } },
         Case { long: true, name: "make and collect, creatures", set: |w| { found(w); focus(w).discover.pages[1] = 1; go(w, Screen::Discover(true)) } },
         Case { long: false, name: "title, with everything", set: |w| { found(w); jam(w); focus(w).friends = Some(friends()); go(w, Screen::Title) } },
+        Case {
+            long: true,
+            name: "the command log",
+            set: |w| {
+                focus(w).log = crate::logpage::sample();
+                go(w, Screen::CommandLog);
+            },
+        },
+        Case { long: false, name: "one command in the log", set: |w| { focus(w).log = crate::logpage::sample(); go(w, Screen::LogEntry(4125)) } },
+        Case {
+            long: false,
+            name: "undoing a command",
+            set: |w| {
+                focus(w).log = crate::logpage::sample();
+                go(w, Screen::LogUndo);
+            },
+        },
         Case { long: false, name: "this world", set: |w| { jam(w); focus(w).this_world = Some("w0".into()); focus(w).status = "Saved.".into(); go(w, Screen::ThisWorld) } },
         Case { long: false, name: "report by code", set: |w| go(w, Screen::ReportCode("K7M2QX4P".into())) },
         Case { long: true, name: "a market game's page", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())) } },

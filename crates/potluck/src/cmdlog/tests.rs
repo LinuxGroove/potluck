@@ -21,7 +21,7 @@ fn text(world: &Path) -> String {
 }
 
 fn look(log: &CommandLog, f: Find) -> Vec<String> {
-    log.look(f.look(Some(Vec3::ZERO)).unwrap()).recv().unwrap().into_iter().map(|(a, b)| format!("{a}: {b}")).collect()
+    log.look(f.look(Some(Vec3::ZERO)).unwrap()).recv().unwrap().lines().into_iter().map(|(a, b)| format!("{a}: {b}")).collect()
 }
 
 #[test]

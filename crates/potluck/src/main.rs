@@ -937,6 +937,9 @@ fn shot(
                 "chest" => ui::Screen::Chest,
                 "find" => ui::Screen::Find,
                 "goals" => ui::Screen::Goals,
+                "log" => ui::Screen::CommandLog,
+                "logentry" => ui::Screen::LogEntry(4125),
+                "logundo" => ui::Screen::LogUndo,
                 "guide" => {
                     // on what makes planks, with a table beside you
                     // (POTLUCK_GUIDE=<thing>: on what makes that instead)
@@ -969,6 +972,9 @@ fn shot(
             focus.settings_page = page;
             focus.shelf = page;
             focus.blocks_page = page;
+            if sc.starts_with("log") {
+                focus.log = potluck::logpage::sample();
+            }
             if sc == "look" || sc == "first" {
                 // the cursor on what you wear, as Settings opens it (after the note)
                 focus.sel = 1 + skins::LOOKS.iter().position(|l| l.key == settings.look().key).unwrap_or(0);
