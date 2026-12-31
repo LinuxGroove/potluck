@@ -16552,12 +16552,13 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     until(&mut app, &ada, "a woolly", toast("Summoned a Woolly"));
     says(&ada, "/summon duck 200 60 200");
     until(&mut app, &ada, "not a duck", toast("no creature called"));
-    let count = |app: &App, own: bool| app.world().resource::<Herd>().bodies.values().filter(|b| (b.creation == "woolly") == own).count();
-    let (mine, others) = (count(&app, true), count(&app, false));
-    assert!(mine > 0 && others > 0);
+    // ones that stay for good: wild ones come and go by themselves meanwhile
+    let others = |app: &App| app.world().resource::<Herd>().bodies.values().filter(|b| ["duck", "mossback", "hens"].contains(&b.creation.as_str())).map(|b| b.id).collect::<std::collections::BTreeSet<_>>();
+    let before = others(&app);
+    assert!(!before.is_empty() && app.world().resource::<Herd>().bodies.values().any(|b| b.creation == "woolly"));
     says(&ada, "/kill @e[type=!player]");
     until(&mut app, &ada, "only woollies went", toast("Done for all"));
-    assert_eq!(count(&app, false), others, "nobody else's");
+    assert!(before.is_subset(&others(&app)), "nobody else's");
     says(&ada, "/kill");
     until(&mut app, &ada, "nor themselves", toast("Say which"));
     says(&ada, "/kill bo");
@@ -16619,6 +16620,15 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     assert_eq!(until(&mut app, &ada, "only the Woolly now", makes), ["woolly"]);
     says(&ada, "/give ada Dispenser");
     until(&mut app, &ada, "not theirs now", toast("isn't your creation's"));
+    // where another creation has a Woolly too, a bare name isn't theirs to
+    // use, and saying whose doesn't lend them the other one
+    app.world_mut().resource_scope(|w, mut herd: Mut<Herd>| w.resource_mut::<Scripts>().start(&creation(&BOX.replace("\"Thing\", count = 1", "\"Woolly\", count = 0")), &mut herd)).unwrap();
+    says(&ada, "/summon woolly 200 60 200");
+    until(&mut app, &ada, "whose", toast("More than one creation has a woolly"));
+    says(&ada, "/summon test:woolly 200 60 200");
+    until(&mut app, &ada, "somebody else's", toast("no creature called test:woolly"));
+    says(&ada, "/summon woolly:woolly 200 60 200");
+    until(&mut app, &ada, "their own", toast("Summoned a Woolly"));
     // the owner says no: it's gone at once
     app.world_mut().resource_mut::<Net>().makers = false;
     assert!(until(&mut app, &ada, "nothing's theirs", makes).is_empty());

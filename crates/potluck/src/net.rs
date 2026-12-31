@@ -2906,10 +2906,11 @@ impl Net {
             if now != p.told_makes {
                 p.told_makes = now.clone();
                 if !(now.is_empty() || p.op || std::mem::replace(&mut p.makes_known, true)) {
-                    let mut what: Vec<&str> = now.iter().filter_map(|id| lib.list.get(id)).map(|c| c.manifest.name.as_str()).collect();
+                    let short = |s: &str| s.chars().take(40).collect::<String>();
+                    let mut what: Vec<String> = now.iter().filter_map(|id| lib.list.get(id)).map(|c| short(&c.manifest.name)).collect();
                     let more = what.len().saturating_sub(2);
                     what.truncate(2);
-                    news.push(format!("{} made {}{}, which runs here, and has commands for it.", p.name, what.join(" and "), if more > 0 { format!(" and {more} more") } else { String::new() }));
+                    news.push(format!("{} made {}{}, which runs here, and has commands for it.", short(&p.name), what.join(" and "), if more > 0 { format!(" and {more} more") } else { String::new() }));
                 }
                 if let Some(o) = &p.out {
                     let _ = o.send(frame_msg(&Msg::Do(crate::commands::Do::Makes(now))));
