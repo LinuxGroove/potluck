@@ -16541,6 +16541,9 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     let mut own = until(&mut app, &ada, "the market's word", makes);
     own.sort();
     assert_eq!(own, ["storage", "woolly"]);
+    // whoever runs the world hears of it, once, and of nobody else
+    let told = |app: &App| app.world().resource::<crate::ui::Toasts>().0.iter().filter(|t| t.0.contains("has commands for it")).map(|t| t.0.clone()).collect::<Vec<_>>();
+    assert!(told(&app).len() == 1 && told(&app)[0].starts_with("ada made "), "{:?}", told(&app));
     says(&bo, "/summon woolly 200 60 200");
     until(&mut app, &bo, "bo made nothing here", toast("Only ops"));
 
@@ -16555,6 +16558,8 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     says(&ada, "/kill @e[type=!player]");
     until(&mut app, &ada, "only woollies went", toast("Done for all"));
     assert_eq!(count(&app, false), others, "nobody else's");
+    says(&ada, "/kill");
+    until(&mut app, &ada, "nor themselves", toast("Say which"));
     says(&ada, "/kill bo");
     until(&mut app, &ada, "no players", toast("your creation's own creatures"));
 
@@ -16609,6 +16614,11 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     let found = log.look(crate::cmdlog::Find { command: Some("fill".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
     assert!(!found.is_empty());
 
+    // a creation that stops running here isn't theirs here any more
+    app.world_mut().resource_mut::<Library>().running.retain(|id| id != "storage");
+    assert_eq!(until(&mut app, &ada, "only the Woolly now", makes), ["woolly"]);
+    says(&ada, "/give ada Dispenser");
+    until(&mut app, &ada, "not theirs now", toast("isn't your creation's"));
     // the owner says no: it's gone at once
     app.world_mut().resource_mut::<Net>().makers = false;
     assert!(until(&mut app, &ada, "nothing's theirs", makes).is_empty());

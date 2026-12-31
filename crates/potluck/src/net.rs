@@ -507,6 +507,8 @@ pub struct Remote {
     /// said when they joined, and which of them their game was told of.
     pub makes: Vec<String>,
     told_makes: Vec<String>,
+    /// Whoever runs the world has been told of it this visit.
+    makes_known: bool,
     /// The mode the world keeps them in (Some(true) survival), if it does.
     pub kept: Option<bool>,
     /// A mini game has them watching (`arena.mode`): they change nothing,
@@ -623,7 +625,7 @@ impl Remote {
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
     let visit = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos() as u64);
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], makes_known: false, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -1630,7 +1632,10 @@ pub fn host_net(
                     h.welcomed.push(id);
                     // which creations here they made, for commands of their own
                     if let (false, false, Some(pass)) = (is_ai, p.young, pass.as_deref().and_then(|t| rules.pass_of(t, p.handle.as_deref()))) {
-                        let codes = lib.list.values().filter_map(|c| c.code.clone()).collect();
+                        // what runs first, since only so many are asked about
+                        let mut all: Vec<_> = lib.list.iter().collect();
+                        all.sort_by_key(|(id, _)| !lib.running.contains(id));
+                        let codes = all.into_iter().filter_map(|(_, c)| c.code.clone()).collect();
                         h.asking.push((id, p.visit, Mutex::new(crate::share::who_made(&rules.market, pass, codes))));
                     }
                     h.sent.0 += sent;
@@ -2882,10 +2887,12 @@ impl Net {
     }
 
     /// Takes what the market has said since of who made what runs here, and
-    /// tells their games when it's changed.
-    pub fn tell_makers(&mut self, lib: &Library) {
+    /// tells their games when it's changed. It says so for whoever runs the
+    /// world too, once a visit: nobody has commands there unknown to them.
+    pub fn tell_makers(&mut self, lib: &Library) -> Vec<String> {
         let on = self.cheats && self.makers;
-        let Role::Host(h) = &mut self.role else { return };
+        let mut news = vec![];
+        let Role::Host(h) = &mut self.role else { return news };
         let HostNet { asking, players, .. } = h;
         asking.retain_mut(|(id, visit, said)| {
             let said = said.get_mut().unwrap().try_recv();
@@ -2898,11 +2905,23 @@ impl Net {
             let now = if on { made_here(&p.makes, lib) } else { vec![] };
             if now != p.told_makes {
                 p.told_makes = now.clone();
+                if !(now.is_empty() || p.op || std::mem::replace(&mut p.makes_known, true)) {
+                    let mut what: Vec<&str> = now.iter().filter_map(|id| lib.list.get(id)).map(|c| c.manifest.name.as_str()).collect();
+                    let more = what.len().saturating_sub(2);
+                    what.truncate(2);
+                    news.push(format!("{} made {}{}, which runs here, and has commands for it.", p.name, what.join(" and "), if more > 0 { format!(" and {more} more") } else { String::new() }));
+                }
                 if let Some(o) = &p.out {
                     let _ = o.send(frame_msg(&Msg::Do(crate::commands::Do::Makes(now))));
                 }
             }
         }
+        for line in &news {
+            players.values().filter(|p| p.op).filter_map(|p| p.out.as_ref()).for_each(|o| {
+                let _ = o.send(frame_msg(&Msg::Toast(line.clone())));
+            });
+        }
+        news
     }
 
     /// The creations running here that a guest made, by id, where this
