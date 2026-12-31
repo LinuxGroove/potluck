@@ -797,7 +797,7 @@ pub fn run(
                     let sh = scripts.shared.lock().unwrap();
                     sh.store.marks.of_run(sh.herd_run)
                 };
-                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), chat: allowed, now };
+                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), note: &|p| voxels.notes.get(&p).cloned(), chat: allowed, now };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));

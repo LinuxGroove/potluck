@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use potluck_commands::{Args, Base, Coord, Is, Selector, Sort, Value, Whole, PLAYER};
 
 use super::creatures::{self, Creature};
-use super::{marks, Asked, Command, Player};
+use super::{data, marks, Asked, Command, Player};
 use crate::chat::CONSOLE;
 
 /// The most a line may come to: everyone as everyone is a lot of players.
@@ -150,6 +150,9 @@ pub enum Test {
     Block(Coord, Option<Coord>, Coord, String),
     /// Someone is found.
     Entity(Value),
+    /// There's something at this path on it.
+    Data(data::On, String),
+    DataOf(Value, String),
     /// One's score is in a range; a score that isn't there is in none.
     Score(Value, String, Whole),
     /// Two scores, compared.
@@ -317,6 +320,8 @@ fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
                     }
                     those(who, &run, ask).is_ok()
                 }
+                Test::Data(on, path) => data::there(on, path, &run, ask)?,
+                Test::DataOf(who, path) => data::there_for(who, path, &run, ask)?,
                 Test::Score(who, objective, range) => score_of(who, objective, &run, ask)?.is_some_and(|n| range.holds(n)),
                 Test::Scores(who, objective, sign, other, by) => {
                     let (a, b) = (score_of(who, objective, &run, ask)?, score_of(other, by, &run, ask)?);
@@ -391,7 +396,7 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
 }
 
 /// Whoever this is where a name goes.
-fn name_of(who: Who) -> String {
+pub fn name_of(who: Who) -> String {
     match who {
         Who::Player(id) => super::by_id(id),
         Who::Creature(id) => creatures::by_id(id),
@@ -424,6 +429,10 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
                 *n = name;
             }
             Command::Marks(how)
+        }
+        Command::Data(mut what) => {
+            what.who().into_iter().filter(|n| n.is_empty()).for_each(|n| *n = name.clone());
+            Command::Data(what)
         }
         Command::Heal(n) if n.is_empty() => Command::Heal(name),
         Command::Feed(n) if n.is_empty() => Command::Feed(name),

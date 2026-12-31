@@ -154,7 +154,7 @@ pub struct Undo {
     /// Who it kept out or let in, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doors: Vec<Turned>,
-    /// The scores, tags and teams it changed, players by number.
+    /// The scores, tags, teams and /data it changed, players by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<Mark>,
 }

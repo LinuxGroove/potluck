@@ -27,6 +27,7 @@
 
 mod carry;
 pub mod creatures;
+pub mod data;
 pub mod execute;
 pub mod marks;
 pub mod players;
@@ -149,6 +150,8 @@ pub enum Command {
     Summon { creature: String, at: Option<At> },
     /// Takes a creature away, or a player's health.
     Kill(String),
+    /// What `/data` reads and changes.
+    Data(data::Ask),
     /// Scores, tags and teams.
     Marks(marks::How),
     /// Puts back what a command changed.
@@ -335,6 +338,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         ops("difficulty", "how dangerous the world is, or sets it").runs(danger).then(end("LEVEL", DANGERS, danger)),
         scoreboard(),
         tag(),
+        data(),
         team(),
         made("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
@@ -454,6 +458,64 @@ fn scoreboard() -> Node<Does> {
         )
 }
 
+/// What `/data` is on, by which of its labels are there: `2` for the second.
+fn on(a: &Args, second: bool) -> data::On {
+    let [stored, who, at] = if second { ["STORAGE2", "NAME2", "X2 Y2 Z2"] } else { ["STORAGE", "NAME", "X Y Z"] };
+    if a.spot(at).is_some() {
+        let (x, y, z) = coords(a, at);
+        data::On::Block(x, y, z)
+    } else if a.get(who).is_some() {
+        data::On::One(a.text(who))
+    } else {
+        data::On::Storage(a.text(stored))
+    }
+}
+
+/// `/data`.
+fn data() -> Node<Does> {
+    use data::{Ask, From, How};
+    use Kind::{Choice, Entities, Path, Spot, Storage, Text};
+    fn change(a: &Args, from: From) -> Command {
+        let how = match a.choice("set|append|prepend|merge") {
+            Some("append") => How::Append,
+            Some("prepend") => How::Prepend,
+            Some("merge") => How::Merge,
+            _ => How::Set,
+        };
+        Command::Data(Ask::Change(on(a, false), a.text("PATH"), how, from))
+    }
+    let list: Does = |_| Command::Data(Ask::List);
+    let get: Does = |a| Command::Data(Ask::Get(on(a, false), a.text("PATH")));
+    let remove: Does = |a| Command::Data(Ask::Remove(on(a, false), a.text("PATH")));
+    let merge: Does = |a| Command::Data(Ask::Change(on(a, false), String::new(), How::Merge, From::Typed(a.text("VALUE"))));
+    let typed: Does = |a| change(a, From::Typed(a.text("VALUE")));
+    let from: Does = |a| change(a, From::Data(on(a, true), a.text("PATH2")));
+    let modify = || {
+        arg("PATH", Path).then(
+            arg("set|append|prepend|merge", Choice(&data::HOWS)).then(word("value").then(end("VALUE", Text, typed))).then(
+                word("from")
+                    .then(word("storage").then(end("STORAGE2", Storage, from).then(end("PATH2", Path, from))))
+                    .then(word("entity").then(end("NAME2", Kind::Holder, from).then(end("PATH2", Path, from))))
+                    .then(word("block").then(end("X2 Y2 Z2", Spot, from).then(end("PATH2", Path, from)))),
+            ),
+        )
+    };
+    word("data")
+        .about("keeps anything else a world should remember: numbers, words, lists and maps, under names of your own or on players and creatures")
+        .needs(Gate::World)
+        .cheat()
+        .then(word("list").runs(list))
+        .then(
+            word("get")
+                .then(word("storage").then(end("STORAGE", Storage, get).then(end("PATH", Path, get))))
+                .then(word("entity").then(end("NAME", Entities, get).then(end("PATH", Path, get))))
+                .then(word("block").then(end("X Y Z", Spot, get).then(end("PATH", Path, get)))),
+        )
+        .then(word("merge").then(word("storage").then(arg("STORAGE", Storage).then(end("VALUE", Text, merge)))).then(word("entity").then(arg("NAME", Entities).then(end("VALUE", Text, merge)))))
+        .then(word("modify").then(word("storage").then(arg("STORAGE", Storage).then(modify()))).then(word("entity").then(arg("NAME", Entities).then(modify()))))
+        .then(word("remove").then(word("storage").then(end("STORAGE", Storage, remove).then(end("PATH", Path, remove)))).then(word("entity").then(arg("NAME", Entities).then(end("PATH", Path, remove)))))
+}
+
 /// `/tag`.
 fn tag() -> Node<Does> {
     use marks::How;
@@ -506,6 +568,8 @@ fn execute() -> Node<Does> {
         }
         let within: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Score(of(a, "HOLDER"), a.text("OBJECTIVE"), a.range("RANGE").unwrap_or(potluck_commands::Whole { from: 0, to: 0 })) });
         let than: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Scores(of(a, "HOLDER"), a.text("OBJECTIVE"), a.choice("COMPARE").unwrap_or("="), of(a, "HOLDER2"), a.text("OBJECTIVE2")) });
+        let stored: Does = |a| Command::Step(Step::If { not: NOT, test: Test::Data(on(a, false), a.text("PATH")) });
+        let theirs: Does = |a| Command::Step(Step::If { not: NOT, test: Test::DataOf(of(a, "HOLDER"), a.text("PATH")) });
         part(name, about)
             .then(word("score").then(
                 arg("HOLDER", Kind::Holder).then(
@@ -515,6 +579,12 @@ fn execute() -> Node<Does> {
                 ),
             ))
             .then(word("block").then(arg("X Y Z", Spot).then(step("BLOCK", Block, block).runs(block))))
+            .then(
+                word("data")
+                    .then(word("storage").then(arg("STORAGE", Kind::Storage).then(step("PATH", Kind::Path, stored).runs(stored))))
+                    .then(word("entity").then(arg("HOLDER", Kind::Holder).then(step("PATH", Kind::Path, theirs).runs(theirs))))
+                    .then(word("block").then(arg("X Y Z", Spot).then(step("PATH", Kind::Path, stored).runs(stored)))),
+            )
             .then(word("entity").then(step("NAME", Entities, entity).runs(entity)))
     }
     word("execute")
@@ -553,7 +623,7 @@ fn execute() -> Node<Does> {
             let on = a.choice("AXES").unwrap_or("");
             Command::Step(Step::Align(["x", "y", "z"].map(|c| on.contains(c))))
         })))
-        .then(test::<false>("if", "goes on only if that block is there, someone is found, or a score is so"))
+        .then(test::<false>("if", "goes on only if that block is there, someone is found, or a score or data is so"))
         .then(test::<true>("unless", "goes on only if not"))
         .then(part("run", "the command, by your own rights whoever it runs as").before_any())
 }
@@ -944,6 +1014,8 @@ pub struct Asked<'a> {
     /// What's in a place as far as they may know: hidden ores are rock, and
     /// land that isn't loaded is None.
     pub block: &'a dyn Fn(IVec3) -> Option<crate::blocks::BlockId>,
+    /// What a sign, a pot, a frame or a shelf there holds.
+    pub note: &'a dyn Fn(IVec3) -> Option<crate::holders::Note>,
     /// The world has chat.
     pub chat: bool,
     pub now: f64,
@@ -969,6 +1041,8 @@ pub enum Answer {
     Powers { who: u32, op: bool, kept: Option<bool> },
     /// Blocks to change.
     Blocks { by: u32, job: undo::Job },
+    /// Something `/data` keeps, changed.
+    Data { by: u32, change: data::Change },
     /// Scores, tags and teams, and who that's about (and whose score it goes by).
     Marks { by: u32, how: marks::How, who: Option<marks::Holder>, from: Option<marks::Holder> },
     /// One of the world's settings: says it, or sets it.
@@ -1494,6 +1568,10 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             };
             Ok(vec![Answer::Kill { who: them, by: who.id }])
         }
+        Command::Data(what) => Ok(vec![match data::decide(what, run, &ask, chat)? {
+            Ok(change) => Answer::Data { by: who.id, change },
+            Err(text) => Answer::Tell { who: who.id, text },
+        }]),
         Command::Marks(mut how) => {
             let them = how.who().map(|n| marks::holder(&ask, n)).transpose()?;
             let from = if let marks::How::Operate { from, .. } = &how { Some(marks::holder(&ask, from)?) } else { None };

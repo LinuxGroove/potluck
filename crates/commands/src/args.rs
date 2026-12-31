@@ -29,6 +29,10 @@ pub enum Kind {
     /// A name for something commands keep, one word of letters, digits and
     /// `_`, `-`, `.` or `+`: what it's a name of.
     Label(&'static str),
+    /// The name of something `/data` stores: `quest`, or `myquest:doors`.
+    Storage,
+    /// A path into data: `team.red[0]`.
+    Path,
     /// Whole numbers from one to another: `5`, `..10`, `3..` or `1..5`.
     Range,
     /// A kind of creature, by its name.
@@ -286,6 +290,8 @@ impl Kind {
                 Ok(vec![(Value::Spot(c[0], (n == 3).then(|| c[1]), c[n - 1]), at)])
             }
             Kind::Label(_) => if is_label(w) { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
+            Kind::Storage => if crate::path::is_storage(w) { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
+            Kind::Path => if crate::path::read(w).is_some() { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
             Kind::Range => Whole::read(w).map_or(Err(Why::Wrong), |r| one(Value::Range(r))),
             Kind::Holders | Kind::Holder if w.strip_prefix('#').is_some_and(is_label) => one(Value::Text(w.to_string())),
             Kind::Player | Kind::Players | Kind::Entities | Kind::Holders | Kind::Holder if rest.starts_with('@') => {
@@ -386,6 +392,8 @@ impl Kind {
             Kind::Player | Kind::Players | Kind::Entities => "someone here".into(),
             Kind::Holders | Kind::Holder => "someone here, or a name of your own after a #".into(),
             Kind::Label(what) => format!("the name of {what} (letters and digits, up to 32)"),
+            Kind::Storage => "a name for what's stored, like quest or myquest:doors".into(),
+            Kind::Path => "a path into it, like doors[0].open".into(),
             Kind::Range => "a range (5, ..10, 3.. or 1..5)".into(),
             Kind::Creature => "a creature".into(),
             Kind::Item => "an item".into(),

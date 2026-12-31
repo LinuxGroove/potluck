@@ -281,13 +281,17 @@ Players are kept by market account where they have one, else by name, as pockets
 
 Everything is saved in `commands.json` beside `store.json`, and goes into kept worlds, server saves and fleet backups. Shared worlds carry objectives, data and functions, but no players' scores and no log.
 
-**What came out of building scores, tags and teams:**
+**What came out of building scores, tags, teams and data:**
 
 - They're kept with the world in its store, by a player's name, so they outlast a visit. A summoned creature keeps its own for as long as it's there. Any other creature is a new one when the world starts again, so its own go then. A world shared on the market leaves out what's about players.
 - `if score` compares two scores or takes `matches` and a range. A score nobody set is in no range, so `unless` passes.
 - An undo brings back an objective or a team with everything that was in it. What's changed since stays, as with blocks.
 - A name chat's filter would hide can't be made, since other ops read these in lists.
 - A world keeps 64 objectives, 64 teams and 10,000 scores, tags and members in all.
+- `/data` is `get`, `merge`, `modify` (`set`, `append`, `prepend`, `merge`, by a `value` or `from` elsewhere), `remove` and `list`, with values as JSON, and `if data` in `/execute`. What's kept on a player or a creature is under `data`; their name, kind, place, mode, level, tags, team and scores, and a sign's lines or a shelf's things, can only be read. Health and a creation's own fields can't be yet.
+- A world keeps 256 KB of data in all. A shared world carries what's stored under names, not what's on players.
+- Where someone incognito is isn't in what `/data get` says of them, or of what they ride, but for the world's host. Words go through chat's filter on the way in, and a younger player can keep single words but no sentences, since other ops read this.
+- An undo of `/data` puts back only the place that command changed, so what others changed beside it stays.
 - Still to come: `setdisplay`, objectives that count by themselves, team colors, `store result`, Tab for the names in use, and a creation's own scores for its makers (these are for ops until functions bring namespaces).
 
 ## 8. Functions and triggers

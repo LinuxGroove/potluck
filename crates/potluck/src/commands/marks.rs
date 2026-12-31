@@ -18,7 +18,7 @@ const MOST_KEPT: usize = 10_000;
 /// Scores stop here either way.
 pub const MAX_SCORE: i64 = i32::MAX as i64;
 
-pub static NONE: Marks = Marks { run: 0, objectives: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new() };
+pub static NONE: Marks = Marks { run: 0, objectives: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
 
 /// Everything commands keep here, by who has it (`Holder::key`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -31,6 +31,8 @@ pub struct Marks {
     teams: BTreeSet<String>,
     members: BTreeMap<String, String>,
     tags: BTreeMap<String, BTreeSet<String>>,
+    /// What `/data` keeps, by `Holder::key` or `data::key_of`; never empty.
+    data: BTreeMap<String, serde_json::Value>,
 }
 
 /// Something with scores, tags and a team.
@@ -64,6 +66,8 @@ pub enum What {
     /// Which team someone's in.
     Member,
     Tag(String),
+    /// What `/data` keeps at this path, as JSON.
+    Data(String),
 }
 
 /// One thing a command changed. What's kept is None where there's nothing;
@@ -81,15 +85,24 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// Whether this took a whole objective or team away.
+    /// Whether this took a whole objective or team away, or any data.
     pub fn takes_all(&self) -> bool {
-        self.now.is_none() && matches!(self.what, What::Objective(_) | What::Team(_))
+        matches!(self.what, What::Objective(_) | What::Team(_)) && self.now.is_none() || matches!(&self.what, What::Data(p) if self.now.is_none() || p.is_empty())
     }
 
     /// Changes the name of the player it's about.
     pub fn each_name(&mut self, to: &dyn Fn(&str) -> String) {
         if let Some(n) = self.who.strip_prefix("p:") {
             self.who = format!("p:{}", to(n));
+        }
+        // a player's name may be among what's kept, by itself
+        if let What::Data(_) = self.what {
+            for v in [&mut self.was, &mut self.now].into_iter().flatten() {
+                if let Ok(mut all) = serde_json::from_str(v) {
+                    super::creatures::each_word(&mut all, to);
+                    *v = all.to_string();
+                }
+            }
         }
     }
 
@@ -106,6 +119,10 @@ impl Mark {
             (What::Member, Some(t)) => format!("{} {name} in team {t}", verb("puts", "put")),
             (What::Member, None) => format!("{} {name} out of their team", verb("takes", "took")),
             (What::Tag(t), Some(_)) => format!("{} {name} {t}", verb("tags", "tagged")),
+            (What::Data(p), now) => {
+                let place = if p.is_empty() { format!("{name}'s data") } else { format!("{name}'s {p}") };
+                now.as_ref().map_or_else(|| format!("{} {place}", verb("removes", "removed")), |v| format!("{} {place} to {}", verb("sets", "set"), super::data::short(v, 60)))
+            }
             (What::Tag(t), None) => format!("{} the tag {t} off {name}", verb("takes", "took")),
         }
     }
@@ -154,6 +171,50 @@ impl Marks {
             && s.scores.iter().all(|(o, r)| self.score(who, o).is_some_and(|n| r.holds(n)))
     }
 
+    /// What `/data` keeps under this key.
+    pub fn data(&self, key: &str) -> Option<&serde_json::Value> {
+        self.data.get(&norm(key))
+    }
+
+    /// The names it stores things under.
+    pub fn stored(&self) -> impl Iterator<Item = &str> {
+        self.data.keys().filter_map(|k| k.strip_prefix('@'))
+    }
+
+    /// Someone's tags, team and scores, for `/data` to read.
+    pub fn about(&self, who: &Holder, all: &mut serde_json::Map<String, serde_json::Value>) {
+        let key = norm(&who.key);
+        if let Some(t) = self.tags.get(&key) {
+            all.insert("tags".into(), serde_json::json!(t));
+        }
+        if let Some(t) = self.members.get(&key) {
+            all.insert("team".into(), serde_json::json!(t));
+        }
+        let scores: BTreeMap<&String, i64> = self.objectives.iter().filter_map(|(o, s)| Some((o, *s.get(&key)?))).collect();
+        if !scores.is_empty() {
+            all.insert("scores".into(), serde_json::json!(scores));
+        }
+    }
+
+    /// Whether there's room to keep this here.
+    pub fn room(&self, key: &str, to: &serde_json::Value) -> Result<(), String> {
+        use super::data::{MOST_IN_ALL, MOST_ON_ONE, MOST_STORED};
+        let key = norm(key);
+        let size = to.to_string().len();
+        let most = if key.starts_with('@') { MOST_STORED } else { MOST_ON_ONE };
+        if size > most {
+            return Err(format!("That comes to more than the {} KB one keeps.", most / 1024));
+        }
+        let rest: usize = self.data.iter().filter(|(k, _)| **k != key).map(|(_, v)| v.to_string().len()).sum();
+        if rest + size > MOST_IN_ALL {
+            return Err(format!("This world keeps {} KB of data at most.", MOST_IN_ALL / 1024));
+        }
+        if key.starts_with('@') && !self.data.contains_key(&key) && self.stored().count() >= MOST {
+            return Err(format!("A world stores things under {MOST} names at most."));
+        }
+        Ok(())
+    }
+
     fn get(&self, what: &What, who: &str) -> Option<String> {
         let key = norm(who);
         let there = |on: bool| on.then(String::new);
@@ -162,6 +223,10 @@ impl Marks {
             What::Score(o) => self.objectives.get(o)?.get(&key).map(i64::to_string),
             What::Team(t) => there(self.teams.contains(t)),
             What::Member => self.members.get(&key).cloned(),
+            What::Data(p) => {
+                let path = potluck_commands::path::read(p)?;
+                super::data::at(self.data.get(&key)?, &path).map(|v| v.to_string())
+            }
             What::Tag(t) => there(self.tags.get(&key).is_some_and(|all| all.contains(t))),
         }
     }
@@ -186,6 +251,14 @@ impl Marks {
             (What::Member, Some(t)) if self.teams.contains(t) => _ = self.members.insert(key, t.to_string()),
             (What::Member, Some(_)) => {}
             (What::Member, None) => _ = self.members.remove(&key),
+            (What::Data(p), to) => {
+                let Some(path) = potluck_commands::path::read(p) else { return };
+                let mut all = self.data.remove(&key).unwrap_or_else(|| serde_json::json!({}));
+                super::data::put(&mut all, &path, to.and_then(|t| serde_json::from_str(t).ok()));
+                if all.as_object().is_some_and(|o| !o.is_empty()) {
+                    self.data.insert(key, all);
+                }
+            }
             (What::Tag(t), Some(_)) => _ = self.tags.entry(key).or_default().insert(t.clone()),
             (What::Tag(t), None) => {
                 if let Some(all) = self.tags.get_mut(&key) {
@@ -259,6 +332,7 @@ impl Marks {
         self.objectives.values_mut().for_each(|o| o.retain(|k, _| stays(k)));
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
+        self.data.retain(|k, _| stays(k));
     }
 
     /// Nothing about any player, for a world that's shared.
@@ -267,10 +341,11 @@ impl Marks {
         self.objectives.values_mut().for_each(|o| o.retain(|k, _| stays(k)));
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
+        self.data.retain(|k, _| stays(k));
     }
 
     pub fn is_empty(&self) -> bool {
-        self.objectives.is_empty() && self.teams.is_empty() && self.tags.is_empty()
+        self.objectives.is_empty() && self.teams.is_empty() && self.tags.is_empty() && self.data.is_empty()
     }
 }
 

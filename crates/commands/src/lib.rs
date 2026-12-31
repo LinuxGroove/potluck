@@ -12,6 +12,7 @@ mod args;
 mod read;
 mod select;
 mod suggest;
+pub mod path;
 
 pub use args::{Args, Coord, Kind, Value, ticks};
 pub use read::{Failure, Read, Why};

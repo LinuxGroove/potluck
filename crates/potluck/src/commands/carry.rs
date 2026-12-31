@@ -80,7 +80,7 @@ impl Hands<'_> {
             return lines.into_iter().map(|a| self.carry(a)).next().unwrap_or(Done::not());
         }
         // some of them may be creatures
-        let each = if lines.iter().flatten().any(|a| matches!(a, Answer::Kill { .. } | Answer::Marks { .. })) { "" } else { " players" };
+        let each = if lines.iter().flatten().any(|a| matches!(a, Answer::Kill { .. } | Answer::Marks { .. } | Answer::Data { .. })) { "" } else { " players" };
         self.quiet = Some(who);
         let mut why = refused.into_iter().next().unwrap_or_default();
         let mut done = vec![];
@@ -334,6 +334,7 @@ impl Hands<'_> {
                 self.tell(by, why);
                 Done::not()
             }
+            Answer::Data { by, change } => self.data(by, change),
             Answer::Marks { by, how, who, from } => self.mark(by, how, who, from),
             Answer::Setting { by, name, to } => self.setting(by, name, to),
             Answer::Undo { by, which, host, mine } => {

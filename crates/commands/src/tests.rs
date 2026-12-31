@@ -350,3 +350,17 @@ fn scores_tags_and_teams_are_read() {
         assert!(read(&format!("/hold @a[{l}]")).is_err(), "{l}");
     }
 }
+
+#[test]
+fn paths_into_data_are_read_and_written() {
+    use crate::path::{Into, is_storage, read, write};
+    let k = |s: &str| Into::Key(s.into());
+    assert_eq!(read("team.red[0][-1].name"), Some(vec![k("team"), k("red"), Into::At(0), Into::At(-1), k("name")]));
+    for p in ["a", "a.b", "a[0].b", "a[-2][3]", ""] {
+        assert_eq!(write(&read(p).unwrap()), p);
+    }
+    for p in [".", "a.", ".a", "a..b", "[0]", "a[", "a[x]", "a[0]b", "a b", "a/b", &"a.".repeat(17)[..33]] {
+        assert_eq!(read(p), None, "{p}");
+    }
+    assert!(is_storage("quest") && is_storage("my-quest:doors") && !is_storage(":a") && !is_storage("a:b:c") && !is_storage(""));
+}
