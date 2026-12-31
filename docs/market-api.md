@@ -45,9 +45,10 @@ The list is the market's route table when this was written; the reference client
 
 A creation's own maker has commands for what belongs to it, wherever it runs (docs/commands-plan.md, section 5). The world asks the market who that is.
 
-- **`POST /api/pass/owns`** takes `{"pass": "...", "codes": ["...", ...]}`, at most 200 codes, and answers `{"owns": ["..."]}`: those of the codes whoever the pass is for made. It takes no sign-in: the pass a player came in on is all the leave it needs, so a world hears only of players who came to it.
+- **`POST /api/pass/owns`** takes `{"pass": "...", "codes": ["...", ...]}`, at most 200 codes (more is a 400), and answers `{"owns": ["..."]}`: those of the codes whoever the pass is for made. It takes no sign-in: the pass a player came in on is all the leave it needs, so a world hears only of players who came to it.
 - **The pass has to be the market's, in date, and for some server.** Anything else is a 403.
-- **The answer is empty** for a younger player, a banned account and someone playing incognito, and leaves out what a moderator hid or took down. It never says which of those it was.
+- **The answer is empty** for a younger player, a banned account and someone playing incognito, and leaves out what a moderator hid or took down. A creation its maker took off the market or kept to a code still counts, since it still runs by its code. It never says which of those it was.
+- **It's limited** like other asks: a few at once and a few hundred a day for an account, over which it answers 429. A world asks once as someone joins.
 - **An error, or an older market without the call, means nobody made anything here**, and the world goes on as before.
 
 ## Web maps
