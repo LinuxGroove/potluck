@@ -134,6 +134,9 @@ pub struct ServerConfig {
     /// Whether ops have their commands (`/time`, `/give`, `/tp NAME OTHER`
     /// and the rest). Off, nobody does, so the world plays as it is.
     pub cheats: bool,
+    /// Whether whoever made a creation that runs here has commands for what's
+    /// its own (`commands::scope`). Needs `cheats`.
+    pub creation_developers: bool,
     /// Holds the time of day still: day, noon, night, midnight, sunrise,
     /// sunset or a tick count (6000 is noon). Empty: the day goes by.
     pub time: String,
@@ -250,6 +253,7 @@ impl Default for ServerConfig {
             keep_inventory: false,
             kit: vec![],
             cheats: true,
+            creation_developers: true,
             ai: AiConfig::default(),
             multi: crate::portals::Multi::default(),
             official: false,
@@ -439,6 +443,7 @@ impl ServerConfig {
             address: self.address.clone(),
             links: self.links.clone(),
             market_key: None,
+            market: self.market.clone(),
             listed: self.list,
             all_ages: self.all_ages,
             teleport: self.teleport,
@@ -482,6 +487,8 @@ pub struct Rules {
     pub links: BTreeMap<String, String>,
     /// The market's public key, to check passes with.
     pub market_key: Option<String>,
+    /// Where that market is, to ask who made what runs here.
+    pub market: String,
     /// In the market's server list, where strangers find it.
     pub listed: bool,
     /// For all ages: younger players may join even though it's listed.
@@ -506,7 +513,7 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true, screens: true, ai_players: 0, ai_chat: true, ai_all_ages: false, ai_key: None, link: None }
+        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, market: String::new(), listed: false, all_ages: false, teleport: true, chat: true, screens: true, ai_players: 0, ai_chat: true, ai_all_ages: false, ai_key: None, link: None }
     }
 }
 
@@ -671,6 +678,13 @@ impl Rules {
             return Err("that pass is for no world");
         }
         Ok(p.staff && !p.young && !p.quiet && handle.is_some_and(|h| h.eq_ignore_ascii_case(&p.handle)))
+    }
+
+    /// A pass that's good for this very world and for who's in here by this
+    /// handle, and says nothing against asking the market about them.
+    pub fn pass_of<'a>(&self, pass: &'a str, handle: Option<&str>) -> Option<&'a str> {
+        let p = Pass::open(pass, self.market_key.as_ref()?, &self.address).ok()?;
+        (!p.aud.is_empty() && !p.young && !p.quiet && handle.is_some_and(|h| h.eq_ignore_ascii_case(&p.handle))).then_some(pass)
     }
 
     /// Whether the market says to keep others' private messages and

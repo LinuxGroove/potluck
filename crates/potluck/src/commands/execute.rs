@@ -204,6 +204,7 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a
         .filter(|p| s.level.is_none_or(|r| r.holds(p.level as f32)))
         .map(Found::Player)
         .chain(creatures)
+        .filter(|f| ask.scope().is_none_or(|s| s.sees(f)))
         .filter(|f| s.distance.is_none_or(|r| r.holds(f.pos().distance(from))) && (!boxed || inside(f.pos())))
         .collect();
     let off = |f: &Found| f.pos().distance_squared(from);

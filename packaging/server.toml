@@ -86,6 +86,10 @@ kit = []
 # Ops can use their commands (/time, /weather, /give, /tp NAME OTHER and so
 # on). Off, nobody can, ops included, and the world plays as it is.
 cheats = true
+# Whoever made a creation that runs here (as the market knows it) can use
+# commands on what belongs to it: its creatures, its blocks and items, and what's
+# inside its own areas. Everything they do is in /log. Needs cheats above.
+creation_developers = true
 # Hold the time of day still (day, noon, night, midnight, sunrise, sunset
 # or a tick count, 6000 is noon), for filming or a world that's always
 # bright. Leave it out and the day goes by; ops can still use /time.

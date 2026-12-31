@@ -24,6 +24,9 @@ pub enum Gate {
     /// Everyone.
     #[default]
     Everyone,
+    /// Its ops, and whoever made a creation that runs here, for what's
+    /// that creation's.
+    Maker,
     /// Whoever runs this world: its ops.
     World,
     /// The one whose world it is.

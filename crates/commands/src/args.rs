@@ -269,7 +269,7 @@ impl Kind {
             }
             Kind::Player | Kind::Players | Kind::Entities if rest.starts_with('@') => {
                 // who's here and where isn't everyone's to ask
-                if !env.may(Gate::World) {
+                if !env.may(Gate::Maker) {
                     return Err(Why::NotAllowed(Gate::World));
                 }
                 let (s, len) = Selector::read(rest).map_err(Why::Selector)?;
@@ -379,7 +379,7 @@ impl Kind {
             Kind::Whole { offer, .. } => offer.iter().filter(|o| begins(o)).map(|o| o.to_string()).collect(),
             Kind::Choice(all) => all.iter().filter(|(n, _)| begins(n)).map(|(n, _)| n.to_string()).collect(),
             Kind::Named { all, .. } => all.iter().filter(|n| begins(n)).map(|n| n.to_string()).collect(),
-            Kind::Player | Kind::Players | Kind::Entities if t.starts_with('@') => if env.may(Gate::World) { crate::select::offers(typed.trim_start(), (*self == Kind::Entities).then(|| env.creatures())) } else { vec![] },
+            Kind::Player | Kind::Players | Kind::Entities if t.starts_with('@') => if env.may(Gate::Maker) { crate::select::offers(typed.trim_start(), (*self == Kind::Entities).then(|| env.creatures())) } else { vec![] },
             Kind::Creature => env.creatures().into_iter().filter(|c| begins(c) || c.starts_with(&t.replace(' ', "_"))).collect(),
             Kind::Player | Kind::Players | Kind::Entities => env.players().into_iter().filter(|p| begins(p)).collect(),
             Kind::Item => env.items(typed),

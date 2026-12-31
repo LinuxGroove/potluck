@@ -2616,6 +2616,9 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     v.push(button(format!("Keep what you carry: {}", on(k.rules.keep_inventory)), Act::WorldRule(id.clone(), "keep_inventory".into())));
                     if !k.story {
                         v.push(button(format!("Cheats: {}", on(k.cheats)), Act::WorldSetting(id.clone(), "cheats".into())));
+                        if k.cheats {
+                            v.push(button(format!("Commands for creations' makers: {}", on(k.makers)), Act::WorldSetting(id.clone(), "creation_developers".into())));
+                        }
                     }
                     v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
                     v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));

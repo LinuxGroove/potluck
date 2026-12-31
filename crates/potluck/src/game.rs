@@ -3594,7 +3594,7 @@ pub fn share_results(
                 // just opened on the market: start listening for friends
                 Some(secret) => {
                     let key = crate::p2p::key_text(&secret);
-                    let rules = Rules { max_players: HOME_PLAYERS, join: Join::SignedIn, address: format!("p2p:{key}"), market_key: Some(w.market_key.clone()), ..Default::default() };
+                    let rules = Rules { max_players: HOME_PLAYERS, join: Join::SignedIn, address: format!("p2p:{key}"), market_key: Some(w.market_key.clone()), market: settings.market.clone(), ..Default::default() };
                 crate::tagpass::set_key(&w.market_key);
                     match net.share_from_home(&settings.name, &w.code, secret, crate::p2p::Relay::parse(&w.relay), settings.through_relay, rules) {
                         Ok(()) => {

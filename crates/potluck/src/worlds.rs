@@ -80,6 +80,9 @@ pub struct Kept {
     /// Ops have their commands (and the host in their own world).
     #[serde(default = "yes")]
     pub cheats: bool,
+    /// So does whoever made a creation that runs here, for what's its own.
+    #[serde(default = "yes")]
+    pub makers: bool,
     /// What new players get once (`starting_kit` in world.toml).
     #[serde(default)]
     pub kit: Vec<String>,
@@ -127,6 +130,7 @@ impl Default for Kept {
             wants: vec![],
             start_mode: None,
             cheats: true,
+            makers: true,
             kit: vec![],
             daylight: true,
             time_start: String::new(),
@@ -568,10 +572,11 @@ pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, Stri
 }
 
 /// Turns one of a world's other settings round, by the name the Change page
-/// gives it: "cheats" or "daylight".
+/// gives it: "cheats", "creation_developers" or "daylight".
 pub fn flip_setting(id: &str, what: &str) -> Result<Kept, String> {
     change(id, |k| match what {
         "cheats" => k.cheats = !k.cheats && !k.story,
+        "creation_developers" => k.makers = !k.makers,
         "starting_kit" => k.kit = if k.kit.is_empty() { starter_kit() } else { vec![] },
         "daylight" => k.daylight = !k.daylight,
         _ => {}
@@ -967,6 +972,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
     net.own_arena = (None, false);
     net.own_confine = None;
     net.cheats = kept.cheats;
+    net.makers = kept.makers;
     // the day: going by, or held where the world says
     clock.running = kept.daylight;
     if let Some(t) = worldcfg::clock_of(&kept.time_start).filter(|_| fresh || !kept.daylight) {
@@ -1261,6 +1267,7 @@ pub fn acts(
                     // the open world changes straight away
                     if current.id.as_deref() == Some(id.as_str()) {
                         net.cheats = k.cheats;
+                        net.makers = k.makers;
                         clock.running = k.daylight;
                     }
                     focus.worlds = list();
@@ -1443,6 +1450,7 @@ pub fn acts(
                 net.own_arena = (None, false);
                 net.own_confine = None;
                 net.cheats = true;
+                net.makers = true;
                 clock.running = true;
                 me.spawn = None;
                 if let Some(id) = current.id.take() {

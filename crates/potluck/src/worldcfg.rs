@@ -12,7 +12,7 @@
 //!   keeps its seed)
 //! - `[game]`: `mode` ("player" for each player's own, "survival" or
 //!   "creative"), `locked` (keep everyone in that mode), `difficulty`
-//!   (peaceful, gentle, normal, hard), `cheats`, `keep_inventory`
+//!   (peaceful, gentle, normal, hard), `cheats`, `creation_developers`, `keep_inventory`
 //! - `[rules]`: `fire_spreads`, `mob_griefing`, `pvp`, `guests_bring`
 //! - `[time]`: `cycle` (the day goes by) and `start` (a time to begin at,
 //!   or to hold still when there's no cycle)
@@ -84,6 +84,8 @@ pub struct GameSection {
     pub locked: bool,
     pub difficulty: String,
     pub cheats: bool,
+    /// Whoever made a creation that runs here has commands for what's its own.
+    pub creation_developers: bool,
     pub keep_inventory: bool,
     /// What every new player gets once, the first time they join in survival:
     /// item names with an optional count ("Wooden axe", "Bread 4"). Empty: nothing.
@@ -92,7 +94,7 @@ pub struct GameSection {
 
 impl Default for GameSection {
     fn default() -> Self {
-        Self { mode: "player".into(), locked: false, difficulty: "gentle".into(), cheats: true, keep_inventory: false, starting_kit: vec![] }
+        Self { mode: "player".into(), locked: false, difficulty: "gentle".into(), cheats: true, creation_developers: true, keep_inventory: false, starting_kit: vec![] }
     }
 }
 
@@ -358,6 +360,8 @@ impl WorldConfig {
         t.push_str(&format!("difficulty = {}\n", q(&self.game.difficulty)));
         t.push_str("# Ops (and you, in your own world) can use /gamemode, /tp, /time, /weather,\n# /give and the other commands that change the game. Off, nobody can.\n");
         t.push_str(&format!("cheats = {}\n", self.game.cheats));
+        t.push_str("# Whoever made a creation that runs here can use commands on what belongs to it:\n# its creatures, its things, and the blocks in its own areas. Needs cheats.\n");
+        t.push_str(&format!("creation_developers = {}\n", self.game.creation_developers));
         t.push_str("# Players keep what they carry when they fall, whatever the difficulty.\n");
         t.push_str(&format!("keep_inventory = {}\n", self.game.keep_inventory));
         t.push_str("# Every new player gets these once, the first time they join in survival (an op's\n# /kit gives them again). Item names with an optional count; none, no kit.\n");
@@ -419,6 +423,7 @@ impl crate::worlds::Kept {
                 locked: self.mode.is_some(),
                 difficulty: self.danger.as_str().into(),
                 cheats: self.cheats,
+                creation_developers: self.makers,
                 keep_inventory: self.rules.keep_inventory,
                 starting_kit: self.kit.clone(),
             },
@@ -441,6 +446,7 @@ impl crate::worlds::Kept {
         self.mode = if cfg.game.locked { mode } else { None };
         self.danger = danger_of(&cfg.game.difficulty).unwrap_or_default();
         self.cheats = cfg.game.cheats;
+        self.makers = cfg.game.creation_developers;
         self.kit = cfg.game.starting_kit.clone();
         self.rules = cfg.world_rules();
         self.daylight = cfg.time.cycle;
