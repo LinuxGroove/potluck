@@ -135,7 +135,7 @@ pub enum Msg {
         protocol: u32,
         #[serde(default)]
         pass: Option<String>,
-        /// Under 13: chat with quick lines, nothing from outside the world.
+        /// Under 13: chat always filtered, nothing from outside the world.
         #[serde(default)]
         young: bool,
         /// How they look (`skins`): the game picks one when they don't say.

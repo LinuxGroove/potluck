@@ -1,9 +1,9 @@
 //! Chat in a world. Every line goes through the world's host, so chat works
 //! in a friend's world on a LAN with no internet as well as on a server.
 //! The host tidies and filters each line, keeps anyone from flooding it,
-//! holds younger players to quick lines (and private ones with friends), and sends a short history to
-//! whoever joins. Places go in chat too: share where you are, and it shows
-//! on everyone's map to go to or keep.
+//! sends nothing of a younger player's that the filter flags, and sends a
+//! short history to whoever joins. Places go in chat too: share where you
+//! are, and it shows on everyone's map to go to or keep.
 //!
 //! Lines are shaped for a bridge to another chat later (the LinuxGroove
 //! Fluxer server): each says where it came from (`Source`), `Line::may_leave`
@@ -272,10 +272,16 @@ impl Default for Words {
     }
 }
 
+/// The game's own list, whatever list a world has.
+static LIST: std::sync::LazyLock<Words> = std::sync::LazyLock::new(Words::default);
+
+/// Why a younger player's line stays with them: others' are starred out,
+/// theirs aren't sent at all.
+pub const NOT_SENT: &str = "That wasn't sent: it has words chat doesn't allow.";
+
 /// The game's own list, for words that come round the world's host (a
 /// party's, through the market): hidden unless this player shows them.
 pub fn hide(text: &str, settings: &Settings) -> String {
-    static LIST: std::sync::LazyLock<Words> = std::sync::LazyLock::new(Words::default);
     if settings.hides_words() { LIST.mask(text) } else { text.to_string() }
 }
 
@@ -496,15 +502,15 @@ impl Chat {
         if text.is_empty() && place.is_none() {
             return Err(String::new());
         }
-        // younger players say quick lines, which need no filter
-        if who.young && !text.is_empty() && !QUICK.contains(&text.as_str()) {
-            return Err("Younger players chat with quick lines, or write to a friend with /msg NAME.".into());
-        }
         self.slow(who.id, now)?;
+        // a younger player's line with a hidden word in it goes to nobody
+        if who.young && (self.flags(&text) || self.flags(&typed.place)) {
+            return Err(NOT_SENT.into());
+        }
         typed.text = std::mem::take(&mut text);
         text = self.words.mask(&typed.text);
         let hidden = text != typed.text || place.as_ref().is_some_and(|p| p.name != typed.place);
-        let plain = (hidden && !who.young).then_some(typed);
+        let plain = hidden.then_some(typed);
         let line = Line { id: self.take_id(), name: who.name.chars().take(20).collect(), from: Source::Player(who.id), text, place, young: who.young, to: None, plain, at: crate::hosting::now() };
         Ok(line)
     }
@@ -528,6 +534,12 @@ impl Chat {
     /// The words with listed ones starred out.
     pub fn mask(&self, text: &str) -> String {
         self.words.mask(text)
+    }
+
+    /// Whether the filter would hide any of it, by this world's list or the
+    /// game's own, which a world's may leave words out of.
+    pub fn flags(&self, text: &str) -> bool {
+        self.words.mask(text) != text || LIST.mask(text) != text
     }
 
     /// Words as everyone gets them, and as typed where that hid some.
@@ -1209,9 +1221,8 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
         for (who, color, words) in lines {
             v.push(Item { label: who, kind: Kind::Line { color, words } });
         }
-        // younger players say quick lines, and type to a friend or a command
         let typed = focus.fields.get("say").cloned().unwrap_or_default();
-        v.push(field(if settings.young { "/msg NAME to a friend, or /help" } else { "Say something, or /help" }, "say", typed.clone()));
+        v.push(field("Say something, or /help", "say", typed.clone()));
         // Send stays first after the field: Enter in the field does the button after it
         v.push(button("Send", Act::Say(typed)));
         v.push(note("Or a quick line"));
@@ -1323,6 +1334,11 @@ pub fn acts(
                     continue;
                 }
                 let text = tidy(&text);
+                // the host would refuse it too: it never leaves this game
+                if settings.young && chat.flags(&text) {
+                    toasts.push(NOT_SENT);
+                    continue;
+                }
                 if !text.is_empty() {
                     chat.out.push(Say { text, place: None });
                 }

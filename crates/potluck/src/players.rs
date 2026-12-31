@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 use potluck::ai;
 use potluck::ai_talk::{self, BuildKind, Kind, Notes, TaskAsk};
 use potluck::blocks::{block, is_leaves, is_log, is_water, AIR};
-use potluck::chat::{Say, Source};
+use potluck::chat::{Line, Say, Source, QUICK};
 use potluck::items::{self, Slots, Thing};
 use potluck::net::{self, Event, Msg};
 use potluck::recipes;
@@ -1082,6 +1082,12 @@ fn free_spot(s: &Seat) -> Option<IVec3> {
 
 fn notes_path(cfg: &Cfg, world: &str, persona: &str) -> PathBuf {
     cfg.data.join("notes").join(world).join(format!("{persona}.json"))
+}
+
+/// Whether a line may go in what a model is told: a younger player's only
+/// when it's one of the quick lines.
+fn for_model(l: &Line) -> bool {
+    !l.young || QUICK.contains(&l.text.as_str())
 }
 
 /// What a player under 13 is ever answered with: fixed lines, never a model.
@@ -2310,6 +2316,10 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                                 };
                                 said.push((l.name.clone(), l.text.clone(), l.young, l.to.is_some(), near));
                             }
+                            // what a younger player typed never goes to a model
+                            if !for_model(&l) {
+                                continue;
+                            }
                             s.chat.push_back(format!("{}: {}", l.name, l.text.chars().take(120).collect::<String>()));
                             while s.chat.len() > 8 {
                                 s.chat.pop_front();
@@ -2758,6 +2768,14 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_is_never_told_what_a_younger_player_typed() {
+        let line = |text: &str, young| Line { id: 1, name: "Cy".into(), from: Source::Player(3), text: text.into(), place: None, young, to: None, plain: None, at: 0 };
+        assert!(for_model(&line("my school is on Elm Street", false)));
+        assert!(!for_model(&line("my school is on Elm Street", true)));
+        assert!(for_model(&line(QUICK[0], true)), "a quick line is one of a known list");
+    }
 
     #[test]
     fn the_fleet_address_is_the_markets_worlds_list() {
