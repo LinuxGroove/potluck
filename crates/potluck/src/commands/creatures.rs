@@ -108,25 +108,27 @@ pub enum Life {
     Went(Snap),
 }
 
+/// Changes each word in this, the names things are under too.
+pub fn each_word(v: &mut serde_json::Value, to: &dyn Fn(&str) -> String) {
+    use serde_json::Value;
+    match v {
+        Value::String(s) => *s = to(s),
+        Value::Array(all) => all.iter_mut().for_each(|v| each_word(v, to)),
+        Value::Object(o) => {
+            *o = std::mem::take(o).into_iter().map(|(k, mut v)| {
+                each_word(&mut v, to);
+                (to(&k), v)
+            }).collect()
+        }
+        _ => {}
+    }
+}
+
 impl Life {
     /// Changes each word its creation keeps on it.
     pub fn each_word(&mut self, to: &dyn Fn(&str) -> String) {
-        use serde_json::Value;
-        fn walk(v: &mut Value, to: &dyn Fn(&str) -> String) {
-            match v {
-                Value::String(s) => *s = to(s),
-                Value::Array(all) => all.iter_mut().for_each(|v| walk(v, to)),
-                Value::Object(o) => {
-                    *o = std::mem::take(o).into_iter().map(|(k, mut v)| {
-                        walk(&mut v, to);
-                        (to(&k), v)
-                    }).collect()
-                }
-                _ => {}
-            }
-        }
         let (Life::Came(s) | Life::Went(s)) = self;
-        s.fields.iter_mut().for_each(|f| walk(f, to));
+        s.fields.iter_mut().for_each(|f| each_word(f, to));
     }
 
     fn snap(&self) -> &Snap {
@@ -308,6 +310,20 @@ impl Scripts {
     /// Brings back the summoned creatures of a world that just started, and
     /// now and then writes down how each of them is.
     pub(crate) fn keep_summoned(&mut self, herd: &mut Herd) {
+        {
+            // scores, tags and data on creatures that are gone would fill the world's limit
+            let mut sh = self.shared.lock().unwrap();
+            sh.marks_look += 1;
+            if sh.marks_look.is_multiple_of(600) && !sh.store.marks.is_empty() {
+                sh.store.marks.run = sh.herd_run;
+                let store = &mut sh.store;
+                let summoned = &store.summoned;
+                if store.marks.drop_gone(|id| if id >= SUMMONED { summoned.contains_key(&id) } else { herd.bodies.contains_key(&id) }) {
+                    store.dirty = true;
+                    sh.marks_seen = None;
+                }
+            }
+        }
         let (ids, write): (Vec<(u64, bool)>, bool) = {
             let mut sh = self.shared.lock().unwrap();
             if sh.store.summoned.is_empty() {

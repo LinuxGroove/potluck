@@ -228,7 +228,7 @@ fn a_selector_is_read_with_its_filters_and_only_for_ops() {
     assert!(offers("/give @", false).is_empty() && offers("/msg @", false).is_empty());
     assert_eq!(tab(&t, "/give @a[di", &e), Tab::Text("/give @a[distance=".into()));
     assert_eq!(tab(&t, "/give @a[gamemode=su", &e), Tab::Text("/give @a[gamemode=survival".into()));
-    assert_eq!(offers("/give @a[distance=..5,s", true), ["@a[distance=..5,sort="]);
+    assert_eq!(offers("/give @a[distance=..5,s", true), ["@a[distance=..5,scores=", "@a[distance=..5,sort="]);
     assert_eq!(offers("/give @a[gamemode=c", true), ["@a[gamemode=creative"]);
 }
 
@@ -323,4 +323,44 @@ fn creatures_are_found_only_where_they_may_be() {
     assert_eq!(offers("/kill @"), ["@a", "@p", "@r", "@s", "@e", "@n"]);
     assert_eq!(offers("/heal @"), ["@a", "@p", "@r", "@s"]);
     assert_eq!(offers("/kill @e[type=w"), ["@e[type=woolly"]);
+}
+
+#[test]
+fn scores_tags_and_teams_are_read() {
+    let t = Tree::new([
+        word::<u8>("hold").then(arg("WHO", Kind::Holders).runs(1)),
+        word("get").then(arg("WHO", Kind::Holder).then(arg("WHAT", Kind::Label("an objective")).runs(2).then(arg("RANGE", Kind::Range).runs(3)))),
+    ]);
+    let e = town(true);
+    let read = |l: &str| t.read(l, &e).unwrap().map(|r| r.args).map_err(|f| f.to_string());
+    assert_eq!(read("/hold #round").unwrap().text("WHO"), "#round");
+    assert!(read("/hold Ken").is_ok() && read("/hold @e").is_ok() && read("/get @s kills").is_ok());
+    assert!(read("/hold #").is_err() && read("/hold #a,b").is_err());
+    assert!(read("/get @a kills").unwrap_err().contains("only one"));
+    assert!(read("/get Ken kills!").unwrap_err().contains("the name of an objective"));
+    assert!(read(&format!("/get Ken {}", "k".repeat(33))).is_err());
+    for (l, from, to) in [("5", 5, 5), ("..-3", i64::MIN, -3), ("3..", 3, i64::MAX), ("-1..5", -1, 5)] {
+        assert_eq!(read(&format!("/get Ken kills {l}")).unwrap().range("RANGE"), Some(Whole { from, to }), "{l}");
+    }
+    assert!(read("/get Ken kills 5..1").is_err() && read("/get Ken kills ..").is_err());
+    let s = read("/hold @a[scores={kills=5..,deaths=..2},tag=it,tag=!out,team=!,limit=2]").unwrap().selector().unwrap().1.clone();
+    assert_eq!(s.scores, [("kills".to_string(), Whole { from: 5, to: i64::MAX }), ("deaths".to_string(), Whole { from: i64::MIN, to: 2 })]);
+    assert_eq!((s.tag.len(), s.tag[1].not, s.team[0].what.as_str(), s.limit), (2, true, "", Some(2)));
+    for l in ["scores=5", "scores={kills}", "scores={}", "scores={kills=x}", "scores={kills=1", "tag=a b"] {
+        assert!(read(&format!("/hold @a[{l}]")).is_err(), "{l}");
+    }
+}
+
+#[test]
+fn paths_into_data_are_read_and_written() {
+    use crate::path::{Into, is_storage, read, write};
+    let k = |s: &str| Into::Key(s.into());
+    assert_eq!(read("team.red[0][-1].name"), Some(vec![k("team"), k("red"), Into::At(0), Into::At(-1), k("name")]));
+    for p in ["a", "a.b", "a[0].b", "a[-2][3]", ""] {
+        assert_eq!(write(&read(p).unwrap()), p);
+    }
+    for p in [".", "a.", ".a", "a..b", "[0]", "a[", "a[x]", "a[0]b", "a b", "a/b", &"a.".repeat(17)[..33]] {
+        assert_eq!(read(p), None, "{p}");
+    }
+    assert!(is_storage("quest") && is_storage("my-quest:doors") && !is_storage(":a") && !is_storage("a:b:c") && !is_storage(""));
 }

@@ -12,10 +12,11 @@ mod args;
 mod read;
 mod select;
 mod suggest;
+pub mod path;
 
 pub use args::{Args, Coord, Kind, Value, ticks};
 pub use read::{Failure, Read, Why};
-pub use select::{Base, Is, PLAYER, Range, Selector, Sort, plain};
+pub use select::{Base, Is, PLAYER, Range, Selector, Sort, Whole, plain};
 pub use suggest::{Tab, candidates, picked, tab};
 
 /// Who may use a part of the tree.
