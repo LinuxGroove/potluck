@@ -800,10 +800,7 @@ pub fn run(
                 };
                 let own = here.iter().find(|p| p.id == pid).and_then(|p| p.scope.as_ref());
                 let (creatures, kinds) = (crate::commands::creatures::all(&herd), own.map_or_else(|| scripts.kind_names(), |s| scripts.kind_names_of(&s.creations)));
-                let marks = {
-                    let sh = scripts.shared.lock().unwrap();
-                    sh.store.marks.of_run(sh.herd_run)
-                };
+                let marks = scripts.shared.lock().unwrap().marks();
                 let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), note: &|p| voxels.notes.get(&p).cloned(), chat: allowed, now, inside: None };
                 let said = match flood {
                     Err(why) => {

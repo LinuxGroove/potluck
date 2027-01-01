@@ -335,6 +335,24 @@ impl Marks {
         self.data.retain(|k, _| stays(k));
     }
 
+    /// Lets go of what's kept for creatures that are gone, so it doesn't fill
+    /// the world's limit: `here` says whether one (by its id) is still about.
+    /// Returns whether anything went.
+    pub fn drop_gone(&mut self, here: impl Fn(u64) -> bool) -> bool {
+        let run = self.run;
+        let stays = |k: &String| match k.split_once(':') {
+            Some(("w", rest)) => rest.split_once(':').is_none_or(|(r, id)| r.parse::<u64>().is_ok_and(|r| r != run) || id.parse().is_ok_and(&here)),
+            Some(("s", id)) => id.parse().is_ok_and(&here),
+            _ => true,
+        };
+        let before = (self.members.len(), self.tags.len(), self.data.len(), self.objectives.values().map(BTreeMap::len).sum::<usize>());
+        self.objectives.values_mut().for_each(|o| o.retain(|k, _| stays(k)));
+        self.members.retain(|k, _| stays(k));
+        self.tags.retain(|k, _| stays(k));
+        self.data.retain(|k, _| stays(k));
+        before != (self.members.len(), self.tags.len(), self.data.len(), self.objectives.values().map(BTreeMap::len).sum::<usize>())
+    }
+
     /// Nothing about any player, for a world that's shared.
     pub fn without_players(&mut self) {
         let stays = |k: &String| !k.starts_with("p:");
@@ -411,16 +429,29 @@ fn no_objective(name: &str) -> String {
     format!("There's no objective called {name}: /scoreboard objectives add {name} makes it.")
 }
 
+impl crate::script::GameShared {
+    /// What commands keep in this world now, copied only when it's changed.
+    pub fn marks(&mut self) -> std::sync::Arc<Marks> {
+        let run = self.herd_run;
+        if let Some((_, m)) = self.marks_seen.as_ref().filter(|(r, _)| *r == run) {
+            return m.clone();
+        }
+        let m = std::sync::Arc::new(self.store.marks.of_run(run));
+        self.marks_seen = Some((run, m.clone()));
+        m
+    }
+}
+
 impl Hands<'_> {
     /// What commands keep in this world now.
-    pub fn marks(&self) -> Marks {
-        let sh = self.scripts.shared.lock().unwrap();
-        sh.store.marks.of_run(sh.herd_run)
+    pub fn marks(&self) -> std::sync::Arc<Marks> {
+        self.scripts.shared.lock().unwrap().marks()
     }
 
     /// Changes these, one after another, and notes what each was.
     pub(super) fn put_marks(&mut self, all: Vec<Mark>) {
         let mut sh = self.scripts.shared.lock().unwrap();
+        sh.marks_seen = None;
         for mut m in all {
             m.was = sh.store.marks.get(&m.what, &m.who);
             sh.store.marks.put(&m.what, &m.who, m.now.as_deref());
@@ -583,5 +614,37 @@ impl Hands<'_> {
     fn all_of(&self, marks: &Marks, what: What, on: bool) -> Vec<Mark> {
         let all = if on { vec![(what, String::new())] } else { marks.whole(&what) };
         all.into_iter().map(|(what, who)| Mark { name: if who.starts_with(['s', 'w']) { "a creature".into() } else { String::new() }, what, who, was: None, now: on.then(String::new) }).collect()
+    }
+}
+
+#[cfg(test)]
+mod gone_tests {
+    use super::*;
+
+    #[test]
+    fn what_is_kept_for_creatures_that_are_gone_is_let_go() {
+        let mut m = Marks { run: 3, ..Default::default() };
+        m.put(&What::Tag("seen".into()), "w:3:7", Some("1"));
+        m.put(&What::Tag("seen".into()), "w:3:8", Some("1"));
+        m.put(&What::Tag("seen".into()), "w:2:9", Some("1"));
+        m.put(&What::Tag("seen".into()), "s:5", Some("1"));
+        m.put(&What::Tag("seen".into()), "p:ken", Some("1"));
+        assert!(m.drop_gone(|id| id == 7));
+        assert!(m.get(&What::Tag("seen".into()), "w:3:7").is_some(), "one still about stays");
+        assert!(m.get(&What::Tag("seen".into()), "w:3:8").is_none(), "one that's gone doesn't");
+        assert!(m.get(&What::Tag("seen".into()), "s:5").is_none());
+        assert!(m.get(&What::Tag("seen".into()), "p:ken").is_some(), "a player's stays");
+        assert!(!m.drop_gone(|id| id == 7), "nothing more to let go");
+    }
+
+    #[test]
+    fn another_world_never_shows_the_last_ones_scores() {
+        let mut sh = crate::script::GameShared::default();
+        sh.store.marks.put(&What::Tag("seen".into()), "p:ken", Some("1"));
+        assert!(!sh.marks().is_empty());
+        // leaving for a world where nothing's been marked
+        sh.store = Default::default();
+        sh.new_herd();
+        assert!(sh.marks().is_empty(), "the last world's tags came along");
     }
 }

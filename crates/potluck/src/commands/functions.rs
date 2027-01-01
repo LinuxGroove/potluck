@@ -369,7 +369,7 @@ struct Seen {
     held: Option<(String, Option<u32>, Vec<Player>)>,
     creatures: Option<Vec<Creature>>,
     kinds: Option<(String, Vec<String>)>,
-    marks: Option<super::marks::Marks>,
+    marks: Option<std::sync::Arc<super::marks::Marks>>,
 }
 
 /// What of it to look at again.
@@ -487,10 +487,7 @@ pub fn run(
             if seen.kinds.as_ref().is_none_or(|(h, _)| h != home) {
                 seen.kinds = Some((home.to_string(), if home == WORLD { scripts.kind_names() } else { scripts.kind_names_of(&[home.to_string()]) }));
             }
-            let marks = seen.marks.get_or_insert_with(|| {
-                let sh = scripts.shared.lock().unwrap();
-                sh.store.marks.of_run(sh.herd_run)
-            });
+            let marks = seen.marks.get_or_insert_with(|| scripts.shared.lock().unwrap().marks());
             let ask = Asked {
                 who: Speaker { id: pid, name: &own.name, young: words },
                 text: &line,

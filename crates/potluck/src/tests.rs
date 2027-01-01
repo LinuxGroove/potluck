@@ -8543,6 +8543,24 @@ fn functions_run_their_lines_in_turn_and_are_undone_as_one() {
     let said = run(&mut app, "/function woolly:go");
     assert!(said.contains("6 commands, and 3 didn't work (woolly:go line 2"), "{said}");
 
+    // one that waited runs for nobody, and still only reaches players in
+    // one of its creation's areas
+    let card = |app: &App| {
+        app.world().resource::<crate::chat::Chat>().doing.iter().any(|d| matches!(d, crate::commands::Do::Title(t) if t == "Hello"))
+    };
+    app.world_mut().resource_mut::<crate::chat::Chat>().doing.clear();
+    run(&mut app, "/schedule function woolly:again 1");
+    (0..30).for_each(|_| app.update());
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    (0..5).for_each(|_| app.update());
+    assert!(!card(&app), "Ken isn't in one");
+    let feet = app.world().resource::<crate::player::Me>().pos.floor().as_ivec3();
+    app.world_mut().resource_mut::<Voxels>().arena.areas.push(crate::arena::Area { key: "woolly/pen".into(), min: feet - 3, max: feet + 3, rule: crate::arena::Rule::Open, players: None, breaks: Default::default(), pvp: false });
+    run(&mut app, "/schedule function woolly:again 1");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    (0..5).for_each(|_| app.update());
+    assert!(card(&app));
+
     // with cheats off nothing runs, and what waits stays
     run(&mut app, "/schedule function tock 1");
     app.world_mut().resource_mut::<crate::net::Net>().cheats = false;

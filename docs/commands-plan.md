@@ -283,7 +283,7 @@ Everything is saved in `commands.json` beside `store.json`, and goes into kept w
 
 **What came out of building scores, tags, teams and data:**
 
-- They're kept with the world in its store, by a player's name, so they outlast a visit. A summoned creature keeps its own for as long as it's there. Any other creature is a new one when the world starts again, so its own go then. A world shared on the market leaves out what's about players.
+- They're kept with the world in its store, by a player's name, so they outlast a visit. So whoever comes by that name next has them: fine while only ops read them, but nothing may let someone in, or give them rights, by a score, tag or team until they're kept by market account. A summoned creature keeps its own for as long as it's there, and what's kept for creatures that are gone is let go within half a minute, so it never fills the world's limit. Any other creature is a new one when the world starts again, so its own go then. A world shared on the market leaves out what's about players.
 - `if score` compares two scores or takes `matches` and a range. A score nobody set is in no range, so `unless` passes.
 - An undo brings back an objective or a team with everything that was in it. What's changed since stays, as with blocks.
 - A name chat's filter would hide can't be made, since other ops read these in lists.
