@@ -7257,8 +7257,6 @@ fn chats_list_hides_words_and_phrases_and_nothing_the_game_says() {
     }
 }
 
-/// The filter is each player's own to turn off, and on by default; a
-/// younger player's is always on, and the hidden words never reach them.
 #[test]
 fn a_younger_players_personal_details_and_spelled_out_words_are_flagged() {
     let chat = crate::chat::Chat::default();
@@ -7270,6 +7268,8 @@ fn a_younger_players_personal_details_and_spelled_out_words_are_flagged() {
     }
 }
 
+/// The filter is each player's own to turn off, and on by default; a
+/// younger player's is always on, and the hidden words never reach them.
 #[test]
 fn only_players_who_arent_younger_can_turn_the_chat_filter_off() {
     use crate::chat::{Chat, Line, Place, Say, Speaker};
