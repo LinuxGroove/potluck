@@ -6,10 +6,11 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 | File | What |
 |---|---|
-| `potluck.toml` | Its name, who made it, what kind of thing it is (`kind`: `creature`, `block`, `item` for materials and gear, `food` for things to eat, `vehicle` for boats, carts and sleighs, `sky` for weather and light, `building` for structures and decorations, `music`, `npc` for folk who talk and trade, `tool`, `game`, `mod` for changes to how the game plays, `world` or `thing`; `creature` if left out), which file to run (`main`), the API it needs (`[needs] world = "0.3"`, `game = "0.1"` for boards, `store = "0.1"` to keep things, `input = "0.1"` for buttons of its own, `ui = "0.1"` for lines on the screen and questions, `sound = "0.3"` for sounds (and `[sounds]` of its own), `net = "0.1"` for a client half), its `client` file if it has one, its `[actions]` if it has any, its `[blocks]` if it makes any (world 0.12), its `[uses]` if it builds on others (world 0.50), and its license. A remix also says what it's a remix of (`remix_of`, and `[from]` with the market's code and version): leave those as the game wrote them, so the market can show its family tree and send suggested changes back |
+| `potluck.toml` | Its name, who made it, what kind of thing it is (`kind`: `creature`, `block`, `item` for materials and gear, `food` for things to eat, `vehicle` for boats, carts and sleighs, `sky` for weather and light, `building` for structures and decorations, `music`, `npc` for folk who talk and trade, `tool`, `game`, `mod` for changes to how the game plays, `world` or `thing`; `creature` if left out), which file to run (`main`), the API it needs (`[needs] world = "0.3"`, `game = "0.1"` for boards, `store = "0.1"` to keep things, `input = "0.1"` for buttons of its own, `ui = "0.1"` for lines on the screen and questions, `sound = "0.3"` for sounds (and `[sounds]` of its own), `net = "0.1"` for a client half), its `client` file if it has one, its `[actions]` if it has any, its `[blocks]` if it makes any (world 0.12), its `[uses]` if it builds on others (world 0.50), its `[functions]` if any of its files of commands run by themselves, and its license. A remix also says what it's a remix of (`remix_of`, and `[from]` with the market's code and version): leave those as the game wrote them, so the market can show its family tree and send suggested changes back |
 | `main.luau` | The code, in Luau (Lua 5.1 with types). `require("./other")` loads `other.luau` from this folder. It runs on the world's host, the only place the world changes |
 | `client.luau` | Only if it has a client half (`client = "client.luau"` in potluck.toml): code that runs on each player's own game, for what only they see. See `@potluck/net` |
 | `*.bbmodel` | Blockbench models, for creatures' bodies (`world.model`). Make them in Blockbench (any format; save the project, File > Save Model, with the texture kept inside it) |
+| `functions/*.txt` | Files of commands, one a line: a game's rules with no code, or beside it. See the page on functions |
 | `test.luau` | Only if it has tests of its own: cases that play in a world of their own, to check it does what it should. See `@potluck/test` |
 | `types/potluck.d.luau` | The API's types, for editors and AI helpers. Don't edit it: the game writes it |
 
@@ -1020,6 +1021,38 @@ end)
 - `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go around in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.
 - The rest of the API works in a case as in `main.luau`: `world.block`, `world.pockets`, `store.get` and so on. `main.luau`'s locals aren't reachable: use `test.kind` and `test.creature`.
 - `wait`, `player`, `move` and what players do hand over to the game, so give each a line of its own rather than putting one inside a call to `world` or a creature: `local p = test.player()` and then `world.spawn(kind, p.position)`, not `world.spawn(kind, test.player().position)`.
+
+<!-- page: functions | Files of commands that run by themselves: scores, tags and rules with no code -->
+
+## Functions: files of commands
+
+A function is a text file in the creation's `functions/` folder, one command a line, with `#` before a note. `potluck.toml` says which run by themselves:
+
+```toml
+[functions]
+load = ["setup"]              # functions/setup.txt, each time the creation starts
+tick = ["loop"]               # 20 times a second
+
+[functions.on]                # as a player does something
+player_fell = "respawn"
+block_placed = "count"
+```
+
+```text
+# functions/setup.txt
+scoreboard objectives add points
+
+# functions/count.txt: @s put the block down, and ~ ~ ~ is where
+execute if block ~ ~ ~ Hay run scoreboard players add @s points 1
+execute if score @s points matches 10.. run title @a We have a winner!
+```
+
+- **What sets one off:** `player_joined`, `player_left`, `player_fell`, `player_hit`, `block_placed`, `block_broken`, `block_used`, `item_placed` and `item_used`. The function runs as the player (`@s`), where the block was or where they fell. For `player_hit` it's as whoever hit, at whoever was hit, so `@p` is the one who was hit. A function can also run another (`function count`), or itself later (`schedule function count 5s`).
+- **What they can use:** `scoreboard`, `tag`, `team` and `data` for what the game remembers; `execute` for who, where and if; `summon` and `kill` for your own creatures; `give` and `clear` for your own blocks and items; `setblock`, `fill` and `clone` inside your areas (`@potluck/arena`); `title`, `tellraw` and `playsound`. The field guide on the website has every command.
+- **Whom they reach:** players standing in one of your creation's areas, and your own creatures. Anyone else isn't found.
+- **Names are your own.** Your scores, tags, teams and data are kept apart from every other creation's, with the world, so `points` is only ever yours. Someone who runs the world writes it `yourcreation:points`. A creation keeps 64 KB of data at most.
+- **Limits:** one run stops at 1,000 commands, 32 functions deep or 262,144 blocks. When the world falls behind, tick functions miss runs and don't make them up. One that stops at a limit 20 times in a row is turned off until the creation starts again. What goes wrong is in the log in Look inside, with its file and line.
+- They work in worlds with cheats off too: a function can do no more than your code.
 
 <!-- page: found | Genres, themes and how players find it -->
 

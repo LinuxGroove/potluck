@@ -183,8 +183,6 @@ impl GameShared {
     /// A world starts, with none of the last one's creatures.
     pub fn new_herd(&mut self) {
         self.herd_run = 0;
-        // and none of its scores, tags and data
-        self.marks_seen = None;
         self.arrived.clear();
     }
 
@@ -317,12 +315,13 @@ impl Scripts {
             let mut sh = self.shared.lock().unwrap();
             sh.marks_look += 1;
             if sh.marks_look.is_multiple_of(600) && !sh.store.marks.is_empty() {
-                sh.store.marks.run = sh.herd_run;
+                let sh = &mut *sh;
                 let store = &mut sh.store;
+                let marks = std::sync::Arc::make_mut(&mut store.marks);
+                marks.set_run(sh.herd_run);
                 let summoned = &store.summoned;
-                if store.marks.drop_gone(|id| if id >= SUMMONED { summoned.contains_key(&id) } else { herd.bodies.contains_key(&id) }) {
+                if marks.drop_gone(&|id| if id >= SUMMONED { summoned.contains_key(&id) } else { herd.bodies.contains_key(&id) }) {
                     store.dirty = true;
-                    sh.marks_seen = None;
                 }
             }
         }

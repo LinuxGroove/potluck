@@ -8449,13 +8449,15 @@ fn scores_tags_and_teams_are_kept_found_by_and_put_back() {
     let store = app.world().resource::<Scripts>().shared.lock().unwrap().store.clone();
     let path = std::env::temp_dir().join(format!("marks-{}.json", std::process::id()));
     std::fs::write(&path, serde_json::to_string(&store).unwrap()).unwrap();
-    assert_eq!(Store::load(&path).marks, store.marks);
+    let mut back: Marks = (*Store::load(&path).marks).clone();
+    back.set_run(store.marks.run);
+    assert_eq!(back, *store.marks);
     let mut gone = store.clone();
     gone.summoned.clear();
     std::fs::write(&path, serde_json::to_string(&gone).unwrap()).unwrap();
     let loaded = serde_json::to_string(&Store::load(&path).marks).unwrap();
     assert!(!loaded.contains("s:") && loaded.contains("p:ken") && loaded.contains("#most"), "{loaded}");
-    let mut shared: Marks = store.marks.clone();
+    let mut shared: Marks = (*store.marks).clone();
     shared.without_players();
     assert!(!serde_json::to_string(&shared).unwrap().contains("ken"));
     let _ = std::fs::remove_file(&path);
@@ -8590,6 +8592,138 @@ fn functions_run_their_lines_in_turn_and_are_undone_as_one() {
     (0..5).for_each(|_| app.update());
     assert!(run(&mut app, "/function start").to_lowercase().contains("cheats"));
     assert_eq!((score(&app, "#e"), app.world().resource::<Scripts>().shared.lock().unwrap().store.timers.len()), (None, 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A creation's functions run by themselves: as it starts, 20 times a second
+/// and on what players do, with scores of its own, whether the world has
+/// cheats or not; and one that never ends is turned off.
+#[test]
+fn a_creations_functions_run_by_themselves() {
+    use crate::chat::Chat;
+    use crate::cmdlog::{CommandLog, Find};
+    use crate::commands::functions::ByItself;
+    use crate::commands::marks::Holder;
+    use crate::creations::{Creation, Library, Manifest, Origin};
+    use crate::script::Scripts;
+    home();
+    let dir = std::env::temp_dir().join(format!("by-itself-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.insert_resource(CommandLog::server(dir.clone()));
+    app.update();
+    let manifest: Manifest = toml::from_str("name = \"Counter\"\nmain = \"main.luau\"\n[functions]\nload = [\"setup\"]\ntick = [\"loop\", \"forever\"]\n[functions.on]\nplayer_fell = \"fell\"\nblock_placed = \"placed\"\n").unwrap();
+    let files = [
+        ("main.luau", "print(1)"),
+        ("functions/setup.txt", "scoreboard objectives add n\nscoreboard objectives add up\nscoreboard players set #up up 0\ndata modify storage doors open set value true"),
+        ("functions/loop.txt", "scoreboard players add #up up 1"),
+        ("functions/forever.txt", "function forever"),
+        ("functions/fell.txt", "scoreboard players add #fell n 1\nscoreboard players add @s n 1\nexecute if block ~ ~ ~ Stone run scoreboard players add #stone n 1"),
+        ("functions/placed.txt", "execute if block ~ ~ ~ Stone if data storage counter:doors open run scoreboard players add #placed counter:n 1"),
+    ];
+    let c = Creation { id: "counter".into(), manifest, files: files.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect(), dir: None, origin: Origin::Mine, stamp: 0, knobs: Default::default(), code: None, all_ages: false };
+    assert!(ByItself::check(&c).is_ok());
+    let mut wrong = c.clone();
+    wrong.manifest.functions.on.insert("player_slept".into(), "fell".into());
+    assert!(ByItself::check(&wrong).unwrap_err().contains("doesn't know \"player_slept\""));
+    wrong.manifest.functions = ByItself { tick: vec!["lop".into()], ..Default::default() };
+    assert!(ByItself::check(&wrong).unwrap_err().contains("names \"lop\", but there's no functions/lop.txt"));
+
+    // it needs no cheats, as its code doesn't
+    app.world_mut().resource_mut::<crate::net::Net>().cheats = false;
+    let begin = |app: &mut App, c: &Creation| {
+        let mut lib = app.world_mut().resource_mut::<Library>();
+        lib.list.insert(c.id.clone(), c.clone());
+        if !lib.running.contains(&c.id) {
+            lib.running.push(c.id.clone());
+        }
+        app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| s.start(c, &mut w.resource_mut::<crate::creatures::Herd>())).unwrap();
+    };
+    begin(&mut app, &c);
+    let score = |app: &App, who: &str, o: &str| app.world().resource::<Scripts>().shared.lock().unwrap().store.marks.at("counter").score(&Holder { key: who.into(), name: who.into() }, o);
+    let until = |app: &mut App, done: &dyn Fn(&App) -> bool| {
+        let t = Instant::now();
+        while !done(app) {
+            assert!(t.elapsed() < Duration::from_secs(20), "waited too long");
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    until(&mut app, &|a| score(a, "#up", "up").is_some_and(|n| n > 1));
+    // about 20 a second, by the world's own clock, and none made up for
+    let (n, t) = (score(&app, "#up", "up").unwrap(), app.world().resource::<Time>().elapsed_secs());
+    until(&mut app, &|a| a.world().resource::<Time>().elapsed_secs() > t + 2.0);
+    let (ran, over) = (score(&app, "#up", "up").unwrap() - n, app.world().resource::<Time>().elapsed_secs() - t);
+    assert!(ran > 5 && ran as f32 <= over * 20.0 + 1.0, "{ran} in {over} s");
+
+    // the one that never ends goes off by itself, and its maker reads why
+    let told = |app: &App| app.world().resource::<Scripts>().vms["counter"].log.iter().any(|l| l.contains("counter:forever stopped at a limit 20 times in a row"));
+    until(&mut app, &told);
+    let log = app.world().resource::<CommandLog>().clone();
+
+    // what players do, where it was and as who did it: here only for the
+    // ones in its areas
+    let at = IVec3::new(200, 100, 200);
+    app.world_mut().resource_mut::<Voxels>().set(at, crate::blocks::by_name("Stone").unwrap());
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    for _ in 0..3 {
+        app.world_mut().resource_mut::<Scripts>().fell(me, at.as_vec3());
+    }
+    app.world_mut().resource_mut::<Scripts>().player_block(me, at, crate::blocks::AIR, crate::blocks::by_name("Stone").unwrap());
+    until(&mut app, &|a| score(a, "#fell", "n") == Some(3) && score(a, "#placed", "n") == Some(1));
+    assert_eq!((score(&app, "#stone", "n"), score(&app, "p:Ken", "n")), (Some(3), None));
+    let feet = app.world().resource::<crate::player::Me>().pos.floor().as_ivec3();
+    app.world_mut().resource_mut::<Voxels>().arena.areas.push(crate::arena::Area { key: "counter/pen".into(), min: feet - 3, max: feet + 3, rule: crate::arena::Rule::Open, players: None, breaks: Default::default(), pvp: false });
+    app.world_mut().resource_mut::<Scripts>().fell(me, at.as_vec3());
+    until(&mut app, &|a| score(a, "#fell", "n") == Some(4));
+    assert_eq!(score(&app, "p:Ken", "n"), Some(1));
+
+    // its names are its own: ops write them with whose they are
+    app.world_mut().resource_mut::<crate::net::Net>().cheats = true;
+    let run = |app: &mut App, line: &str| type_command(app, line).first().cloned().unwrap_or_default();
+    assert!(run(&mut app, "/scoreboard players get #fell n").starts_with("There's no objective called n"));
+    assert_eq!(run(&mut app, "/scoreboard players get #fell counter:n"), "#fell's n is 4.");
+    assert_eq!(run(&mut app, "/scoreboard objectives list"), "Objectives: counter:n, counter:up.");
+    assert_eq!(run(&mut app, "/data get storage counter:doors open"), "counter:doors's open: true");
+    assert!(run(&mut app, "/scoreboard objectives add nobody:n").starts_with("No creation called nobody"));
+    run(&mut app, "/scoreboard objectives add n");
+    run(&mut app, "/scoreboard players set #fell n 50");
+    assert_eq!(run(&mut app, "/scoreboard players operation #x n = #fell counter:n"), "Both of those have to be the same creation's, or the world's.");
+    assert!(run(&mut app, "/execute if entity @s[scores={counter:n=1}] run scoreboard players set #sees n 1").contains('1'));
+    assert!(run(&mut app, "/execute if entity @s[scores={n=1}] run scoreboard players set #sees n 2").starts_with("The test didn't pass"));
+
+    // an entry a minute for each, which can be undone; the tick one's says
+    // what it missed, and another creation can't reach these
+    app.world_mut().resource_mut::<Chat>().functions.leave();
+    let said = |id: u64| log.look(Find { id: Some(id.to_string()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
+    let entries: Vec<(u64, String)> = log.undos().iter().map(|e| (e.id, format!("{:?}", said(e.id)))).collect();
+    let of = |name: &str| entries.iter().filter(|e| e.1.contains(&format!("/function counter:{name}"))).collect::<Vec<_>>();
+    assert!(matches!(of("fell")[..], [(_, e)] if e.contains("in 4 runs") && e.contains("something a player did")), "{entries:?}");
+    assert!(matches!(of("loop")[..], [(_, e)] if e.contains("from a tick")), "{entries:?}");
+    let fell = of("fell")[0].0;
+    run(&mut app, &format!("/undo {fell}"));
+    run(&mut app, "/undo confirm");
+    assert_eq!((score(&app, "#fell", "n"), score(&app, "p:Ken", "n"), score(&app, "#placed", "n")), (None, None, Some(1)));
+    app.world_mut().resource_mut::<Library>().list.get_mut("woolly").unwrap().files.insert("functions/go.txt".into(), "scoreboard players set #up counter:up 0\nscoreboard objectives add n".into());
+    app.world_mut().resource_mut::<Chat>().functions.look_again();
+    let said = run(&mut app, "/function woolly:go");
+    assert!(said.contains("2 commands, and 1 didn't work (woolly:go line 1: counter:up isn't this creation's"), "{said}");
+
+    // starting again turns on what was off, with its files as they are now
+    let mut c = c;
+    c.files.insert("functions/forever.txt".into(), "scoreboard players add #forever n 1".into());
+    begin(&mut app, &c);
+    until(&mut app, &|a| score(a, "#forever", "n").is_some_and(|n| n > 2));
+
+    // and it's all kept with the world
+    let store = app.world().resource::<Scripts>().shared.lock().unwrap().store.clone();
+    let path = dir.join("store.json");
+    std::fs::write(&path, serde_json::to_string(&store).unwrap()).unwrap();
+    assert!(crate::script::Store::load(&path).marks.at("counter").has_objective("up"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

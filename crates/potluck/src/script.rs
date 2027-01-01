@@ -577,8 +577,6 @@ pub struct GameShared {
     pub herd_run: u64,
     /// Counts ticks between looks for marks kept on creatures that are gone.
     pub marks_look: u64,
-    /// The marks as commands last saw them (for this run), shared until one changes.
-    pub marks_seen: Option<(u64, std::sync::Arc<crate::commands::marks::Marks>)>,
     /// The summoned creatures that have been here since the world started.
     pub arrived: BTreeSet<u64>,
     pub summoned_look: u64,
@@ -999,8 +997,8 @@ pub struct Store {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub summoned: BTreeMap<u64, crate::commands::creatures::Snap>,
     /// The scores, tags and teams commands keep (`/scoreboard`, `/tag`, `/team`).
-    #[serde(default, skip_serializing_if = "crate::commands::marks::Marks::is_empty")]
-    pub marks: crate::commands::marks::Marks,
+    #[serde(default, skip_serializing_if = "no_marks")]
+    pub marks: Arc<crate::commands::marks::Marks>,
     /// The functions that run later (`/schedule`), by name, in seconds.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub timers: BTreeMap<String, f32>,
@@ -1056,6 +1054,10 @@ impl Carried {
     }
 }
 
+fn no_marks(m: &Arc<crate::commands::marks::Marks>) -> bool {
+    m.is_empty()
+}
+
 fn entry_size(key: &str, value: &serde_json::Value) -> usize {
     key.len() + value.to_string().len()
 }
@@ -1063,7 +1065,7 @@ fn entry_size(key: &str, value: &serde_json::Value) -> usize {
 impl Store {
     pub fn load(path: &std::path::Path) -> Store {
         let mut store: Store = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        store.marks.tidy(|id| store.summoned.contains_key(&id));
+        Arc::make_mut(&mut store.marks).tidy(&|id| store.summoned.contains_key(&id));
         store
     }
 
@@ -1278,6 +1280,8 @@ pub struct Vm {
     waiting: Arc<Mutex<Waiting>>,
     /// Its actions, from potluck.toml.
     pub actions: BTreeMap<String, ActionDef>,
+    /// Its functions that run by themselves, from there too.
+    pub functions: crate::commands::functions::ByItself,
     /// Where `print` writes, read after every call into the creation.
     state: Arc<Mutex<LoadState>>,
     pub kinds: Vec<KindDef>,
@@ -1357,6 +1361,13 @@ pub struct Scripts {
     pub shots: Vec<Shot>,
     /// Shots that set off or are gone since the host last looked.
     pub shot_news: Vec<ShotNews>,
+    /// Creations with functions that started since `commands::functions::run`
+    /// last looked, and what players did that those run on.
+    pub started: Vec<String>,
+    pub due: Vec<crate::commands::functions::Due>,
+    /// How long functions' commands took since the last tick, which is out
+    /// of what creations get (`ALL_TICK_BUDGET`).
+    pub commands_took: Duration,
 }
 
 /// What a creation that used up its time is told.
@@ -4008,6 +4019,7 @@ impl Vm {
             shared,
             waiting,
             actions: creation.manifest.actions.clone(),
+            functions: creation.manifest.functions.clone(),
             state: state.clone(),
             kinds: vec![],
             shapes: BTreeMap::new(),
@@ -5167,7 +5179,11 @@ impl Scripts {
             }
         }
         let saved = creation.knobs.clone();
+        crate::commands::functions::ByItself::check(creation)?;
         let mut vm = Vm::load(creation, &saved, self.shared.clone())?;
+        if !vm.functions.is_empty() {
+            self.started.push(creation.id.clone());
+        }
         vm.built_in = creation.origin == crate::creations::Origin::Base;
         // keep what the creatures were doing across a reload
         if let Some(old) = self.vms.remove(&creation.id) {
@@ -6353,6 +6369,17 @@ impl Scripts {
         r.map(|v| (printed, v))
     }
 
+    /// A player did something: has the functions that run on it run, but for
+    /// creations other than these, where it's only theirs to hear.
+    fn happened(&mut self, event: &str, player: u32, at: Option<Vec3>, only: &[String]) {
+        for (id, vm) in self.vms.iter().filter(|(_, vm)| !vm.paused) {
+            let Some(f) = vm.functions.on.get(event).filter(|_| only.iter().all(|o| o == id)) else { continue };
+            if self.due.len() < crate::commands::functions::MOST_DUE {
+                self.due.push(crate::commands::functions::Due { function: format!("{id}:{f}"), player, at });
+            }
+        }
+    }
+
     /// Ticks every creation's creatures, ten times a second.
     pub fn tick(&mut self, voxels: &mut Voxels, herd: &mut Herd, dt: f32) {
         self.time += dt as f64;
@@ -6439,6 +6466,20 @@ impl Scripts {
             sh.ui.time = time;
             sh.run_effects();
         }
+        // functions that run on any of that
+        if self.vms.values().any(|vm| !vm.functions.on.is_empty()) {
+            let middle = |p: &IVec3| Some(p.as_vec3() + Vec3::new(0.5, 0.0, 0.5));
+            joined.iter().for_each(|p| self.happened("player_joined", p.id, None, &[]));
+            block_events.iter().for_each(|(p, e, at, _)| self.happened(e, *p, middle(at), &[]));
+            item_events.iter().for_each(|(p, ..)| self.happened("item_used", *p, None, &[]));
+            fell_events.iter().for_each(|(p, at)| self.happened("player_fell", *p, Some(*at), &[]));
+            for ((by, to), owners) in hit_events.iter().zip(&hit_owners) {
+                if let Some(v) = players.iter().find(|p| p.id == *to) {
+                    self.happened("player_hit", *by, Some(v.pos), owners);
+                }
+            }
+            left.iter().for_each(|p| self.happened("player_left", p.id, None, &[]));
+        }
         self.behaving.retain(|i, _| herd.bodies.contains_key(i));
         self.fly_shots(voxels, herd, &players, time, step);
         self.keep_summoned(herd);
@@ -6447,13 +6488,14 @@ impl Scripts {
         if let Some(at) = self.resume_at.take().and_then(|r| order.iter().position(|k| *k == r)) {
             order.rotate_left(at);
         }
+        let budget = ALL_TICK_BUDGET - std::mem::take(&mut self.commands_took).min(ALL_TICK_BUDGET / 2);
         let all_began = Instant::now();
         for id in &order {
             let Some(vm) = self.vms.get_mut(id) else { continue };
             if vm.paused {
                 continue;
             }
-            let rushed = all_began.elapsed() > ALL_TICK_BUDGET;
+            let rushed = all_began.elapsed() > budget;
             if rushed && self.resume_at.is_none() {
                 self.resume_at = Some(id.clone());
             }

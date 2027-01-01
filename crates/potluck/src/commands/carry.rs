@@ -335,7 +335,7 @@ impl Hands<'_> {
                 Done::not()
             }
             Answer::Data { by, change } => self.data(by, change),
-            Answer::Marks { by, how, who, from } => self.mark(by, how, who, from),
+            Answer::Marks { by, of, how, who, from } => self.mark(by, &of, how, who, from),
             Answer::Function { by, name, run } => self.call(by, &name, run),
             Answer::Functions { by } => self.functions(by),
             Answer::Schedule { by, name, after } => self.schedule(by, name, after),
@@ -373,6 +373,7 @@ impl Hands<'_> {
                         self.put_lives(&back.lives);
                         let (put, stay) = marks.back(&back.marks, back.force);
                         self.beside.stayed += stay;
+                        drop(marks);
                         self.put_marks(put);
                         (self.jobs, self.undid) = (back.jobs, back.undid);
                         Ok(())

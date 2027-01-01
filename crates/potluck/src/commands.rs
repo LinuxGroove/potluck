@@ -1060,7 +1060,7 @@ pub enum Answer {
     /// Something `/data` keeps, changed.
     Data { by: u32, change: data::Change },
     /// Scores, tags and teams, and who that's about (and whose score it goes by).
-    Marks { by: u32, how: marks::How, who: Option<marks::Holder>, from: Option<marks::Holder> },
+    Marks { by: u32, of: String, how: marks::How, who: Option<marks::Holder>, from: Option<marks::Holder> },
     /// One of the world's settings: says it, or sets it.
     Setting { by: u32, name: Option<&'static str>, to: Option<&'static str> },
     /// What `/undo` would do, or do it. `host`: they own the world, or are
@@ -1603,9 +1603,10 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             Err(text) => Answer::Tell { who: who.id, text },
         }]),
         Command::Marks(mut how) => {
+            let of = how.of(&ask)?;
             let them = how.who().map(|n| marks::holder(&ask, n)).transpose()?;
             let from = if let marks::How::Operate { from, .. } = &how { Some(marks::holder(&ask, from)?) } else { None };
-            Ok(vec![Answer::Marks { by: who.id, how, who: them, from }])
+            Ok(vec![Answer::Marks { by: who.id, of, how, who: them, from }])
         }
         Command::Heal(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: false }]),
         Command::Feed(name) => Ok(vec![Answer::Vital { to: find(&name)?.id, by: who.id, feed: true }]),

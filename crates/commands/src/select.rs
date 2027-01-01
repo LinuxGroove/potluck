@@ -219,7 +219,7 @@ impl Selector {
             }
             "tag" | "team" => {
                 let n = is(value);
-                if !n.what.is_empty() && !is_label(&n.what) {
+                if !n.what.is_empty() && !crate::path::is_storage(&n.what) {
                     return Err(wrong(&format!("the name of a {word}")));
                 }
                 if word == "tag" { &mut self.tag } else { &mut self.team }.push(n);
@@ -229,7 +229,7 @@ impl Selector {
                 let inside = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')).ok_or_else(wants)?;
                 for one in inside.split(',') {
                     let (objective, range) = one.split_once('=').ok_or_else(wants)?;
-                    let range = Whole::read(range.trim()).filter(|_| is_label(objective.trim())).ok_or_else(wants)?;
+                    let range = Whole::read(range.trim()).filter(|_| crate::path::is_storage(objective.trim())).ok_or_else(wants)?;
                     self.scores.push((objective.trim().to_string(), range));
                 }
             }
