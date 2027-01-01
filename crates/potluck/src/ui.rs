@@ -2389,7 +2389,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 v.push(Item { label: label.into(), kind: Kind::Field { key: "newpin".into(), value: pin.clone() } });
                 v.push(button(if settings.parent_pin.is_empty() { "Set the PIN" } else { "Change the PIN" }, Act::SetPin(pin)));
             } else {
-                v.push(Item { label: "Under 13: shares by code, with friends, and plays on all-ages servers".into(), kind: Kind::Toggle { key: "young".into(), value: settings.young } });
+                v.push(Item { label: "Under 13: shares by code, all-ages servers only".into(), kind: Kind::Toggle { key: "young".into(), value: settings.young } });
                 v.push(Item { label: "Can share creations".into(), kind: Kind::Toggle { key: "sharing".into(), value: settings.sharing } });
                 v.push(Item { label: "Can join servers from the market's list".into(), kind: Kind::Toggle { key: "servers".into(), value: settings.servers } });
                 v.push(toggle("Can chat in a world", "chat", settings.chat));
@@ -2403,7 +2403,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 if settings.young {
                     v.push(toggle("Can play in worlds with unchecked creations", "unchecked", settings.unchecked));
                 }
-                v.push(toggle("Always connect through LinuxGroove, so friends never see this computer's address", "through_relay", settings.through_relay));
+                v.push(toggle("Hide this computer's address from friends", "through_relay", settings.through_relay));
             }
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));

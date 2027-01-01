@@ -974,7 +974,7 @@ impl Net {
             return Err("only the world's host can share it".into());
         }
         if through_relay && relay.is_none() {
-            return Err("Always connect through LinuxGroove is on, and LinuxGroove's relay isn't running".into());
+            return Err("Hiding your address is on, and LinuxGroove's relay isn't running".into());
         }
         if let Role::Solo = self.role {
             let (tx, rx) = channel();
