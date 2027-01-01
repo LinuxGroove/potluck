@@ -126,6 +126,9 @@ pub struct Settings {
     /// Bad language in chat is starred out. On unless a player who isn't
     /// younger turns it off; ask `hides_words`, which knows younger players.
     pub chat_filter: bool,
+    /// A parent can let a younger player type their own chat lines. Off, they
+    /// send quick lines (and commands) only.
+    pub young_free_chat: bool,
     /// Who may join this player's world when they share it from home:
     /// "friends" or "code" (anyone with the code).
     pub world_who: String,
@@ -227,6 +230,7 @@ impl Default for Settings {
             story_arrows: "main".into(),
             chat: true,
             chat_filter: true,
+            young_free_chat: false,
             world_who: "friends".into(),
             has_friends: false,
             through_relay: false,

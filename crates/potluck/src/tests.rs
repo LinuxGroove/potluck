@@ -7260,6 +7260,17 @@ fn chats_list_hides_words_and_phrases_and_nothing_the_game_says() {
 /// The filter is each player's own to turn off, and on by default; a
 /// younger player's is always on, and the hidden words never reach them.
 #[test]
+fn a_younger_players_personal_details_and_spelled_out_words_are_flagged() {
+    let chat = crate::chat::Chat::default();
+    for bad in ["call me 5551234567", "my number is 555 12 34", "add me on discord", "see www.x.org", "mail me at a@b.c", "visit foo dot com", "f u c k"] {
+        assert!(chat.flags(bad), "{bad}");
+    }
+    for ok in ["hello there", "I have 3 apples", "nice build!"] {
+        assert!(!chat.flags(ok), "{ok}");
+    }
+}
+
+#[test]
 fn only_players_who_arent_younger_can_turn_the_chat_filter_off() {
     use crate::chat::{Chat, Line, Place, Say, Speaker};
     use crate::settings::Settings;

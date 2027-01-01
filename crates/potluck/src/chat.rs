@@ -275,9 +275,47 @@ impl Default for Words {
 /// The game's own list, whatever list a world has.
 static LIST: std::sync::LazyLock<Words> = std::sync::LazyLock::new(Words::default);
 
+/// Said when a younger player types in a game whose parent hasn't allowed it.
+pub const QUICK_ONLY: &str = "Use a quick line, or ask a parent to let you type.";
+
 /// Why a younger player's line stays with them: others' are starred out,
 /// theirs aren't sent at all.
 pub const NOT_SENT: &str = "That wasn't sent: it has words chat doesn't allow.";
+
+/// Whether a line looks like personal details or a way to move elsewhere: a
+/// link, an address with an at sign, a run of digits, or a request to add
+/// them on another app. A younger player's line with any of these isn't sent.
+pub fn personal(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let squashed: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
+    const MARKS: [&str; 14] = ["http", "www", ".com", ".net", ".org", ".gg", "dot com", "discord", "snapchat", "instagram", "tiktok", "whatsapp", "telegram", "addme"];
+    if lower.contains('@') || MARKS.iter().any(|m| lower.contains(m) || m.len() > 5 && !m.starts_with('.') && squashed.contains(&m.replace(' ', ""))) {
+        return true;
+    }
+    // seven digits or more in all, as a phone number has, however they're spaced
+    lower.chars().filter(char::is_ascii_digit).count() >= 7
+}
+
+/// Single letters said one at a time ("b a d") put together, so spacing
+/// words out doesn't get them past the list.
+fn join_spelled(text: &str) -> String {
+    let mut out: Vec<String> = vec![];
+    let mut run = String::new();
+    for w in text.split_whitespace() {
+        if w.chars().count() == 1 && w.chars().all(char::is_alphanumeric) {
+            run.push_str(w);
+            continue;
+        }
+        if !run.is_empty() {
+            out.push(std::mem::take(&mut run));
+        }
+        out.push(w.to_string());
+    }
+    if !run.is_empty() {
+        out.push(run);
+    }
+    out.join(" ")
+}
 
 /// The game's own list, for words that come round the world's host (a
 /// party's, through the market): hidden unless this player shows them.
@@ -539,7 +577,10 @@ impl Chat {
     /// Whether the filter would hide any of it, by this world's list or the
     /// game's own, which a world's may leave words out of.
     pub fn flags(&self, text: &str) -> bool {
-        self.words.mask(text) != text || LIST.mask(text) != text
+        self.words.mask(text) != text || LIST.mask(text) != text || personal(text) || {
+            let joined = join_spelled(text);
+            joined != text && (self.words.mask(&joined) != joined || LIST.mask(&joined) != joined)
+        }
     }
 
     /// Words as everyone gets them, and as typed where that hid some.
@@ -603,7 +644,9 @@ impl Chat {
         if self.lines.iter().any(|(l, _)| l.id == line.id && l.at == line.at && l.text == line.text) {
             return;
         }
-        if let Some(path) = &self.log {
+        // what a younger player typed is free text that may hold personal
+        // details: a world doesn't keep it (quick lines are a known list)
+        if let Some(path) = self.log.as_ref().filter(|_| !line.young || QUICK.contains(&line.text.as_str())) {
             write_log(path, &line);
         }
         if line.may_leave() {
@@ -1227,7 +1270,7 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
             v.push(Item { label: who, kind: Kind::Line { color, words } });
         }
         let typed = focus.fields.get("say").cloned().unwrap_or_default();
-        v.push(field("Say something, or /help", "say", typed.clone()));
+        v.push(field(if settings.young && !settings.young_free_chat { "/msg NAME to a friend, or /help" } else { "Say something, or /help" }, "say", typed.clone()));
         // Send stays first after the field: Enter in the field does the button after it
         v.push(button("Send", Act::Say(typed)));
         v.push(note("Or a quick line"));
@@ -1339,6 +1382,10 @@ pub fn acts(
                     continue;
                 }
                 let text = tidy(&text);
+                if settings.young && !settings.young_free_chat && !QUICK.contains(&text.as_str()) {
+                    toasts.push(QUICK_ONLY);
+                    continue;
+                }
                 // the host would refuse it too: it never leaves this game
                 if settings.young && chat.flags(&text) {
                     toasts.push(NOT_SENT);

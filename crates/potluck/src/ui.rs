@@ -2393,6 +2393,9 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 v.push(Item { label: "Can share creations".into(), kind: Kind::Toggle { key: "sharing".into(), value: settings.sharing } });
                 v.push(Item { label: "Can join servers from the market's list".into(), kind: Kind::Toggle { key: "servers".into(), value: settings.servers } });
                 v.push(toggle("Can chat in a world", "chat", settings.chat));
+                if settings.young {
+                    v.push(toggle("Can type their own chat lines (off: quick lines only)", "young_free_chat", settings.young_free_chat));
+                }
                 v.push(toggle("Can share worlds with friends", "share_worlds", settings.share_worlds));
                 v.push(toggle("Can join friends' worlds", "join_worlds", settings.join_worlds));
                 v.push(toggle("New friends need your OK (this PIN)", "friends_ok", settings.friends_ok));
@@ -4566,6 +4569,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         // younger players' chat is always filtered
         ("chat_filter", KnobValue::Toggle(b)) if !settings.young => settings.chat_filter = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,
+        ("young_free_chat", KnobValue::Toggle(b)) if focus.parents_open => settings.young_free_chat = b,
         // a parent's, once unlocked
         ("young", KnobValue::Toggle(b)) if focus.parents_open => {
             settings.young = b;
