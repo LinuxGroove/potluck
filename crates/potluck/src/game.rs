@@ -817,9 +817,8 @@ pub fn host_step(
                 if (at.as_vec3() + Vec3::splat(0.5)).distance(player.pos) > USE_REACH + 1.0 {
                     continue;
                 }
-                // younger players' signs stay blank, as their chat keeps to
-                // the quick lines, and everyone's words go through chat's
-                // word list
+                // younger players' signs stay blank, and everyone's words go
+                // through chat's word list
                 let young = if me.is_some() && pid == my_id { settings.young } else { net.young_of(pid) };
                 if !young {
                     let lines: Vec<String> = crate::holders::tidy(&lines).iter().map(|l| chat.mask(l)).collect();

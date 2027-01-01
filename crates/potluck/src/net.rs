@@ -135,7 +135,7 @@ pub enum Msg {
         protocol: u32,
         #[serde(default)]
         pass: Option<String>,
-        /// Under 13: chat with quick lines, nothing from outside the world.
+        /// Under 13: chat always filtered, nothing from outside the world.
         #[serde(default)]
         young: bool,
         /// How they look (`skins`): the game picks one when they don't say.
@@ -974,7 +974,7 @@ impl Net {
             return Err("only the world's host can share it".into());
         }
         if through_relay && relay.is_none() {
-            return Err("Always connect through LinuxGroove is on, and LinuxGroove's relay isn't running".into());
+            return Err("Connect through LinuxGroove is on, and LinuxGroove's relay isn't running".into());
         }
         if let Role::Solo = self.role {
             let (tx, rx) = channel();

@@ -2389,18 +2389,21 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 v.push(Item { label: label.into(), kind: Kind::Field { key: "newpin".into(), value: pin.clone() } });
                 v.push(button(if settings.parent_pin.is_empty() { "Set the PIN" } else { "Change the PIN" }, Act::SetPin(pin)));
             } else {
-                v.push(Item { label: "Under 13: shares by code, with friends, and plays on all-ages servers".into(), kind: Kind::Toggle { key: "young".into(), value: settings.young } });
+                v.push(Item { label: "Under 13: by code, friends, all-ages servers".into(), kind: Kind::Toggle { key: "young".into(), value: settings.young } });
                 v.push(Item { label: "Can share creations".into(), kind: Kind::Toggle { key: "sharing".into(), value: settings.sharing } });
                 v.push(Item { label: "Can join servers from the market's list".into(), kind: Kind::Toggle { key: "servers".into(), value: settings.servers } });
                 v.push(toggle("Can chat in a world", "chat", settings.chat));
+                if settings.young {
+                    v.push(toggle("Can type chat (off: quick lines)", "young_free_chat", settings.young_free_chat));
+                }
                 v.push(toggle("Can share worlds with friends", "share_worlds", settings.share_worlds));
                 v.push(toggle("Can join friends' worlds", "join_worlds", settings.join_worlds));
                 v.push(toggle("New friends need your OK (this PIN)", "friends_ok", settings.friends_ok));
                 // only younger players are kept out of those worlds
                 if settings.young {
-                    v.push(toggle("Can play in worlds with creations nobody has checked for all ages", "unchecked", settings.unchecked));
+                    v.push(toggle("Can play in worlds with unchecked creations", "unchecked", settings.unchecked));
                 }
-                v.push(toggle("Always connect through LinuxGroove, so friends never see this computer's address", "through_relay", settings.through_relay));
+                v.push(toggle("Connect through LinuxGroove, hiding this address", "through_relay", settings.through_relay));
             }
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
@@ -4566,6 +4569,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         // younger players' chat is always filtered
         ("chat_filter", KnobValue::Toggle(b)) if !settings.young => settings.chat_filter = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,
+        ("young_free_chat", KnobValue::Toggle(b)) if focus.parents_open => settings.young_free_chat = b,
         // a parent's, once unlocked
         ("young", KnobValue::Toggle(b)) if focus.parents_open => {
             settings.young = b;

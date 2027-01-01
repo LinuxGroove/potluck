@@ -7169,7 +7169,7 @@ fn a_trip_fades_lands_on_open_ground_and_stops_if_you_move() {
 }
 
 #[test]
-fn chat_hides_listed_words_keeps_younger_players_to_quick_lines_and_slows_floods() {
+fn chat_hides_listed_words_sends_nothing_flagged_from_younger_players_and_slows_floods() {
     use crate::chat::{Chat, Say, Speaker};
     let mut chat = Chat::default();
     let say = |t: &str| Say { text: t.into(), place: None };
@@ -7188,8 +7188,20 @@ fn chat_hides_listed_words_keeps_younger_players_to_quick_lines_and_slows_floods
     assert!(chat.hear(Speaker { ..drew }, say("hello"), false, 40.0).unwrap_err().contains("off"), "a world can turn chat off");
 
     let cy = Speaker { id: 3, name: "Cy", young: true };
-    assert!(chat.hear(Speaker { ..cy }, say("my address is"), true, 0.0).unwrap_err().contains("quick lines"));
-    let l = chat.hear(Speaker { ..cy }, say("Nice build!"), true, 1.0).unwrap();
+    let not_sent = Err(crate::chat::NOT_SENT.to_string());
+    for bad in ["oh shit", "what a SH1T idea", "sh!t", "a blow - job"] {
+        assert_eq!(chat.hear(Speaker { ..cy }, say(bad), true, 0.0), not_sent, "{bad}: not starred, not sent");
+    }
+    let hill = Say { text: "look".into(), place: Some(crate::chat::Place { name: "Shit hill".into(), at: [10, 30, 10] }) };
+    assert_eq!(chat.hear(Speaker { ..cy }, hill, true, 0.0), not_sent, "nor a place's name");
+    assert!(chat.hear(Speaker { ..cy }, say("oh shit"), true, 0.0).unwrap_err().contains("Slow down"), "tries count");
+    let mut loose = Chat::default();
+    loose.use_words("blast");
+    for bad in ["blast it", "oh shit"] {
+        assert_eq!(loose.hear(Speaker { ..cy }, say(bad), true, 0.0), not_sent, "{bad}: by the world's list and the game's own");
+    }
+    let l = chat.hear(Speaker { ..cy }, say("come and see my   castle by the river"), true, 20.0).unwrap();
+    assert_eq!((l.text.as_str(), &l.plain), ("come and see my castle by the river", &None), "anything else, in their own words");
     assert!(l.young && !l.may_leave(), "a younger player's lines stay in the world");
     chat.keep(l, 1.0);
     // a place, with its name tidied
@@ -7242,6 +7254,17 @@ fn chats_list_hides_words_and_phrases_and_nothing_the_game_says() {
     }
     for n in names {
         assert_eq!(words.mask(&n), n);
+    }
+}
+
+#[test]
+fn a_younger_players_personal_details_and_spelled_out_words_are_flagged() {
+    let chat = crate::chat::Chat::default();
+    for bad in ["call me 5551234567", "my number is 555 12 34", "add me on discord", "see www.x.org", "mail me at a@b.c", "visit foo dot com", "f u c k"] {
+        assert!(chat.flags(bad), "{bad}");
+    }
+    for ok in ["hello there", "I have 3 apples", "nice build!"] {
+        assert!(!chat.flags(ok), "{ok}");
     }
 }
 
@@ -7332,13 +7355,13 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     say(&drew, "hello everyone");
     // two sockets race, so Cy speaks once Drew's line is in
     pump(&mut app, &mut [&mut drew, &mut cy], &|g| !g[0].lines.is_empty());
-    say(&cy, "where do you live");
-    say(&cy, "Hi!");
+    say(&cy, "oh shit");
+    say(&cy, "come see my farm");
     pump(&mut app, &mut [&mut drew, &mut cy], &|g| g.iter().all(|g| g.lines.len() >= 2) && !g[1].toasts.is_empty());
     let texts = |g: &Guest| g.lines.iter().map(|l| format!("{}: {}", l.name, l.text)).collect::<Vec<_>>();
-    assert_eq!(texts(&drew), ["Drew: hello everyone", "Cy: Hi!"]);
-    assert_eq!(texts(&cy), ["Drew: hello everyone", "Cy: Hi!"]);
-    assert!(cy.toasts.iter().any(|t| t.contains("quick lines")), "{:?}", cy.toasts);
+    assert_eq!(texts(&drew), ["Drew: hello everyone", "Cy: come see my farm"], "their own words, and nothing flagged");
+    assert_eq!(texts(&cy), ["Drew: hello everyone", "Cy: come see my farm"]);
+    assert_eq!(cy.toasts, [crate::chat::NOT_SENT]);
     // bad language: filtered for both, and what was typed only for Drew's game
     say(&drew, "oh shit");
     pump(&mut app, &mut [&mut drew, &mut cy], &|g| g.iter().all(|g| g.lines.len() >= 3));
@@ -17352,7 +17375,7 @@ fn what_ops_write_on_others_screens_follows_chats_rules() {
             a => panic!("{line}: {a:?}"),
         };
         assert_eq!(words, "***** off", "{line}");
-        assert!(ask(true, line).unwrap_err().contains("quick lines"), "{line}");
+        assert!(ask(true, line).unwrap_err().contains("in chat only"), "{line}");
     }
     assert!(matches!(ask(true, "/kick Drew").unwrap().as_slice(), [Answer::Kick { .. }]));
     assert!(ask(false, "/playsound chimes Drew").unwrap_err().contains("one of the game's sounds"));
@@ -17426,10 +17449,14 @@ fn younger_players_write_privately_only_with_friends() {
         let p = here.iter().find(|p| p.id == id).unwrap();
         host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, note: &|_| None, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: id as f64 * 100.0 })
     };
-    for (from, to) in [(2, "Cy"), (3, "Ada")] {
-        let got = ask(from, &format!("/msg {to} blast it")).unwrap();
+    for (from, to, text, shown) in [(2, "Cy", "blast it", "***** it"), (3, "Ada", "come and see", "come and see")] {
+        let got = ask(from, &format!("/msg {to} {text}")).unwrap();
         let [Answer::Private(l)] = got.as_slice() else { panic!("{from} {to}: {got:?}") };
-        assert_eq!((l.text.as_str(), l.young), ("***** it", from == 3), "filtered both ways");
+        assert_eq!((l.text.as_str(), l.young), (shown, from == 3));
+    }
+    // a friend's is starred, theirs goes nowhere, by the world's list or the game's own
+    for bad in ["/msg Ada blast it", "/r blast it", "/msg Ada oh shit"] {
+        assert_eq!(ask(3, bad).unwrap_err(), crate::chat::NOT_SENT, "{bad}");
     }
     assert!(ask(3, "/r hello").is_ok(), "and answers");
     // the host, a developer and another younger player are no friends of Cy's
