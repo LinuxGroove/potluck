@@ -6,10 +6,10 @@
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use potluck_commands::{Args, Base, Coord, Is, Selector, Sort, Value, PLAYER};
+use potluck_commands::{Args, Base, Coord, Is, Selector, Sort, Value, Whole, PLAYER};
 
 use super::creatures::{self, Creature};
-use super::{Asked, Command, Player};
+use super::{data, marks, Asked, Command, Player};
 use crate::chat::CONSOLE;
 
 /// The most a line may come to: everyone as everyone is a lot of players.
@@ -150,6 +150,13 @@ pub enum Test {
     Block(Coord, Option<Coord>, Coord, String),
     /// Someone is found.
     Entity(Value),
+    /// There's something at this path on it.
+    Data(data::On, String),
+    DataOf(Value, String),
+    /// One's score is in a range; a score that isn't there is in none.
+    Score(Value, String, Whole),
+    /// Two scores, compared.
+    Scores(Value, String, &'static str, Value, String),
 }
 
 /// Whoever a name or a selector is, asked from `run`: at least one.
@@ -158,6 +165,35 @@ fn those<'a>(who: &Value, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a>>, 
         Value::Select(s) => find(s, run, ask),
         Value::Player(name) => super::whom(ask.here, ask.who.id, name).map(|p| vec![Found::Player(p)]),
         _ => Err("Say who: that needs a player's name.".into()),
+    }
+}
+
+/// The score of the one this is, if it has one.
+fn score_of(who: &Value, objective: &str, run: &Run, ask: &Asked) -> Result<Option<i64>, String> {
+    if !ask.marks.has_objective(objective) {
+        return Err(format!("There's no objective called {objective}."));
+    }
+    let them = match who {
+        Value::Text(made_up) => marks::holder(ask, made_up)?,
+        // finding nobody is an answer, and not being told isn't
+        Value::Select(s) => {
+            if s.needs_place() {
+                run.asks_from_here()?;
+            }
+            match find(s, run, ask) {
+                Ok(found) => held(found[0], ask),
+                Err(_) => return Ok(None),
+            }
+        }
+        _ => held(those(who, run, ask)?[0], ask),
+    };
+    Ok(ask.marks.score(&them, objective))
+}
+
+fn held(f: Found, ask: &Asked) -> marks::Holder {
+    match f {
+        Found::Player(p) => marks::Holder::player(p),
+        Found::Creature(c) => ask.marks.creature(c),
     }
 }
 
@@ -204,6 +240,7 @@ pub fn find<'a>(s: &Selector, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a
         .filter(|p| s.level.is_none_or(|r| r.holds(p.level as f32)))
         .map(Found::Player)
         .chain(creatures)
+        .filter(|f| ask.marks.fits(&held(*f, ask), s))
         .filter(|f| ask.scope().is_none_or(|s| s.sees(f)))
         .filter(|f| s.distance.is_none_or(|r| r.holds(f.pos().distance(from))) && (!boxed || inside(f.pos())))
         .collect();
@@ -283,6 +320,13 @@ fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
                     }
                     those(who, &run, ask).is_ok()
                 }
+                Test::Data(on, path) => data::there(on, path, &run, ask)?,
+                Test::DataOf(who, path) => data::there_for(who, path, &run, ask)?,
+                Test::Score(who, objective, range) => score_of(who, objective, &run, ask)?.is_some_and(|n| range.holds(n)),
+                Test::Scores(who, objective, sign, other, by) => {
+                    let (a, b) = (score_of(who, objective, &run, ask)?, score_of(other, by, &run, ask)?);
+                    a.zip(b).is_some_and(|(a, b)| marks::compare(sign, a, b))
+                }
             };
             if so != *not { vec![run] } else { vec![] }
         }
@@ -352,7 +396,7 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
 }
 
 /// Whoever this is where a name goes.
-fn name_of(who: Who) -> String {
+pub fn name_of(who: Who) -> String {
     match who {
         Who::Player(id) => super::by_id(id),
         Who::Creature(id) => creatures::by_id(id),
@@ -380,6 +424,16 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         Command::EndEffect { name: n, what } if n.is_empty() => Command::EndEffect { name, what },
         Command::Spawnpoint { name: n, at } if n.is_empty() => Command::Spawnpoint { name, at },
         Command::Kill(n) if n.is_empty() => Command::Kill(name),
+        Command::Marks(mut how) => {
+            if let Some(n) = how.who().filter(|n| n.is_empty()) {
+                *n = name;
+            }
+            Command::Marks(how)
+        }
+        Command::Data(mut what) => {
+            what.who().into_iter().filter(|n| n.is_empty()).for_each(|n| *n = name.clone());
+            Command::Data(what)
+        }
         Command::Heal(n) if n.is_empty() => Command::Heal(name),
         Command::Feed(n) if n.is_empty() => Command::Feed(name),
         Command::Playsound { sound, name: n } if n.is_empty() => Command::Playsound { sound, name },
