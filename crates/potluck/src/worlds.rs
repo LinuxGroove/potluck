@@ -791,7 +791,22 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
     files.insert("world.toml".to_string(), toml::to_string(&plan).map_err(|e| e.to_string())?);
     if let (false, Ok(store)) = (story, std::fs::read_to_string(d.join("store.json"))) {
         if !matches!(store.trim(), "" | "{}") {
-            files.insert("store.json".to_string(), store);
+            // the players' own scores, tags and teams stay here
+            let mut all: serde_json::Value = serde_json::from_str(&store).map_err(|e| e.to_string())?;
+            // marks that can't be cleaned are left out, never shared as they are
+            match all.get("marks").cloned().map(serde_json::from_value::<crate::commands::marks::Marks>) {
+                Some(Ok(mut m)) => {
+                    m.without_players();
+                    all["marks"] = serde_json::to_value(m).map_err(|e| e.to_string())?;
+                }
+                Some(Err(_)) => {
+                    if let Some(o) = all.as_object_mut() {
+                        o.remove("marks");
+                    }
+                }
+                None => {}
+            }
+            files.insert("store.json".to_string(), all.to_string());
         }
     }
     if let (false, Ok(bytes)) = (story, std::fs::read(d.join("world.potluck"))) {

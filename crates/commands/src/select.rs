@@ -25,7 +25,7 @@ pub const BASES: [(&str, Base); 6] = [("@a", Base::All), ("@p", Base::Nearest), 
 pub const PLAYER: &str = "player";
 
 /// The words a filter may start with.
-pub const FILTERS: [&str; 13] = ["type", "distance", "x", "y", "z", "dx", "dy", "dz", "name", "gamemode", "level", "sort", "limit"];
+pub const FILTERS: [&str; 16] = ["type", "distance", "x", "y", "z", "dx", "dy", "dz", "name", "gamemode", "level", "tag", "team", "scores", "sort", "limit"];
 
 const MODES: [&str; 3] = ["survival", "creative", "spectator"];
 const SORTS: [(&str, Sort); 4] = [("nearest", Sort::Nearest), ("furthest", Sort::Furthest), ("random", Sort::Random), ("arbitrary", Sort::Arbitrary)];
@@ -56,6 +56,34 @@ impl Range {
     }
 }
 
+/// Whole numbers from one to another, both in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Whole {
+    pub from: i64,
+    pub to: i64,
+}
+
+impl Whole {
+    pub fn read(s: &str) -> Option<Whole> {
+        let n = |s: &str| s.parse::<i32>().ok().map(i64::from);
+        let r = match s.split_once("..") {
+            None => n(s).map(|v| Whole { from: v, to: v })?,
+            Some(("", "")) => return None,
+            Some((a, b)) => Whole { from: if a.is_empty() { i64::MIN } else { n(a)? }, to: if b.is_empty() { i64::MAX } else { n(b)? } },
+        };
+        (r.from <= r.to).then_some(r)
+    }
+
+    pub fn holds(&self, v: i64) -> bool {
+        (self.from..=self.to).contains(&v)
+    }
+}
+
+/// Whether this can name a tag, a team or an objective.
+pub fn is_label(s: &str) -> bool {
+    (1..=32).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "_-.+".contains(c))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sort {
     Nearest,
@@ -84,6 +112,12 @@ pub struct Selector {
     pub name: Vec<Is>,
     pub mode: Vec<Is>,
     pub level: Option<Range>,
+    /// Tags it has, or hasn't, all of them so. "" is having none.
+    pub tag: Vec<Is>,
+    /// The team it's in; "" is none.
+    pub team: Vec<Is>,
+    /// Scores it has, each by its objective.
+    pub scores: Vec<(String, Whole)>,
     pub sort: Sort,
     pub limit: Option<u32>,
 }
@@ -120,6 +154,9 @@ impl Selector {
             name: vec![],
             mode: vec![],
             level: None,
+            tag: vec![],
+            team: vec![],
+            scores: vec![],
             sort: match base {
                 Base::Nearest | Base::Near => Sort::Nearest,
                 Base::Random => Sort::Random,
@@ -145,7 +182,7 @@ impl Selector {
             let Some(known) = FILTERS.iter().find(|f| f.eq_ignore_ascii_case(word)) else {
                 return Err(format!("A selector can't go by \"{}\", only by {}.", word.chars().take(20).collect::<String>(), FILTERS.join(", ")));
             };
-            let many = matches!(*known, "type" | "name" | "gamemode");
+            let many = matches!(*known, "type" | "name" | "gamemode" | "tag" | "team");
             if seen.contains(known) && !many {
                 return Err(format!("{known} is there twice."));
             }
@@ -180,6 +217,22 @@ impl Selector {
                 }
                 self.name.push(n);
             }
+            "tag" | "team" => {
+                let n = is(value);
+                if !n.what.is_empty() && !is_label(&n.what) {
+                    return Err(wrong(&format!("the name of a {word}")));
+                }
+                if word == "tag" { &mut self.tag } else { &mut self.team }.push(n);
+            }
+            "scores" => {
+                let wants = || wrong("scores in braces, like {kills=5..}");
+                let inside = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')).ok_or_else(wants)?;
+                for one in inside.split(',') {
+                    let (objective, range) = one.split_once('=').ok_or_else(wants)?;
+                    let range = Whole::read(range.trim()).filter(|_| is_label(objective.trim())).ok_or_else(wants)?;
+                    self.scores.push((objective.trim().to_string(), range));
+                }
+            }
             "type" => {
                 let mut k = is(value);
                 k.what = plain(&k.what);
@@ -208,13 +261,14 @@ pub fn plain(name: &str) -> String {
     name.trim().replace('_', " ").to_lowercase()
 }
 
-/// One filter, up to the comma or bracket after it (not in quotes).
+/// One filter, up to the comma or bracket after it (not in quotes or braces).
 fn part(rest: &str) -> Option<(&str, usize)> {
-    let mut quoted = false;
+    let (mut quoted, mut braces) = (false, false);
     for (i, c) in rest.char_indices() {
         match c {
             '"' => quoted = !quoted,
-            ',' | ']' if !quoted => return Some((&rest[..i], i)),
+            '{' | '}' if !quoted => braces = c == '{',
+            ',' | ']' if !quoted && !braces => return Some((&rest[..i], i)),
             _ => {}
         }
     }
