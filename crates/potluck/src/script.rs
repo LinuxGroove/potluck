@@ -575,6 +575,10 @@ pub struct GameShared {
     /// Which run of a world this is, to tell its creatures' ids from the
     /// last one's; 0 till something asks (`new_herd`).
     pub herd_run: u64,
+    /// Counts ticks between looks for marks kept on creatures that are gone.
+    pub marks_look: u64,
+    /// The marks as commands last saw them (for this run), shared until one changes.
+    pub marks_seen: Option<(u64, std::sync::Arc<crate::commands::marks::Marks>)>,
     /// The summoned creatures that have been here since the world started.
     pub arrived: BTreeSet<u64>,
     pub summoned_look: u64,

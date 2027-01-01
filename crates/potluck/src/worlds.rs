@@ -793,12 +793,20 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
         if !matches!(store.trim(), "" | "{}") {
             // the players' own scores, tags and teams stay here
             let mut all: serde_json::Value = serde_json::from_str(&store).map_err(|e| e.to_string())?;
-            let marks = all.get("marks").cloned().and_then(|m| serde_json::from_value::<crate::commands::marks::Marks>(m).ok());
-            if let Some(mut m) = marks {
-                m.without_players();
-                all["marks"] = serde_json::to_value(m).map_err(|e| e.to_string())?;
+            // marks that can't be cleaned are left out, never shared as they are
+            match all.get("marks").cloned().map(serde_json::from_value::<crate::commands::marks::Marks>) {
+                Some(Ok(mut m)) => {
+                    m.without_players();
+                    all["marks"] = serde_json::to_value(m).map_err(|e| e.to_string())?;
+                }
+                Some(Err(_)) => {
+                    if let Some(o) = all.as_object_mut() {
+                        o.remove("marks");
+                    }
+                }
+                None => {}
             }
-            files.insert("store.json".to_string(), if all.get("marks").is_some() { all.to_string() } else { store });
+            files.insert("store.json".to_string(), all.to_string());
         }
     }
     if let (false, Ok(bytes)) = (story, std::fs::read(d.join("world.potluck"))) {

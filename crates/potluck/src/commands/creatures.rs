@@ -310,6 +310,20 @@ impl Scripts {
     /// Brings back the summoned creatures of a world that just started, and
     /// now and then writes down how each of them is.
     pub(crate) fn keep_summoned(&mut self, herd: &mut Herd) {
+        {
+            // scores, tags and data on creatures that are gone would fill the world's limit
+            let mut sh = self.shared.lock().unwrap();
+            sh.marks_look += 1;
+            if sh.marks_look.is_multiple_of(600) && !sh.store.marks.is_empty() {
+                sh.store.marks.run = sh.herd_run;
+                let store = &mut sh.store;
+                let summoned = &store.summoned;
+                if store.marks.drop_gone(|id| if id >= SUMMONED { summoned.contains_key(&id) } else { herd.bodies.contains_key(&id) }) {
+                    store.dirty = true;
+                    sh.marks_seen = None;
+                }
+            }
+        }
         let (ids, write): (Vec<(u64, bool)>, bool) = {
             let mut sh = self.shared.lock().unwrap();
             if sh.store.summoned.is_empty() {
