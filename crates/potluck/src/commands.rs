@@ -1278,8 +1278,8 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
     let guarded = |p: &Player| if p.quiet && !host { Err(format!("You can't teleport to {}.", p.name)) } else { Ok(()) };
     // only the host puts words in front of a younger player, whose private lines are their friends'
     let readable = |p: &Player, hint: &str| if (p.young || p.quiet) && !host && p.id != who.id { Err(format!("You can't write to {}{hint}.", p.name)) } else { Ok(()) };
-    // the words of a younger player's commands go to nobody, their own world's guests too
-    let grown = || if who.young { Err("Younger players chat with quick lines.".to_string()) } else { Ok(()) };
+    // a younger player's words go in chat under their own name, not as the server's or on others' screens
+    let grown = || if who.young { Err("Younger players write in chat only.".to_string()) } else { Ok(()) };
     // a younger player's private lines are between them and their friends,
     // whoever's op or host
     let private = |to: &Player| {
@@ -1758,6 +1758,9 @@ impl Chat {
             return Err(format!("Write something for {} after their name.", to.name));
         }
         self.slow(who.id, now)?;
+        if who.young && self.flags(&text) {
+            return Err(crate::chat::NOT_SENT.into());
+        }
         let (text, plain) = self.filter(&text);
         let line = Line {
             id: self.take_id(),
@@ -1767,7 +1770,7 @@ impl Chat {
             place: None,
             young: who.young,
             to: Some(To { id: to.id, name: to.name.chars().take(20).collect() }),
-            plain: plain.filter(|_| !who.young),
+            plain,
             at: crate::hosting::now(),
         };
         self.replies.insert(to.id, who.id);

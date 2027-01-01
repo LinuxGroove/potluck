@@ -181,7 +181,7 @@ On a home world with no market, `name:Ken` entries still work for operators, wit
 
 ### Younger players
 
-These rules hold for every tier, because they protect people rather than gate powers. They send and get private messages only with their friends, whoever's op, owner or staff: their own game knows its friends from the market and tells the host which of the players here those are (`pals.rs`). Teleporting has no rule of its own for them (Kaden, 2026-12-30). Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game.
+These rules hold for every tier, because they protect people rather than gate powers. They send and get private messages only with their friends, whoever's op, owner or staff: their own game knows its friends from the market and tells the host which of the players here those are (`pals.rs`). Teleporting has no rule of its own for them (Kaden, 2026-12-30). They chat in their own words, but a line of theirs that the filter flags isn't sent, by `/msg` too (Kaden, 2026-12-31), and they can't use `/say` (which speaks as the server), `/title` or `/tellraw`, or give a reason. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game.
 
 ## 6. Selectors and context
 

@@ -302,7 +302,7 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
             return Err("Younger players can keep single words here, not sentences.".into());
         }
         let plain = |w: &str| w.replace(['_', '-', '+'], " ");
-        if all.iter().any(|w| chat.mask(w) != *w || chat.mask(&plain(w)) != plain(w)) || change.path.iter().any(|p| matches!(p, Into::Key(k) if chat.mask(&plain(k)) != plain(k))) || change.key.starts_with('@') && chat.mask(&plain(&change.name)) != plain(&change.name) {
+        if all.iter().any(|w| chat.hides(w) || chat.hides(&plain(w))) || change.path.iter().any(|p| matches!(p, Into::Key(k) if chat.hides(&plain(k)))) || change.key.starts_with('@') && chat.hides(&plain(&change.name)) {
             return Err("Chat hides a word in that, so it can't be kept.".into());
         }
     }

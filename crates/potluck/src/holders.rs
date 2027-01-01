@@ -342,8 +342,8 @@ pub fn draw(
 ) {
     let Some(me) = me else { return };
     let here = me.pos.floor().as_ivec3();
-    // younger players see no one's writing, as they see only chat's quick
-    // lines, and a parent's chat off hides it too
+    // younger players see no one's writing, which stays up with nobody
+    // there to answer for it, and a parent's chat off hides it too
     let words = settings.chat && !settings.young;
     let moved = drawn.from.is_none_or(|f| (f - here).abs().max_element() > 8);
     // a sign being read or typed on shows its words on the screen, laid over it, not on the sign itself

@@ -96,7 +96,7 @@ A lobby is a small world with three properties: nobody can build or break (`buil
 - **Where players land**: with `lobby.default = true` a join with no world named goes to the lobby; otherwise to the first `[[world]]`. A player can still ask for a world by address (`wss://host/?world=arena` or a world's own subdomain), so friends can share a link straight into a world.
 - **Getting back**: **Back to lobby** is a line in the pause menu (pad friendly, one press) and `/lobby` (not a cheat command). Players are never stuck in a world with no way out.
 - **Worlds list without walking**: the pause menu also gets **Worlds**, a list screen of the same destinations as the portals (names, players, mode, age mark, full or asleep). Portals are the place; the list is the controller-and-accessibility path, and what a kid on a tablet will use. Both end in the same transfer.
-- **Chat and boards**: lobby chat is on by default (younger players get quick lines as everywhere); each world keeps its own boards and `store.json`; a world's `/msg` reaches only its own players, with `/msg` across the server a later step (needs the supervisor to relay).
+- **Chat and boards**: lobby chat is on by default (younger players' lines are filtered as everywhere); each world keeps its own boards and `store.json`; a world's `/msg` reaches only its own players, with `/msg` across the server a later step (needs the supervisor to relay).
 
 ## 3. Portals and lobby design
 
@@ -273,7 +273,7 @@ A web console on the market (behind the moderator and owner login the market alr
 
 ### Broadcasts and maintenance
 
-- **Broadcast message.** Staff pick a scope (one world, a node, a group or everything), type the text, and send it now or at a set time. Players see it as a banner and in chat (a server line; younger players see it as a quick line, so it needs no chat access), repeated at chosen intervals. The text goes through the chat word filter.
+- **Broadcast message.** Staff pick a scope (one world, a node, a group or everything), type the text, and send it now or at a set time. Players see it as a banner and in chat (a server line; younger players see it too), repeated at chosen intervals. The text goes through the chat word filter.
 - **Maintenance notices.** "Server will be down for maintenance from X to Y" is a scheduled notice with countdown announcements (30, 10, 5 and 1 minutes before, editable) that the game shows as a banner and the lobby shows on the portal ("maintenance at 21:00"). **Maintenance mode** stops new joins and portals into a world and lets players in it finish. At the start time the console can, if chosen, save and stop or move the worlds. Times are shown in the viewer's time zone and stored in UTC.
 - **Staff can cancel or edit** a scheduled notice until it starts; every change is logged.
 

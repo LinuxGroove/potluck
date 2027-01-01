@@ -598,7 +598,7 @@ impl Hands<'_> {
         // others read these in lists
         let hidden = |name: &str| {
             let words = name.replace(['_', '-', '.', '+', '#'], " ");
-            self.chat.mask(&words) != words
+            self.chat.hides(&words)
         };
         if changes.iter().any(|m| m.now.is_some() && (m.who.starts_with('#') && hidden(&m.who) || matches!(&m.what, What::Objective(n) | What::Team(n) | What::Tag(n) if hidden(n)))) {
             return Err("Pick another name: chat hides a word in that one.".into());
