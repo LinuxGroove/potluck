@@ -112,6 +112,29 @@ pub struct Beside {
 }
 
 impl Beside {
+    /// What was changed after.
+    pub fn add(&mut self, more: Beside) {
+        // one set twice was as it was first, and is as it is now
+        for w in more.settings {
+            match self.settings.iter_mut().find(|s| s.name == w.name) {
+                Some(s) => s.now = w.now,
+                None => self.settings.push(w),
+            }
+        }
+        self.settings.retain(|w| w.was != w.now);
+        self.moved.extend(more.moved);
+        self.kept.extend(more.kept);
+        self.lives.extend(more.lives);
+        self.doors.extend(more.doors);
+        self.marks.extend(more.marks);
+        self.stayed += more.stayed;
+        self.why.extend(more.why);
+    }
+
+    pub fn len(&self) -> usize {
+        self.settings.len() + self.moved.len() + self.kept.len() + self.lives.len() + self.doors.len() + self.marks.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.settings.is_empty() && self.moved.is_empty() && self.kept.is_empty() && self.lives.is_empty() && self.doors.is_empty() && self.marks.is_empty()
     }
@@ -379,15 +402,40 @@ pub struct Work {
     /// The blocks that had changed since, and stayed.
     stayed: u32,
     noted: Noting,
+    /// What a function ran, and why the first that didn't work didn't.
+    pub ran: Option<crate::cmdlog::Ran>,
+    pub why: Option<String>,
 }
 
 impl Work {
     pub fn new(id: u64, log: CommandLog, by: Person, who: u32, console: Option<u64>, done: super::Done, jobs: Vec<Job>, undid: Vec<u64>, beside: Beside) -> Work {
-        Work { id, log, by, who, console, done, jobs, undid, beside, stayed: 0, noted: Noting::default() }
+        Work { id, log, by, who, console, done, jobs, undid, beside, stayed: 0, noted: Noting::default(), ran: None, why: None }
     }
 
     /// Goes on for a little of this frame. True once it's all done.
     pub fn step(&mut self, v: &mut Voxels) -> bool {
+        let over = self.go(v);
+        if over {
+            self.settle(v);
+        }
+        over
+    }
+
+    /// How many cells it has changed.
+    pub fn cells(&self) -> usize {
+        self.noted.cells.len()
+    }
+
+    /// Looks at what's in what it put down, once it's over.
+    pub fn settle(&mut self, v: &Voxels) {
+        let mut at: Vec<IVec3> = self.noted.cells.iter().map(|c| c.p).filter(|p| v.notes.contains_key(p)).collect();
+        at.sort_unstable_by_key(|p| p.to_array());
+        at.dedup();
+        self.noted.left = at.into_iter().map(|p| (p, v.notes[&p].clone())).collect();
+    }
+
+    /// The same as `step`, with more of it to come.
+    pub fn go(&mut self, v: &mut Voxels) -> bool {
         let t = Instant::now();
         let dropped = v.dropped.len();
         v.noting = Some(std::mem::take(&mut self.noted));
@@ -403,12 +451,6 @@ impl Work {
             }
         };
         self.noted = v.noting.take().unwrap_or_default();
-        if over {
-            let mut at: Vec<IVec3> = self.noted.cells.iter().map(|c| c.p).filter(|p| v.notes.contains_key(p)).collect();
-            at.sort_unstable_by_key(|p| p.to_array());
-            at.dedup();
-            self.noted.left = at.into_iter().map(|p| (p, v.notes[&p].clone())).collect();
-        }
         // what they held is kept with the undo, and isn't anyone's to pick up
         v.dropped.truncate(dropped);
         over
@@ -416,8 +458,9 @@ impl Work {
 
     /// Writes down what it changed, and says how it went.
     pub fn end(self) -> String {
-        let Work { id, log, by, undid, beside, noted, done, .. } = self;
-        let stayed = self.stayed + beside.stayed;
+        let Work { id, log, by, undid, beside, noted, done, stayed, ran, why, .. } = self;
+        let stayed = stayed + beside.stayed;
+        let function = ran.is_some();
         let (noted, undoing) = (noted.net(), !undid.is_empty());
         let count = noted.cells.iter().filter(|c| !c.quiet).count() as u32;
         let set = super::settings::said(&beside.settings);
@@ -425,13 +468,25 @@ impl Work {
         for k in players::said(&beside.kept, "set").into_iter().chain(creatures::said(&beside.lives, true)).chain(door::said(&beside.doors, true)).chain(marks::said(&beside.marks, true)) {
             moved = if moved.is_empty() { k } else { format!("{moved}, {k}") };
         }
-        let changed = count + (beside.settings.len() + beside.moved.len() + beside.kept.len() + beside.lives.len() + beside.doors.len() + beside.marks.len()) as u32;
+        let changed = count + beside.len() as u32;
         let nothing = noted.cells.is_empty() && beside.is_empty();
         let kept = nothing || keep(&log, id, &by, &Undo::new(noted, undid.clone(), &beside));
         // one that put nothing back leaves what it was about as it is
         let undid = if nothing { vec![] } else { undid };
-        log.finish_undo(id, Went { ok: done.ok, count: changed + done.count, why: None }, undid);
+        log.finish_undo(id, Went { ok: done.ok, count: changed + done.count, why, ran }, undid);
         let blocks = |n: u32| if n == 1 { "1 block".to_string() } else { format!("{n} blocks") };
+        // of many commands, only how much
+        if function {
+            let beside = beside.len();
+            let others = if beside == 1 { "1 other thing".to_string() } else { format!("{beside} other things") };
+            let what = match (count, beside) {
+                (0, 0) => return String::new(),
+                (n, 0) => blocks(n),
+                (0, _) => others.replace(" other", ""),
+                (n, _) => format!("{} and {others}", blocks(n)),
+            };
+            return format!("Changed {what}. {}", if kept { format!("/undo {id} puts it all back.") } else { "What was there couldn't be written down, so this can't be undone.".into() });
+        }
         let mut text = match (count, undoing) {
             (0, false) => "Nothing changed: it's like that already.".to_string(),
             (n, false) => format!("Changed {}.", blocks(n)),

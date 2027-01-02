@@ -336,6 +336,10 @@ impl Hands<'_> {
             }
             Answer::Data { by, change } => self.data(by, change),
             Answer::Marks { by, how, who, from } => self.mark(by, how, who, from),
+            Answer::Function { by, name, run } => self.call(by, &name, run),
+            Answer::Functions { by } => self.functions(by),
+            Answer::Schedule { by, name, after } => self.schedule(by, name, after),
+            Answer::Timers { by } => self.timers(by),
             Answer::Setting { by, name, to } => self.setting(by, name, to),
             Answer::Undo { by, which, host, mine } => {
                 let scope = mine.then(|| self.here.iter().find(|p| p.id == by).and_then(|p| p.scope.clone()).unwrap_or_default());

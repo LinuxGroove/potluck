@@ -16,7 +16,7 @@
 //! People are numbers in it (`#3`), their names in `people.json` beside it,
 //! so a name can go without breaking the chain.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ const PEOPLE: &str = "people.json";
 const KEEP_DAYS: i64 = 90;
 /// What commands changed, for `/undo`: a folder in `FOLDER`, a file a command.
 const UNDO: &str = "undo";
+/// What the functions that ran said, a file each by its hash.
+const TEXTS: &str = "functions";
 /// Days those are kept.
 pub const KEEP_UNDO_DAYS: i64 = 30;
 /// How many are where there's no folder.
@@ -87,6 +89,8 @@ struct Entry {
     /// Why it didn't work (a gated one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ran: Option<Ran>,
     /// The commands it undid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     undid: Vec<u64>,
@@ -99,6 +103,23 @@ struct Entry {
     /// The SHA-256 of the line before.
     #[serde(default)]
     prev: String,
+}
+
+/// What running a function came to.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Ran {
+    /// How often, for one nobody typed: those share an entry a minute.
+    pub runs: u32,
+    pub commands: u32,
+    /// How many of them didn't work; `why` says it of the first.
+    #[serde(default)]
+    pub failed: u32,
+    /// How often it was still running when it was due again.
+    #[serde(default)]
+    pub skipped: u32,
+    /// Every function in it, and the SHA-256 of what it said then, which is
+    /// kept by that name in `functions` beside the log.
+    pub files: BTreeMap<String, String>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -243,6 +264,8 @@ pub struct Went {
     pub ok: bool,
     pub count: u32,
     pub why: Option<String>,
+    /// What a function ran.
+    pub ran: Option<Ran>,
 }
 
 /// The log being written.
@@ -265,6 +288,8 @@ struct Book {
     undos: VecDeque<(Undoes, Vec<u8>)>,
     /// Commands refused for coming too fast, by whom, not written yet.
     floods: HashMap<u32, u64>,
+    /// The functions' texts kept already, and the day.
+    texts: HashMap<String, i64>,
 }
 
 impl Book {
@@ -532,7 +557,7 @@ impl CommandLog {
         }
         let mut b = self.book.lock().unwrap();
         let why = went.why.map(|w| b.people.hide(&w));
-        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, ..Default::default() }) {
+        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, ran: went.ran, ..Default::default() }) {
             warn!("The command log couldn't say how command {id} went: {e}");
         }
     }
@@ -546,6 +571,37 @@ impl CommandLog {
         let id = e.id;
         b.put(e)?;
         Ok(id)
+    }
+
+    /// People something after the start may name, so it's written by their
+    /// numbers.
+    pub fn know(&self, people: impl IntoIterator<Item = Person>) {
+        let mut b = self.book.lock().unwrap();
+        for p in people {
+            if let Err(e) = b.number(&p) {
+                warn!("The command log can't be written: {e}");
+            }
+        }
+    }
+
+    /// Keeps what a function says, by its hash, so what ran can be read
+    /// after its file changes.
+    pub fn keep_text(&self, hash: &str, text: &str) {
+        let mut b = self.book.lock().unwrap();
+        let today = crate::hosting::now().div_euclid(86400);
+        let Some(dir) = b.dir.clone().filter(|_| b.texts.get(hash) != Some(&today)) else { return };
+        // written again each day it runs, so `tidy` sees it's in use
+        let to = dir.join(TEXTS);
+        let kept = make(&dir).and_then(|_| make(&to)).and_then(|_| fs::write(to.join(format!("{hash}.tmp")), text)).and_then(|_| fs::rename(to.join(format!("{hash}.tmp")), to.join(format!("{hash}.txt"))));
+        match kept {
+            Ok(()) => _ = b.texts.insert(hash.to_string(), today),
+            Err(e) => warn!("A function's text couldn't be kept: {e}"),
+        }
+    }
+
+    /// The folder of the world this is the log of, if it's kept.
+    pub fn world(&self) -> Option<&Path> {
+        self.dir.as_deref().and_then(Path::parent)
     }
 
     /// One refused for coming too fast: counted, and written with the next.
@@ -788,6 +844,12 @@ fn tidy(dir: PathBuf, today: i64) {
                 warn!("Couldn't put away {}: {e}", path.display());
             }
         }
+        let old = std::time::Duration::from_secs(((KEEP_DAYS + 1) * 86400) as u64);
+        for f in fs::read_dir(dir.join(TEXTS)).into_iter().flatten().flatten() {
+            if f.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > old)) {
+                let _ = fs::remove_file(f.path());
+            }
+        }
         for (day, path) in days(&dir).into_iter().filter(|(d, _)| *d < today) {
             let done = if day < today - KEEP_DAYS {
                 fs::remove_file(&path)
@@ -938,7 +1000,7 @@ fn search(days: impl Iterator<Item = (i64, String)>, people: &People, look: &Loo
                 }
                 "started" => {
                     if let Some(d) = done.remove(&e.id) {
-                        (e.ok, e.count, e.why, e.state, e.undid) = (d.ok, d.count, d.why, d.state, d.undid);
+                        (e.ok, e.count, e.why, e.state, e.undid, e.ran) = (d.ok, d.count, d.why, d.state, d.undid, d.ran);
                     }
                 }
                 "done" => {}
@@ -992,6 +1054,23 @@ fn told(e: &Entry, gone: bool, people: &People) -> (String, String) {
         (Some(false), Some(why)) => how.push(format!("didn't work ({})", people.show(why).trim_end_matches('.'))),
         (Some(false), None) if e.command.is_some() => how.push("didn't work".into()),
         _ => {}
+    }
+    if let Some(r) = &e.ran {
+        let some = |n: u32, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+        let mut did = format!("ran {}", some(r.commands, "command"));
+        if r.runs > 1 {
+            did += &format!(" in {}", some(r.runs, "run"));
+        }
+        if r.failed > 0 && e.ok == Some(true) {
+            did += &format!(", {} didn't work", r.failed);
+            if let Some(why) = &e.why {
+                did += &format!(" ({})", people.show(why).trim_end_matches('.'));
+            }
+        }
+        if r.skipped > 0 {
+            did += &format!(", skipped {}", some(r.skipped, "time"));
+        }
+        how.push(did);
     }
     match e.undid.as_slice() {
         [] => {}
@@ -1085,6 +1164,9 @@ fn shown(mut found: Vec<Found>, people: &People, look: &Look) -> Vec<(String, St
         if let Some(p) = e.pos {
             let dusk = if e.place == "dusk" { " in the Long Dusk" } else { "" };
             out.push(("At".into(), format!("{}, {}, {}{dusk}", p[0].floor(), p[1].floor(), p[2].floor())));
+        }
+        for (name, hash) in e.ran.iter().flat_map(|r| &r.files) {
+            out.push((name.clone(), format!("as it was then: {TEXTS}/{}.txt beside the log", hash)));
         }
         if e.count > 0 {
             out.push(("Changed".into(), e.count.to_string()));

@@ -62,3 +62,10 @@ pub fn is_storage(s: &str) -> bool {
     let (a, b) = s.split_once(':').unwrap_or((s, "x"));
     is_label(a) && is_label(b)
 }
+
+/// The name of a function: its file's, or whose it is, a `:` and that.
+pub fn is_function(s: &str) -> bool {
+    let (a, b) = s.split_once(':').unwrap_or(("x", s));
+    let fine = |w: &str| !w.is_empty() && w.len() <= 64 && w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    fine(a) && fine(b)
+}

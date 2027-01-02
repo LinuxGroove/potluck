@@ -283,7 +283,7 @@ Everything is saved in `commands.json` beside `store.json`, and goes into kept w
 
 **What came out of building scores, tags, teams and data:**
 
-- They're kept with the world in its store, by a player's name, so they outlast a visit. A summoned creature keeps its own for as long as it's there. Any other creature is a new one when the world starts again, so its own go then. A world shared on the market leaves out what's about players.
+- They're kept with the world in its store, by a player's name, so they outlast a visit. So whoever comes by that name next has them: fine while only ops read them, but nothing may let someone in, or give them rights, by a score, tag or team until they're kept by market account. A summoned creature keeps its own for as long as it's there, and what's kept for creatures that are gone is let go within half a minute, so it never fills the world's limit. Any other creature is a new one when the world starts again, so its own go then. A world shared on the market leaves out what's about players.
 - `if score` compares two scores or takes `matches` and a range. A score nobody set is in no range, so `unless` passes.
 - An undo brings back an objective or a team with everything that was in it. What's changed since stays, as with blocks.
 - A name chat's filter would hide can't be made, since other ops read these in lists.
@@ -317,7 +317,7 @@ They live in a creation's `functions/` folder, or in the world's own `functions/
 | **Timer** | `/schedule function NAME 5s` | First |
 | **Block** | A command block that runs when powered: once, repeating or in a chain | Later release |
 
-**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/ban`, `/staff`, `/log` or `/undo`.
+**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/deop`, `/staff`, `/kick`, `/ban`, `/pardon`, `/allow`, `/log`, `/undo`, `/msg`, `/r`, `/p`, `/help`, `/find`, `/home`, `/worlds`, `/spectate` or `/ai`. A scheduled function is remembered with who scheduled it (by name): when it's due and they're here, they must still be let run it, or it's dropped and they're told; if they're away it runs by its own rights, a world's as an operator. Anyone who may schedule can also clear.
 
 **Command blocks** wait for a later release, as asked. Circuits already gives on and off signals, and Power gives watts. A command block would read the signal beside it the way powered rails do. Nothing here has to change for them: they're one more trigger, with their position as the context. Only operators could place or edit one.
 
@@ -334,6 +334,17 @@ They live in a creation's `functions/` folder, or in the world's own `functions/
 Each run of `/execute as @a run ...` counts once per target. At a limit the trigger stops, says which function and line it reached, and doesn't pick up again next tick. A tick function that hits the limit 20 times in a row is switched off until someone reloads it. Our numbers are starting guesses: phase 1c measures them before we fix them.
 
 **The time isn't extra.** An idle survival world already averages 5.5 ms a tick (`docs/market-discovery.md`), so commands draw on the same budget as creations' code. When a server falls behind, tick functions **skip** the runs they missed instead of catching up, so a slow moment never becomes a pile of work. The log's entry for that minute says how many were skipped.
+
+**What came out of building `/function` and `/schedule`:**
+
+- A file's name is the function's: letters, digits, `_` and `-`. A bare name is the world's own, and in a creation's function that creation's.
+- The world's files run as an op's lines would, but never as the world's owner: `/op`, `/deop`, `/staff`, `/kick`, `/ban`, `/pardon`, `/allow`, `/log`, `/undo` and private messages aren't for functions. A creation's run only its own functions; the world's can run any.
+- Whoever runs one is looked at before every line, so one goes no further once they leave or stop being an op.
+- A run that uses its 5 ms goes on the next frame, and one with a big `/fill` waits for it, so each line finds what the ones before it did. A run may change 262,144 blocks in all.
+- A test that doesn't pass and a selector that finds nobody aren't failures. What else goes wrong is told with its file and line: the first in full, the rest counted.
+- `/schedule` replaces a time that's waiting, is kept with the world, stands still while cheats are off, and goes by the function's own rights. 64 can wait at once. A world shared on the market takes neither its functions nor its schedule along yet.
+- For now a creation's functions reach what its maker's commands do. Its own scores and data come with its namespaces, and it needs cheats on.
+- Still to come: load, tick and event functions, `if function`, `/reload` (files are read again within a second as it is), and Tab for functions' names.
 
 ### Creators' own commands
 

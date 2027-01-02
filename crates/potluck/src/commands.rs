@@ -29,6 +29,7 @@ mod carry;
 pub mod creatures;
 pub mod data;
 pub mod execute;
+pub mod functions;
 pub mod marks;
 pub mod players;
 pub mod pockets;
@@ -133,6 +134,12 @@ pub enum Command {
     /// `to`: `masked` leaves out the empty cells, `cut` takes the blocks
     /// from where they were.
     Clone { from: At, corner: At, to: At, masked: bool, cut: bool },
+    /// Runs a file of commands (`functions`).
+    Function(String),
+    Functions,
+    /// Runs one in so many seconds, or (None) no longer.
+    Schedule { name: String, after: Option<f32> },
+    Timers,
     /// One of the world's settings (or, with no name, its rules): says what
     /// it is, or sets it.
     Setting { name: Option<&'static str>, to: Option<&'static str> },
@@ -340,6 +347,13 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
         tag(),
         data(),
         team(),
+        made("function", "runs a file of commands, as whoever you are and by the smaller of your rights and its own: one in the world's functions folder, or one of a creation's; /undo puts back all it did")
+            .then(word("list").about("which there are").runs(|_| Command::Functions))
+            .then(end("FUNCTION", Kind::Function, |a| Command::Function(a.text("FUNCTION")))),
+        made("schedule", "runs a function later (20 ticks are a second; 30s and 0.5d work too), by its own rights and once; /undo doesn't stop it, clear does")
+            .then(word("function").then(arg("FUNCTION", Kind::Function).then(end("TIME", Span { min: 1.0, max: 1e8 }, |a| Command::Schedule { name: a.text("FUNCTION"), after: Some(a.ticks("TIME").unwrap_or(1.0) / 20.0) }))))
+            .then(word("clear").then(end("FUNCTION", Kind::Function, |a| Command::Schedule { name: a.text("FUNCTION"), after: None })))
+            .then(word("list").runs(|_| Command::Timers)),
         made("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
             .then(word("confirm").runs((|_| Command::Undo(undo::Which::Confirm(None))) as Does).then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| Command::Undo(undo::Which::Confirm(a.whole("ID").map(|n| n as u64)))).about("only if that's the one it last told you of")))
@@ -1019,6 +1033,8 @@ pub struct Asked<'a> {
     /// The world has chat.
     pub chat: bool,
     pub now: f64,
+    /// It's a line of a function.
+    pub inside: Option<functions::Inside<'a>>,
 }
 
 impl<'a> Asked<'a> {
@@ -1098,6 +1114,13 @@ pub enum Answer {
     Home { who: u32 },
     /// A player asked to search the containers near them: `command` "find".
     Find { who: u32 },
+    /// A function runs, as and from where this is.
+    Function { by: u32, name: String, run: Run },
+    /// Which functions there are.
+    Functions { by: u32 },
+    /// A function runs in so many seconds, or (None) no longer does.
+    Schedule { by: u32, name: String, after: Option<f32> },
+    Timers { by: u32 },
     /// Someone goes through a portal, by its id or name (`travel`).
     Portal { who: u32, to: String },
     /// A player asked which worlds there are.
@@ -1204,7 +1227,7 @@ pub fn hear(ask: &Asked) -> Option<Heard> {
     let own = ask.here.iter().find(|p| p.id == ask.who.id);
     let (op, staff) = (own.is_some_and(Player::may_run), own.is_some_and(|p| p.staff));
     let vouched = staff || own.is_some_and(|p| p.vouched);
-    let r = match TREE.read(ask.text, &Words { players: &players, op, owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true })? {
+    let r = match TREE.read(ask.text, &Words { players: &players, op: op || ask.inside.is_some(), owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true })? {
         Ok(r) => r,
         Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() } }),
     };
@@ -1412,6 +1435,13 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             changeable(&ask, to, to + (hi - lo))?;
             Ok(vec![Answer::Blocks { by: who.id, job: undo::Job::copy(lo, hi, to, masked, cut, own.is_some_and(|p| p.staff)) }])
         }
+        Command::Function(name) => {
+            let name = functions::whole_name(&ask, &name)?;
+            Ok(vec![Answer::Function { by: who.id, name, run: run.clone() }])
+        }
+        Command::Functions => Ok(vec![Answer::Functions { by: who.id }]),
+        Command::Schedule { name, after } => Ok(vec![Answer::Schedule { by: who.id, name: functions::whole_name(&ask, &name)?, after }]),
+        Command::Timers => Ok(vec![Answer::Timers { by: who.id }]),
         Command::Setting { name, to } => Ok(vec![Answer::Setting { by: who.id, name, to }]),
         Command::Undo(undo::Which::By { name, .. }) if name.is_empty() => Err("Say whose: /undo by=NAME since=1h.".into()),
         Command::Undo(undo::Which::By { since: Some(-1), .. }) => Err("since: expected a time like 30m, 2h or 3d.".into()),

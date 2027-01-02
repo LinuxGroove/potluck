@@ -440,6 +440,8 @@ pub struct Chat {
     /// what `/undo` has shown to whom.
     pub work: VecDeque<crate::commands::undo::Work>,
     pub undoing: HashMap<u32, crate::commands::undo::Shown>,
+    /// The functions there are, and those running.
+    pub functions: crate::commands::functions::Functions,
 }
 
 /// Someone waiting for what `/log` finds.
@@ -499,6 +501,7 @@ impl Default for Chat {
             looking: vec![],
             work: VecDeque::new(),
             undoing: HashMap::new(),
+            functions: Default::default(),
         }
     }
 }
@@ -574,10 +577,16 @@ impl Chat {
         self.words.mask(text)
     }
 
+    /// Whether a younger player can't send this: what the filter would hide,
+    /// and what could say who or where they are.
+    pub fn flags(&self, text: &str) -> bool {
+        self.hides(text) || personal(text)
+    }
+
     /// Whether the filter would hide any of it, by this world's list or the
     /// game's own, which a world's may leave words out of.
-    pub fn flags(&self, text: &str) -> bool {
-        self.words.mask(text) != text || LIST.mask(text) != text || personal(text) || {
+    pub fn hides(&self, text: &str) -> bool {
+        self.words.mask(text) != text || LIST.mask(text) != text || {
             let joined = join_spelled(text);
             joined != text && (self.words.mask(&joined) != joined || LIST.mask(&joined) != joined)
         }
@@ -739,6 +748,7 @@ pub fn run(
         // what a command had done by then is in the world that was left
         chat.work.drain(..).for_each(|w| drop(w.end()));
         chat.undoing.clear();
+        chat.functions.leave();
     }
     if chat.staff && now >= chat.vouch_at {
         chat.vouch_at = now + crate::commands::VOUCH_AGAIN;
@@ -820,6 +830,9 @@ pub fn run(
                 asked.push((CONSOLE, if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) }, 0.0));
             }
             let console_line = console.as_ref().map(|c| c.0);
+            if !asked.is_empty() {
+                chat.functions.look(&lib, &log, now);
+            }
             let toasts_before = toasts.0.len();
             for (pid, line, pitch) in asked {
                 let console = pid == CONSOLE;
@@ -848,11 +861,8 @@ pub fn run(
                 };
                 let own = here.iter().find(|p| p.id == pid).and_then(|p| p.scope.as_ref());
                 let (creatures, kinds) = (crate::commands::creatures::all(&herd), own.map_or_else(|| scripts.kind_names(), |s| scripts.kind_names_of(&s.creations)));
-                let marks = {
-                    let sh = scripts.shared.lock().unwrap();
-                    sh.store.marks.of_run(sh.herd_run)
-                };
-                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), note: &|p| voxels.notes.get(&p).cloned(), chat: allowed, now };
+                let marks = scripts.shared.lock().unwrap().marks();
+                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), note: &|p| voxels.notes.get(&p).cloned(), chat: allowed, now, inside: None };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));
@@ -867,6 +877,11 @@ pub fn run(
                         let done = hands.each(pid, lines, refused);
                         let (jobs, undid, beside) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.undid), std::mem::take(&mut hands.beside));
                         match entry {
+                            // nor until the functions it runs are
+                            Entry::Started(id) if !hands.chat.functions.calls.is_empty() => {
+                                let console = console_line.filter(|_| pid == CONSOLE);
+                                chat.functions.begin(pid, crate::commands::undo::Work::new(id, log.clone(), by, pid, console, done, jobs, undid, beside));
+                            }
                             // it isn't over until its blocks are changed
                             Entry::Started(id) if !jobs.is_empty() => {
                                 let console = console_line.filter(|_| pid == CONSOLE);
@@ -881,7 +896,7 @@ pub fn run(
                                 } else if !beside.settings.is_empty() || beside.moved.iter().any(|m| m.n < 0) || beside.lives.iter().any(|l| matches!(l, crate::commands::creatures::Life::Went(_))) || beside.kept.iter().any(|k| !matches!(k.was, crate::commands::players::Is::Unset | crate::commands::players::Is::Here { .. })) || beside.doors.iter().any(|t| t.was.ban.is_some() && t.now.ban.is_none()) || beside.marks.iter().any(|m| m.takes_all()) {
                                     hands.tell(pid, format!("/undo {id} puts it back."));
                                 }
-                                log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None });
+                                log.finish(id, crate::cmdlog::Went { ok: done.ok, count: done.count, why: None, ran: None });
                             }
                             entry => entry.end(&log, done),
                         }
@@ -940,7 +955,7 @@ pub fn run(
                 let from = toasts_before.min(toasts.0.len());
                 let said: Vec<String> = toasts.0.drain(from..).map(|(t, _)| t).collect();
                 // one that's looking in the log answers when it's found
-                let later = chat.work.iter().any(|w| w.console == Some(n)) || chat.looking.iter().any(|l| l.console == Some(n)) || chat.console_replies.iter().any(|r| r.0 == n);
+                let later = chat.work.iter().any(|w| w.console == Some(n)) || chat.functions.answers(n) || chat.looking.iter().any(|l| l.console == Some(n)) || chat.console_replies.iter().any(|r| r.0 == n);
                 if !later {
                     chat.console_replies.push((n, if said.is_empty() { "Done.".into() } else { said.join("\n") }));
                 }
@@ -977,7 +992,7 @@ enum Entry {
 
 impl Entry {
     fn end(self, log: &crate::cmdlog::CommandLog, done: crate::commands::Done) {
-        let went = crate::cmdlog::Went { ok: done.ok, count: done.count, why: None };
+        let went = crate::cmdlog::Went { ok: done.ok, count: done.count, why: None, ran: None };
         match self {
             Entry::Started(id) => log.finish(id, went),
             Entry::Public { by, via, name, to } => {
@@ -1013,7 +1028,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
     let cmds = match heard.what {
         Ok(cmds) => cmds,
         Err(why) => {
-            if let Err(e) = log.whole(&sent(to), Went { ok: false, count: 0, why: Some(why.clone()) }) {
+            if let Err(e) = log.whole(&sent(to), Went { ok: false, count: 0, why: Some(why.clone()), ran: None }) {
                 warn!("The command log can't be written: {e}");
             }
             return Err(why);
@@ -1047,7 +1062,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
         // nothing came of it: the first reason will do
         Some(why) => {
             match id {
-                Some(id) => log.finish(id, Went { ok: false, count: 0, why: Some(why.clone()) }),
+                Some(id) => log.finish(id, Went { ok: false, count: 0, why: Some(why.clone()), ran: None }),
                 None => Entry::Public { by, via, name: heard.name, to }.end(log, Done::not()),
             }
             Err(why.clone())
@@ -1058,7 +1073,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
 
 /// Everyone in this world as the host knows them, for a command: its own
 /// player (`me`, by name and settings) and the console with them.
-fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::player::Me, &str, Option<&Settings>)>, console: bool) -> Vec<crate::commands::Player> {
+pub(crate) fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(&crate::player::Me, &str, Option<&Settings>)>, console: bool) -> Vec<crate::commands::Player> {
     use crate::commands::Player;
     let mut all: Vec<Player> = net
         .remote_players()

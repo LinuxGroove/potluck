@@ -429,19 +429,23 @@ fn no_objective(name: &str) -> String {
     format!("There's no objective called {name}: /scoreboard objectives add {name} makes it.")
 }
 
+impl crate::script::GameShared {
+    /// What commands keep in this world now, copied only when it's changed.
+    pub fn marks(&mut self) -> std::sync::Arc<Marks> {
+        let run = self.herd_run;
+        if let Some((_, m)) = self.marks_seen.as_ref().filter(|(r, _)| *r == run) {
+            return m.clone();
+        }
+        let m = std::sync::Arc::new(self.store.marks.of_run(run));
+        self.marks_seen = Some((run, m.clone()));
+        m
+    }
+}
+
 impl Hands<'_> {
     /// What commands keep in this world now.
     pub fn marks(&self) -> std::sync::Arc<Marks> {
-        let mut sh = self.scripts.shared.lock().unwrap();
-        let run = sh.herd_run;
-        if let Some((r, m)) = &sh.marks_seen {
-            if *r == run {
-                return m.clone();
-            }
-        }
-        let m = std::sync::Arc::new(sh.store.marks.of_run(run));
-        sh.marks_seen = Some((run, m.clone()));
-        m
+        self.scripts.shared.lock().unwrap().marks()
     }
 
     /// Changes these, one after another, and notes what each was.
@@ -594,7 +598,7 @@ impl Hands<'_> {
         // others read these in lists
         let hidden = |name: &str| {
             let words = name.replace(['_', '-', '.', '+', '#'], " ");
-            self.chat.mask(&words) != words
+            self.chat.hides(&words)
         };
         if changes.iter().any(|m| m.now.is_some() && (m.who.starts_with('#') && hidden(&m.who) || matches!(&m.what, What::Objective(n) | What::Team(n) | What::Tag(n) if hidden(n)))) {
             return Err("Pick another name: chat hides a word in that one.".into());
@@ -631,5 +635,16 @@ mod gone_tests {
         assert!(m.get(&What::Tag("seen".into()), "s:5").is_none());
         assert!(m.get(&What::Tag("seen".into()), "p:ken").is_some(), "a player's stays");
         assert!(!m.drop_gone(|id| id == 7), "nothing more to let go");
+    }
+
+    #[test]
+    fn another_world_never_shows_the_last_ones_scores() {
+        let mut sh = crate::script::GameShared::default();
+        sh.store.marks.put(&What::Tag("seen".into()), "p:ken", Some("1"));
+        assert!(!sh.marks().is_empty());
+        // leaving for a world where nothing's been marked
+        sh.store = Default::default();
+        sh.new_herd();
+        assert!(sh.marks().is_empty(), "the last world's tags came along");
     }
 }

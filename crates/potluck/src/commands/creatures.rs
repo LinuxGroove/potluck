@@ -183,6 +183,8 @@ impl GameShared {
     /// A world starts, with none of the last one's creatures.
     pub fn new_herd(&mut self) {
         self.herd_run = 0;
+        // and none of its scores, tags and data
+        self.marks_seen = None;
         self.arrived.clear();
     }
 
