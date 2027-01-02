@@ -417,6 +417,12 @@ impl Functions {
         self.alone_with(function, run, via, log, now)
     }
 
+    /// How many lines of a creation's code wait behind the one running.
+    fn code_waiting(&self, home: &str) -> usize {
+        let name = format!("{home}:{CODE}");
+        self.running.iter().chain(self.resting.values()).find(|r| r.by.is_none() && r.name == name).map_or(0, |r| r.waiting.len())
+    }
+
     fn alone_with(&mut self, function: Arc<Function>, run: Run, via: &'static str, log: &CommandLog, now: f64) -> bool {
         let name = function.name.clone();
         let name = name.as_str();
@@ -688,6 +694,12 @@ pub fn run(
     if !code.is_empty() {
         let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
         for l in code {
+            // lines come faster than they run: the code is told, as it is of any that can't
+            if chat.functions.code_waiting(&l.home) >= MOST_WAITING {
+                let why = Some("too many commands are waiting to run".to_string());
+                scripts.shared.lock().unwrap().code.went.push(Went { home: l.home, ask: l.ask, ok: false, count: 0, why });
+                continue;
+            }
             let run = l.player.map_or_else(|| Run { at: l.at, ..Run::nowhere() }, |p| Run::of(p, l.at, &here));
             if !chat.functions.alone_with(Arc::new(Function::code(&l)), run, FROM_CODE, &log, now) {
                 let why = Some("the command log can't be written".to_string());

@@ -17671,8 +17671,9 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     says(&ada, "/title bo hello");
     until(&mut app, &ada, "bo's elsewhere", toast("isn't in one of your creation's areas"));
     // no faster than anyone may
-    let t = Instant::now();
-    while t.elapsed() < Duration::from_millis(10_100) {
+    // in the game's own time, which a busy machine lets pass more slowly
+    let t = app.world().resource::<Time>().elapsed_secs_f64();
+    while app.world().resource::<Time>().elapsed_secs_f64() < t + 10.1 {
         app.update();
         std::thread::sleep(Duration::from_millis(5));
     }
