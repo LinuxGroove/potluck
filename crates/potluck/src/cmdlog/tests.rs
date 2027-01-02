@@ -311,7 +311,9 @@ fn the_markets_copy_carries_on_where_it_left_off() {
     let old = w.join(FOLDER).join(format!("{}.jsonl", date(day - 1)));
     fs::write(&old, &whole).unwrap();
     fs::write(&file, "{\"id\":9}\n").unwrap();
-    pack(&old).unwrap();
+    // the log's own tidying thread packs yesterday too, and may get there first
+    let _ = pack(&old);
+    assert!(old.with_extension("jsonl.gz").exists());
     let back = copy::find(&w, &[place.last.clone()]).unwrap().unwrap();
     assert_eq!(copy::after(&w, Some(&back), 1000).unwrap().0, ["{\"id\":9}"]);
     assert!(copy::after(&w, Some(&place), 1000).is_err(), "the file it was in is another now");
