@@ -309,9 +309,15 @@ fn the_markets_copy_carries_on_where_it_left_off() {
     // the day's packed, and a new one begins
     let (day, _) = days(&w.join(FOLDER)).pop().unwrap();
     let old = w.join(FOLDER).join(format!("{}.jsonl", date(day - 1)));
-    fs::write(&old, &whole).unwrap();
+    // put there whole, as the log's own tidying may pack it at any moment
+    fs::write(w.join("old"), &whole).unwrap();
+    fs::rename(w.join("old"), &old).unwrap();
     fs::write(&file, "{\"id\":9}\n").unwrap();
-    pack(&old).unwrap();
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| pack(&old).unwrap());
+        }
+    });
     let back = copy::find(&w, &[place.last.clone()]).unwrap().unwrap();
     assert_eq!(copy::after(&w, Some(&back), 1000).unwrap().0, ["{\"id\":9}"]);
     assert!(copy::after(&w, Some(&place), 1000).is_err(), "the file it was in is another now");
