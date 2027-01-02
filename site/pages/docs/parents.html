@@ -1,32 +1,224 @@
 <!--
-title: A page for parents
-description: What Potluck does to keep younger players safe, what a parent can turn off, and what the game knows about a player.
+title: Parent's Guide
+description: Everything a parent needs to know about Potluck in one place: the risks for children, what's on from the start, every parental control and how to set it, and what the game keeps.
 section: docs
 -->
 <section class="band top">
-  <div class="wrap prose">
-    <p class="kicker"><a href="{{ link docs/index.html }}">Docs</a></p>
-    <h1>A page for parents</h1>
-    <p class="lead">The first time a player does something that reaches other people, the game asks once who's playing: <b>Under 13</b> or <b>13 or older</b>. Playing alone never asks.</p>
-    <h2>Under 13</h2>
-    <ul>
-      <li>They share creations by code only, and can't send suggestions to other makers.</li>
-      <li>Worlds they share from home are for friends only, and they join only friends' worlds set to Friends.</li>
-      <li>New friends need a parent's PIN, unless a parent turned that off.</li>
-      <li>They see only servers and creations marked for all ages.</li>
-      <li>They can write privately (<code>/msg</code>) only with their friends, while both are in the same world, and only friends can write to them. That can't be changed. Turning <b>Chat</b> off stops them too.</li>
-      <li>Other players in a world can find out where they are in it and teleport to them, as with anyone.</li>
-      <li>They chat in their own words, and see everyone's chat with swearing and explicit words starred out. If a line of theirs has swearing, a link, an address or a phone number in it, it isn't sent, and the game tells them so. The world doesn't keep what they type. To keep them to a list of quick lines instead, turn off <b>Can type chat</b> (with your PIN).</li>
-      <li>A party chats in its own words too, looked at the same way. With someone under 13 in it, everyone in a party has to be friends with everyone else.</li>
-      <li>Nobody of any age can send them a phone number or an address: the game stars those out everywhere, in private messages too.</li>
-      <li>The filter goes by what phone numbers and addresses look like, so it can't catch every personal detail. Talk with your child about not sharing their real name, address or school. You can turn <b>Chat</b> off altogether.</li>
-    </ul>
-    <p>Teaching a class? <a href="{{ link docs/classrooms.html }}">Potluck for classrooms and families</a> has ideas for a first lesson.</p>
-    <h2>What you can change</h2>
-    <p>In the game, open <b>Settings</b>, then <b>Family</b>. There you can change the age and turn sharing, servers from the market's list, chat, sharing worlds and joining friends' worlds on or off, behind a PIN that's kept only as a hash.</p>
-    <h2>What the game knows</h2>
-    <p>There are no passwords and no emails. The game signs in with a random code for your device, and another device can be <a href="{{ link play/devices.html }}">linked with a one time code</a>.</p>
-    <h2>If something worries you</h2>
-    <p>Your child can block anyone from <b>Friends</b>, which stops requests and keeps them out of your child's worlds. Report a problem with the game on <a href="https://github.com/LinuxGroove/potluck/issues" rel="noopener">GitHub</a>.</p>
+  <div class="wrap">
+    <header>
+      <p class="kicker"><a href="{{ link docs/index.html }}">Docs</a></p>
+      <h1>Parent's Guide</h1>
+      <p class="lead">What your child can run into in Potluck, what you can control, and how to set it up. You don't need to play games to use this page. If you have five minutes, do <a href="#setup">the setup</a> and come back for the rest.</p>
+    </header>
   </div>
 </section>
+<div class="page wrap">
+  <nav class="rail" aria-label="On this page">
+    <b>Start here</b>
+    <a href="#what">What Potluck is</a>
+    <a href="#setup">Set it up in five minutes</a>
+    <a href="#levels">Three ways to set it</a>
+    <b>The risks</b>
+    <a href="#risks">Risks at a glance</a>
+    <a href="#chat">Chat</a>
+    <a href="#friends">Friends and parties</a>
+    <a href="#worlds">Other people's worlds</a>
+    <a href="#creations">Things players made</a>
+    <a href="#scary">Monsters and fighting</a>
+    <a href="#money">Money</a>
+    <b>Your controls</b>
+    <a href="#controls">Every Family setting</a>
+    <a href="#always">What's always on</a>
+    <a href="#pin">The PIN and its limits</a>
+    <b>Good to know</b>
+    <a href="#kept">What the game keeps</a>
+    <a href="#talk">Talk about it together</a>
+    <a href="#wrong">If something goes wrong</a>
+  </nav>
+  <div class="prose">
+
+<h2 id="what">What Potluck is</h2>
+<p>Potluck is a building game made of blocks, like a box of bricks that never runs out. Players dig, build, farm and explore, and they can open up almost anything in the game, a duck or a whole mini game, to see how it works and change it.</p>
+<p>It can be played in three ways, and the risks are different for each:</p>
+<ul>
+  <li><b>Alone.</b> Nobody else is there, there's no one to chat with, and it works with no internet.</li>
+  <li><b>With friends.</b> In a world that one of them opens from their own computer.</li>
+  <li><b>On servers.</b> Worlds that are always open, where your child meets people they don't know.</li>
+</ul>
+<p>When the game first starts it asks for a month and year of birth. The birthday isn't kept, only whether the player is under 13. <b>Most of the protection on this page depends on that answer</b>, and the game can't check it, so be there for it or look at it afterwards.</p>
+<figure>{{ shot screen-birthday "The first question the game asks: when's your birthday?" "" "(max-width: 900px) 100vw, 60vw" }}</figure>
+
+<h2 id="setup">Set it up in five minutes</h2>
+<ol>
+  <li>Open Potluck on your child's device. From the title screen choose <b>Settings</b>, then the <b>Family</b> page, then the <b>Family</b> button.</li>
+  <li>On <b>What they can do</b>, check that <b>Under 13</b> is on if your child is under 13.</li>
+  <li>Go to the page called <b>The PIN</b>. Type 4 to 8 numbers your child won't guess and choose <b>Set the PIN</b>. <b>Until you do this, anyone using the device can change these settings.</b></li>
+  <li>Go back to <b>What they can do</b> and turn off anything you don't want. <a href="#levels">Three ways to set it</a> has suggestions, and <a href="#controls">every Family setting</a> explains each one.</li>
+  <li>Do the same on every other device your child plays on. The PIN and these settings stay on the device where you set them.</li>
+</ol>
+<figure>{{ shot screen-settings "Settings in the game, with the Family page at the bottom of the list on the left" "" "(max-width: 900px) 100vw, 60vw" }}<figcaption>Settings. Family is the last page in the list.</figcaption></figure>
+
+<h2 id="levels">Three ways to set it</h2>
+<p>These are suggestions, not modes in the game. Each row is a switch on the Family page. “Your choice” means either is fine at that level.</p>
+<div class="table"><table>
+<thead><tr><th>Setting</th><th>On their own</th><th>Only friends</th><th>Friends and servers</th></tr></thead>
+<tbody>
+<tr><td>Under 13</td><td>On</td><td>On</td><td>On</td></tr>
+<tr><td>Can share creations</td><td>Off</td><td>Your choice</td><td>On</td></tr>
+<tr><td>Can join servers from the market's list</td><td>Off</td><td>Off</td><td>On</td></tr>
+<tr><td>Can chat in a world</td><td>Off</td><td>On</td><td>On</td></tr>
+<tr><td>Can type chat</td><td>On</td><td>Your choice</td><td>Your choice</td></tr>
+<tr><td>Can share worlds with friends</td><td>Off</td><td>On</td><td>On</td></tr>
+<tr><td>Can join friends' worlds</td><td>Off</td><td>On</td><td>On</td></tr>
+<tr><td>New friends need your OK</td><td>On</td><td>On</td><td>On</td></tr>
+<tr><td>Can play in worlds with unchecked creations</td><td>Off</td><td>Your choice</td><td>Off</td></tr>
+<tr><td>Connect through LinuxGroove</td><td>On</td><td>On</td><td>On</td></tr>
+</tbody></table></div>
+<p>No switch turns off every way to reach another person. Someone who knows a server's address can still type it in under <b>Join a world</b>, and worlds on your home network still show up there. For a child who should only play alone, turning off the internet for the game on the device is the sure way.</p>
+
+<h2 id="risks">Risks at a glance</h2>
+<div class="table"><table>
+<thead><tr><th>What could happen</th><th>What the game does for under 13s</th><th>What you can do</th></tr></thead>
+<tbody>
+<tr><td>A stranger talks to them</td><td>Strangers can be read in a world's chat, but can't send private messages.</td><td>Turn off servers, or chat. <a href="#chat">Chat</a></td></tr>
+<tr><td>They give away who or where they are</td><td>Lines with links, phone numbers, addresses, email addresses or the names of some chat apps aren't sent. A name or a school can still get through.</td><td>Talk about it, and turn off <b>Can type chat</b> if you'd rather they use quick lines. <a href="#talk">Talk about it together</a></td></tr>
+<tr><td>They read bad language</td><td>Swearing and explicit words are starred out, always. No filter catches everything.</td><td>Turn off chat. <a href="#chat">Chat</a></td></tr>
+<tr><td>Someone they don't know becomes a friend</td><td>Only by swapping codes, and with your PIN.</td><td>Ask who it is before you type the PIN. <a href="#friends">Friends</a></td></tr>
+<tr><td>They see something a player made that isn't for children</td><td>Lists show only what a moderator checked for all ages. A code someone gives them can load something unchecked.</td><td>Ask where a code came from. <a href="#creations">Things players made</a></td></tr>
+<tr><td>Someone is unkind, or breaks what they built</td><td>They can leave at any time, and block a friend.</td><td>Show them how. <a href="#wrong">If something goes wrong</a></td></tr>
+<tr><td>They get a fright</td><td>New worlds start on Gentle.</td><td>Set the world to Peaceful. <a href="#scary">Monsters and fighting</a></td></tr>
+<tr><td>They spend money</td><td>Nothing in Potluck costs money.</td><td>Nothing to do. <a href="#money">Money</a></td></tr>
+<tr><td>They play for too long</td><td>Nothing: the game has no time limits.</td><td>Use the time limits on your computer, phone or tablet.</td></tr>
+</tbody></table></div>
+
+<h2 id="chat">Chat</h2>
+<p>There's no voice chat, and nobody can send pictures or files. Chat is written, and there are three kinds.</p>
+<h3>Chat in a world</h3>
+<p>Everyone in the same world can read it, strangers on a server included. A player under 13 types their own words, and reads what everyone else writes with swearing and explicit words starred out. Phone numbers and addresses are starred out for everyone, whatever their age.</p>
+<p>Any line of theirs with bad language, a link, a phone number, an address, an email address, seven or more digits, or the name of some chat apps isn't sent, and the game tells them so. To keep them to <b>quick lines</b> such as “Follow me” and “Nice build!”, turn off <b>Can type chat</b> (with your PIN).</p>
+<h3>Private messages</h3>
+<p>A private message goes to one person. Under 13, they can only be sent to friends and only come from friends, while both are in the same world. That's fixed: no setting opens it up. Typing one doesn't need <b>Can type chat</b>, so the way to stop private messages is to turn off <b>Can chat in a world</b>. Players 13 and older choose who may send them private messages: anyone, friends, or people in their party.</p>
+<h3>Party chat</h3>
+<p>A party is a small group of friends who go from game to game together. Party chat is typed and checked the same way as chat in a world, for everyone in it. With <b>Can type chat</b> off, a player under 13 uses quick lines there too.</p>
+<div class="note"><p><b>What a filter can't do.</b> It looks for words and patterns. It doesn't understand what's being said, so “I go to the school by the park” gets through. Treat it as a help, not a guarantee.</p></div>
+
+<h2 id="friends">Friends and parties</h2>
+<p>Players under 13 make friends only with a <b>friend code</b>, eight letters and numbers that someone has to give them. Nobody can find them by searching for their name: a request sent that way never reaches them, and the sender isn't told why.</p>
+<p>Each new friend needs your PIN, whichever of them asked first. That's worth a moment, because a friend can send private messages, see worlds your child shares, and join them. Good questions are “who is this?” and “do we know them outside the game?”.</p>
+<p>Under <b>Social</b>, the <b>Privacy</b> page says what friends can see and do. Under 13, these all start at <b>Nobody</b>, and changing one needs your PIN:</p>
+<ul>
+  <li>Who sees when you're on, and when you were last on</li>
+  <li>Who sees what you play</li>
+  <li>Who can join you</li>
+  <li>Who can invite you to a party</li>
+</ul>
+<p>So if your child says a friend can't invite them, this is why. With someone under 13 in a party, everyone in it has to be friends with everyone else.</p>
+
+<h2 id="worlds">Other people's worlds</h2>
+<h3>Friends' worlds</h3>
+<p>A friend can open a world from their own computer and give out a code. Under 13, your child can join only a friend's world, and only while it's set to friends. When your child shares a world, only their friends can come in. <b>Stop sharing</b> on the same screen closes it.</p>
+<p>The friend who opened the world sets its rules, and can send people out of it.</p>
+<h3>Servers</h3>
+<p>Servers are open to people your child doesn't know. Under 13, the list shows only servers marked for all ages, and the others on the list turn them away. “All ages” is about what the server runs. It doesn't mean that someone is watching the chat.</p>
+<h3>Being found in a world</h3>
+<p>Other players in the same world can see your child's name and character, and may be able to find them on the map and go to them. This is their place in the game, never your home. On the public maps some worlds have, a child is a dot with no name.</p>
+
+<h2 id="creations">Things players made</h2>
+<p>Creatures, blocks, games and whole worlds are made by players and shared on the <b>market</b>. Under 13, the market inside the game shows only what a moderator has checked for all ages.</p>
+<ul>
+  <li><b>Codes get past the list.</b> Anyone with a creation's eight letter code can load it, checked or not. Ask your child where a code came from.</li>
+  <li><b>Worlds with unchecked creations.</b> If a friend's world runs something that hasn't been checked, often because the friend made it, the game takes your child out of the world and says why. If you know the friend, you can allow these worlds with <b>Can play in worlds with unchecked creations</b>.</li>
+  <li><b>The website is not the game.</b> The full market opened in an ordinary browser doesn't know how old the visitor is.</li>
+</ul>
+<p>Creations run closed off from the computer: they can't read files or use the internet.</p>
+<p>Your child can make and share things too. Under 13 they share by code only, so nothing of theirs is listed for everyone. Anyone who gets the code can load it, so remind them not to put their real name in it.</p>
+<p>Coding helpers, which are AI programs on the same computer that can write creations, need your PIN to be turned on. Some servers have computer players, marked <b>(Agent)</b> after their name. Under 13, they answer only with lines written beforehand.</p>
+
+<h2 id="scary">Monsters and fighting</h2>
+<p>The fighting is blocky, with no blood. Some creatures come out at night or live in dark caves, and a few are big. Each world has a <b>Danger</b>, which you can change under <b>My worlds</b>, <b>Change or delete a world</b>:</p>
+<ul>
+  <li><b>Peaceful:</b> no hostile creatures at all.</li>
+  <li><b>Gentle:</b> fewer of them, and easier. New worlds start here.</li>
+  <li><b>Normal</b> and <b>Hard:</b> more of them, and a player who falls drops what they carry.</li>
+</ul>
+<p>Players can't hurt each other in a new world unless <b>Players can hurt each other</b> is turned on, on its <b>Rules</b> page. Servers and friends' worlds have their own rules, and some mini games are about fighting each other.</p>
+<p>If your child is sensitive to flashing, turn on <b>Reduce flashing</b> in Settings, <b>Picture and sound</b>.</p>
+
+<h2 id="money">Money</h2>
+<p>Nothing in Potluck costs money. There are no ads, no coins to buy and no paid chests. A game may offer something to keep, like a hat, and it's free. Under 13, each one still needs your PIN.</p>
+<p>If anyone in the game asks your child for money or a gift card, it isn't from Potluck.</p>
+
+<h2 id="controls">Every Family setting</h2>
+<p>In the game: <b>Settings</b>, the <b>Family</b> page, the <b>Family</b> button, your PIN, then <b>What they can do</b>. This is how each one starts for a player under 13.</p>
+<div class="table"><table>
+<thead><tr><th>Setting</th><th>Starts</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Under 13: by code, friends, all-ages servers</td><td>By birthday</td><td>Turns on everything in <a href="#always">what's always on</a>. Turning it off treats your child as 13 or older.</td></tr>
+<tr><td>Can share creations</td><td>On</td><td>Off: they can't put anything they made on the market, not even by code.</td></tr>
+<tr><td>Can join servers from the market's list</td><td>On</td><td>Off: the list of servers is hidden. An address typed by hand still works.</td></tr>
+<tr><td>Can chat in a world</td><td>On</td><td>Off: they see no chat and send none. Private messages and party chat stop too, and so does writing on signs.</td></tr>
+<tr><td>Can type chat (off: quick lines)</td><td>On</td><td>Off: they use quick lines only, in a world and in a party. Shown only under 13.</td></tr>
+<tr><td>Can share worlds with friends</td><td>On</td><td>Off: they can't open their world to friends over the internet.</td></tr>
+<tr><td>Can join friends' worlds</td><td>On</td><td>Off: they can't join friends over the internet. Worlds on your home network still work.</td></tr>
+<tr><td>New friends need your OK (this PIN)</td><td>On</td><td>Off: they add friends without you, still by code only.</td></tr>
+<tr><td>Can play in worlds with unchecked creations</td><td>Off</td><td>On: they can stay in worlds running things no moderator has checked. Shown only under 13.</td></tr>
+<tr><td>Connect through LinuxGroove, hiding this address</td><td>On</td><td>Friends' computers never see your internet address when worlds are shared from home. Leave it on.</td></tr>
+</tbody></table></div>
+<p>The switches that aren't marked “only under 13” work for teenagers as well, so the page is useful after 13 too.</p>
+
+<h2 id="always">What's always on</h2>
+<p>While <b>Under 13</b> is on, these can't be changed by your child, and no other switch turns them off:</p>
+<ul>
+  <li>Bad language, phone numbers and addresses in chat are hidden.</li>
+  <li>Private messages are for friends only.</li>
+  <li>Friends are made by code, never by name.</li>
+  <li>Their worlds are open to friends only.</li>
+  <li>What they share is by code only.</li>
+  <li>The lists of servers, games and creations show only what's for all ages.</li>
+  <li>They have no “about me” line and can't upload a look of their own.</li>
+  <li>They can't write on signs, and the game hides what others wrote on them.</li>
+</ul>
+<p>At 13 nothing changes by itself: the birthday isn't kept, so you turn <b>Under 13</b> off when you're ready.</p>
+
+<h2 id="pin">The PIN and its limits</h2>
+<ul>
+  <li><b>It's for one device.</b> A second computer or tablet needs its own PIN and settings. If you <a href="{{ link play/devices.html }}">link a device</a> to your child's account, it's set to under 13 too, but the other switches don't come along.</li>
+  <li><b>Too many wrong tries</b> make it wait a few minutes.</li>
+  <li><b>Nobody can look it up</b> if you forget it, us included. To start over, close the game, delete the <code>parent_pin</code> line from <code>settings.toml</code> in Potluck's folder, and set a new one.</li>
+  <li><b>It guards the game's menus, not the computer.</b> As you can see, the settings are in a file on the device, so a child who knows their way around files can undo them, or start fresh with another birthday. For a firmer lock, use the family controls of Windows, macOS, Android or your Linux desktop, and give your child an account of their own on the computer.</li>
+</ul>
+
+<h2 id="kept">What the game keeps</h2>
+<p><b>What it never asks for:</b> an email address, a password, a real name, a photo or where you live. The game suggests a made-up name, and it's best to keep it or pick another made-up one.</p>
+<p><b>On your device:</b> settings, worlds and everything your child makes.</p>
+<p><b>On LinuxGroove's market,</b> once your child plays online: a random code that stands for the device, the name they play under, that they're under 13, their friends and privacy choices, what they shared, which games and creations they played, and who they were in a world with.</p>
+<p><b>Chat:</b> a server writes what's said in its world to files that whoever runs the server can read, private messages included, for 90 days. Phone numbers and addresses are starred out before that. What a player under 13 types is left out, and only their quick lines are written down. Worlds played alone or shared from home keep no such file.</p>
+<p><b>Commands:</b> every world keeps a list of the commands typed in it (lines that start with a slash), by whom and when, so that whoever runs it can put right any harm. For a private message it has who wrote to whom, not the words.</p>
+<p><b>When the game starts,</b> released versions tell LinuxGroove that it did: a random number for the installation, the game's version and the kind of computer. There's no name in it. Setting <code>DO_NOT_TRACK=1</code> on the computer turns it off.</p>
+<p>The game has no button yet to delete an account from the market.</p>
+
+<h2 id="talk">Talk about it together</h2>
+<p>No setting does as much as a child who tells you when something feels wrong. Some things worth agreeing on:</p>
+<ul>
+  <li>Never share your real name, school, street, phone number or photos, even with a friend in the game.</li>
+  <li>Someone you only know from a game is still a stranger, however nice they are.</li>
+  <li>If someone wants to talk in another app, or asks you to keep a secret, stop and tell me.</li>
+  <li>You can leave any world at any time. You won't be in trouble for telling me.</li>
+  <li>Be as kind as you'd be in person.</li>
+</ul>
+<p>The best way to understand it is to play. Open a world together on your home network, and have your child <a href="{{ link play/host.html }}">show you how</a>.</p>
+
+<h2 id="wrong">If something goes wrong</h2>
+<ul>
+  <li><b>Leave.</b> Open the menu (<kbd>Esc</kbd>, or Menu on a controller) and leave the world. Your child's own worlds are kept.</li>
+  <li><b>Block a friend.</b> Under <b>Social</b>, <b>Friends</b>, choose their name, then <b>Block</b>. It ends the friendship, and they can't send requests or join your child's worlds. Your child's code looks wrong to them, and the game doesn't tell them they were blocked.</li>
+  <li><b>Someone who isn't a friend</b> can't be blocked from inside a world. Leave, and turn off chat or servers if it keeps happening. Whoever runs the world can send a player out and keep them out.</li>
+  <li><b>Report a creation.</b> Open it in the game and choose <b>Report it</b>. A moderator looks, and the maker isn't told who reported it. There's no button to report a player yet.</li>
+  <li><b>Keep what was said.</b> Take a picture of the screen before you leave. The game doesn't save chat on your device.</li>
+  <li><b>A problem with the game itself</b> can go on <a href="https://github.com/LinuxGroove/potluck/issues" rel="noopener">GitHub</a>. Anyone can read it there, so leave out your child's name and details.</li>
+  <li><b>If you think a child is in danger,</b> or an adult has asked a child for pictures, secrets or a meeting, contact your local police first. Keep the pictures you took.</li>
+</ul>
+<p>Teaching a class or running a club? <a href="{{ link docs/classrooms.html }}">Potluck for classrooms and families</a> has ideas for keeping a group private, and a first lesson.</p>
+
+  </div>
+</div>

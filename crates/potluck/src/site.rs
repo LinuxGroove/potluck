@@ -283,3 +283,29 @@ fn write_the_website_catalogue_when_asked() {
     }
     assert!(!creatures.is_empty() && !creations.is_empty(), "the catalog has creatures and creations");
 }
+
+/// The Parent's Guide lists every switch in Family by its name in the game,
+/// with how it starts for a player under 13, so a new or changed one can't
+/// be left out of it.
+#[test]
+fn the_parents_guide_has_every_family_setting() {
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Focus, Kind, Screen, WorldInfo};
+    home();
+    let guide = include_str!("../../../site/pages/docs/parents.html");
+    // as `Act::SetAge` leaves it
+    let settings = Settings { young: true, through_relay: true, ..Default::default() };
+    let mut focus = Focus::default();
+    focus.go(Screen::Parents);
+    focus.parents_open = true;
+    let (_, items) = menu_items(&focus, &Library::load(), &Scripts::default(), &settings, &WorldInfo::default());
+    let mut switches = 0;
+    for i in &items {
+        let Kind::Toggle { key, value } = &i.kind else { continue };
+        let starts = if key == "young" { "By birthday" } else if *value { "On" } else { "Off" };
+        let row = format!("<tr><td>{}</td><td>{starts}</td>", i.label);
+        assert!(guide.contains(&row), "site/pages/docs/parents.html needs a row for this Family setting: {row}");
+        switches += 1;
+    }
+    assert_eq!(switches, guide.split("<h2 id=\"controls\">").nth(1).unwrap().split("</table>").next().unwrap().matches("<tr><td>").count(), "the guide lists a Family setting the game hasn't got");
+}

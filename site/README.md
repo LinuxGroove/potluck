@@ -44,4 +44,4 @@ python3 tools/website.py --shots /tmp/potluck-site-shots    # into site/img/shot
 
 ## Keeping it true
 
-Everything the field guide says comes from the game, so it can't drift. The hand-written pages can: when a feature changes, check `guide.html`, `share.html` and `make/index.html` say what the game does on `main`, and never what it might do later.
+Everything the field guide says comes from the game, so it can't drift. The hand-written pages can: when a feature changes, check `guide.html`, `share.html`, `make/index.html` and the Parent's Guide (`docs/parents.html`: anything about players under 13, chat, friends or what's kept) say what the game does on `main`, and never what it might do later.
