@@ -1002,6 +1002,10 @@ pub struct Store {
     /// The functions that run later (`/schedule`), by name, in seconds.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub timers: BTreeMap<String, f32>,
+    /// Who scheduled each, by lowercase name (none for the console), so what
+    /// runs later is still theirs to run when it's time.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub timer_by: BTreeMap<String, String>,
     /// How many commands have brought.
     #[serde(default)]
     pub summons: u64,

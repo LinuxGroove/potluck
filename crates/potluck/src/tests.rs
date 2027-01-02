@@ -8719,6 +8719,18 @@ fn a_creations_functions_run_by_themselves() {
     begin(&mut app, &c);
     until(&mut app, &|a| score(a, "#forever", "n").is_some_and(|n| n > 2));
 
+    // with cheats off, what it scheduled itself still runs, and what someone
+    // did waits
+    app.world_mut().resource_mut::<crate::net::Net>().cheats = false;
+    {
+        let scripts = app.world().resource::<Scripts>();
+        let store = &mut scripts.shared.lock().unwrap().store;
+        store.timers.extend([("counter:fell".to_string(), 0.0), ("counter:placed".to_string(), 0.0)]);
+        store.timer_by.insert("counter:placed".into(), "ken".into());
+    }
+    until(&mut app, &|a| !a.world().resource::<Scripts>().shared.lock().unwrap().store.timers.contains_key("counter:fell"));
+    assert!(app.world().resource::<Scripts>().shared.lock().unwrap().store.timers.contains_key("counter:placed"));
+
     // and it's all kept with the world
     let store = app.world().resource::<Scripts>().shared.lock().unwrap().store.clone();
     let path = dir.join("store.json");
@@ -17204,11 +17216,16 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     until(&mut app, &ada, "somebody else's", toast("no creature called test:woolly"));
     says(&ada, "/summon woolly:woolly 200 60 200");
     until(&mut app, &ada, "their own", toast("Summoned a Woolly"));
-    // the owner says no: it's gone at once
+    // the owner says no: it's gone at once, with what they left for later
+    says(&ada, "/schedule function woolly:go 3s");
+    until(&mut app, &ada, "later", toast("woolly:go"));
     app.world_mut().resource_mut::<Net>().makers = false;
     assert!(until(&mut app, &ada, "nothing's theirs", makes).is_empty());
     says(&ada, "/summon woolly 200 60 200");
     until(&mut app, &ada, "like anyone", toast("Only ops"));
+    until(&mut app, &ada, "not for them any more", toast("woolly:go didn't run: you may not run it any more"));
+    let store = app.world().resource::<Scripts>().shared.lock().unwrap().store.clone();
+    assert!(store.timers.is_empty() && store.timer_by.is_empty());
 }
 
 /// A Potluck developer's powers come from the market's word for this very
