@@ -159,6 +159,8 @@ pub struct Functions {
     /// The world's files as they were last read: when changed, and how long.
     stamps: HashMap<String, (u128, u64)>,
     looked: f64,
+    /// When what's waiting was last marked for saving.
+    saved: f64,
     running: VecDeque<Running>,
     /// Those nobody typed that are over, until their minute is.
     resting: HashMap<String, Running>,
@@ -199,7 +201,7 @@ impl Functions {
         files.sort_by_key(|f| f.file_name());
         for f in files.into_iter().take(MOST_FILES) {
             let Some(n) = f.file_name().to_str().and_then(|f| named(WORLD, f)) else { continue };
-            let Some(meta) = std::fs::metadata(f.path()).ok().filter(|m| m.is_file() && m.len() <= MOST_LETTERS) else { continue };
+            let Some(meta) = std::fs::symlink_metadata(f.path()).ok().filter(|m| m.is_file() && m.len() <= MOST_LETTERS) else { continue };
             let changed = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
             let stamp = (changed, meta.len());
             let text = if self.stamps.get(&n) == Some(&stamp) { None } else { std::fs::read_to_string(f.path()).ok() };
@@ -321,13 +323,23 @@ impl Hands<'_> {
         if after.is_some() && self.function(by, &name).is_none() {
             return Done::not();
         }
+        let who = self.here.iter().find(|p| p.id == by).filter(|p| p.id != CONSOLE).map(|p| p.name.trim().to_lowercase());
         let (was, full) = {
             let mut sh = self.scripts.shared.lock().unwrap();
             let full = sh.store.timers.len() >= MOST_TIMERS && !sh.store.timers.contains_key(&name);
             let was = match after {
                 Some(_) if full => None,
-                Some(s) => sh.store.timers.insert(name, s),
-                None => sh.store.timers.remove(&name),
+                Some(s) => {
+                    match who {
+                        Some(w) => _ = sh.store.timer_by.insert(name.clone(), w),
+                        None => _ = sh.store.timer_by.remove(&name),
+                    }
+                    sh.store.timers.insert(name, s)
+                }
+                None => {
+                    sh.store.timer_by.remove(&name);
+                    sh.store.timers.remove(&name)
+                }
             };
             sh.store.dirty = true;
             (was, full)
@@ -410,25 +422,49 @@ pub fn run(
         return;
     }
     let now = time.elapsed_secs_f64();
+    let name_of_me = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     // a world with cheats off keeps what's waiting for when they're on
     if net.cheats {
         let due: Vec<String> = {
             let mut sh = scripts.shared.lock().unwrap();
             sh.store.timers.values_mut().for_each(|s| *s -= time.delta_secs());
-            sh.store.dirty |= !sh.store.timers.is_empty();
+            // what's left is saved about once a second, not every frame
+            if !sh.store.timers.is_empty() && now >= chat.functions.saved + 1.0 {
+                chat.functions.saved = now;
+                sh.store.dirty = true;
+            }
             sh.store.timers.iter().filter(|(_, s)| **s <= 0.0).map(|(n, _)| n.clone()).collect()
         };
         if !due.is_empty() {
             chat.functions.look(&lib, &log, now);
         }
         for name in due {
+            // whoever scheduled it, if they're here, must still be let run it
+            let by = scripts.shared.lock().unwrap().store.timer_by.get(&name).cloned();
+            if let Some(by) = by {
+                let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
+                if let Some(p) = here.iter().find(|p| p.name.trim().to_lowercase() == by) {
+                    let home = home_of(&name);
+                    if held(home, Some(p.id), &here, &net.makes(p.id, &lib), &voxels).is_err() {
+                        let mut sh = scripts.shared.lock().unwrap();
+                        sh.store.timers.remove(&name);
+                        sh.store.timer_by.remove(&name);
+                        drop(sh);
+                        net.tell(p.id, &format!("{} didn't run: you may not run it any more.", name.strip_prefix("world:").unwrap_or(&name)));
+                        continue;
+                    }
+                }
+            }
             // it waits until it can be written down, and then it's gone
             // before it runs, as it may put itself back
             let to = if chat.functions.alone(&name, &log, now) { None } else { Some(1.0) };
             let mut sh = scripts.shared.lock().unwrap();
             match to {
                 Some(s) => _ = sh.store.timers.insert(name, s),
-                None => _ = sh.store.timers.remove(&name),
+                None => {
+                    sh.store.timers.remove(&name);
+                    sh.store.timer_by.remove(&name);
+                }
             }
         }
     }

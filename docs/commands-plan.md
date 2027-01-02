@@ -317,7 +317,7 @@ They live in a creation's `functions/` folder, or in the world's own `functions/
 | **Timer** | `/schedule function NAME 5s` | First |
 | **Block** | A command block that runs when powered: once, repeating or in a chain | Later release |
 
-**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/ban`, `/staff`, `/log` or `/undo`.
+**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/deop`, `/staff`, `/kick`, `/ban`, `/pardon`, `/allow`, `/log`, `/undo`, `/msg`, `/r`, `/p`, `/help`, `/find`, `/home`, `/worlds`, `/spectate` or `/ai`. A scheduled function is remembered with who scheduled it (by name): when it's due and they're here, they must still be let run it, or it's dropped and they're told; if they're away it runs by its own rights, a world's as an operator. Anyone who may schedule can also clear.
 
 **Command blocks** wait for a later release, as asked. Circuits already gives on and off signals, and Power gives watts. A command block would read the signal beside it the way powered rails do. Nothing here has to change for them: they're one more trigger, with their position as the context. Only operators could place or edit one.
 

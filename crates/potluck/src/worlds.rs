@@ -809,6 +809,7 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
             // and so do the world's functions, with what waits to run
             if let Some(o) = all.as_object_mut() {
                 o.remove("timers");
+                o.remove("timer_by");
             }
             files.insert("store.json".to_string(), all.to_string());
         }
