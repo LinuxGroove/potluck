@@ -129,7 +129,7 @@ impl Beside {
         for m in more.marks {
             // so is a score or a tag, unless what it goes with came between
             let same = match m.what {
-                What::Score(_) | What::Tag(_) => self.marks.iter_mut().rev().take_while(|x| !matches!(x.what, What::Objective(_))).find(|x| (&x.of, &x.what, &x.who) == (&m.of, &m.what, &m.who)),
+                What::Score(_) | What::Open(_) | What::Tag(_) => self.marks.iter_mut().rev().take_while(|x| !matches!(x.what, What::Objective(_))).find(|x| (&x.of, &x.what, &x.who) == (&m.of, &m.what, &m.who)),
                 _ => None,
             };
             match same {

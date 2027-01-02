@@ -487,6 +487,7 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         | Command::Clone { .. }
         | Command::Function(_)
         | Command::Functions
+        | Command::Made(_)
         | Command::Schedule { .. }
         | Command::Timers
         | Command::Setting { .. }

@@ -727,6 +727,9 @@ fn list(cx: &Cx) -> Value {
         if let Some(client) = &c.manifest.client {
             e["client_half"] = json!(client);
         }
+        if !c.manifest.commands.is_empty() {
+            e["commands"] = json!(crate::commands::made::Commands::page(c));
+        }
         if !c.manifest.actions.is_empty() {
             e["actions"] = c.manifest.actions.iter().map(|(k, a)| (k.clone(), json!(format!("{} ({}, {})", a.name, a.pad, a.keys)))).collect::<serde_json::Map<_, _>>().into();
         }

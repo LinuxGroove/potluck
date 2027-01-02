@@ -21,20 +21,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bevy::prelude::*;
+use potluck_commands::functions::{self, ByItself, FOLDER, NOT_IN_ONE};
 
 use super::creatures::Creature;
 use super::execute::{Run, Who};
+use super::made::{Given, Made};
 use super::scope::Scope;
 use super::undo::Work;
 use super::{Answer, Asked, Done, Hands, Player};
 use crate::chat::{Chat, Speaker, CONSOLE, MAX_COMMAND};
 use crate::cmdlog::{CommandLog, Person, Ran, Sent};
-use crate::creations::{Creation, Library};
+use crate::creations::Library;
 
 /// Whose functions are the world's own.
 const WORLD: &str = "world";
-/// The folder they're in, a world's and a creation's.
-const FOLDER: &str = "functions/";
 /// The most commands one run comes to.
 const MOST: u32 = 1000;
 /// Functions inside functions.
@@ -56,9 +56,6 @@ const MANY: usize = 5000;
 
 /// How often tick functions run, in a second, whatever the frames do.
 const TICKS: f32 = 20.0;
-/// How many of those one creation has, and how many load ones.
-const MOST_TICK: usize = 8;
-const MOST_LOAD: usize = 16;
 /// A tick function that stops at a limit this often in a row is turned off.
 const RUNAWAY: u32 = 20;
 /// What happened to players that one function waits to hear of.
@@ -66,52 +63,11 @@ const MOST_WAITING: usize = 64;
 /// The same for all of them, between two frames.
 pub const MOST_DUE: usize = 256;
 
-/// What `[functions.on]` can name: what Luau hears with `world.on`.
-pub const EVENTS: &[&str] = &["player_joined", "player_left", "player_fell", "player_hit", "block_placed", "block_broken", "block_used", "item_placed", "item_used"];
-
 /// What a function that ran by itself was started by, as the log says it.
 const TIMER: &str = "a timer";
 const START: &str = "its creation starting";
 const TICK: &str = "a tick";
 const EVENT: &str = "something a player did";
-
-/// `[functions]` in potluck.toml: which of a creation's functions run by
-/// themselves.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct ByItself {
-    /// Once, each time the creation starts.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub load: Vec<String>,
-    /// 20 times a second.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tick: Vec<String>,
-    /// As a player does something (`EVENTS`), by what it is.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub on: BTreeMap<String, String>,
-}
-
-impl ByItself {
-    pub fn is_empty(&self) -> bool {
-        *self == ByItself::default()
-    }
-
-    /// What's wrong with a creation's, if anything is.
-    pub fn check(c: &Creation) -> Result<(), String> {
-        let f = &c.manifest.functions;
-        if f.tick.len() > MOST_TICK || f.load.len() > MOST_LOAD {
-            return Err(format!("[functions] in potluck.toml has at most {MOST_LOAD} in load and {MOST_TICK} in tick."));
-        }
-        if let Some(e) = f.on.keys().find(|e| !EVENTS.contains(&e.as_str())) {
-            return Err(format!("[functions.on] in potluck.toml doesn't know \"{e}\": it can be {}.", EVENTS.join(", ")));
-        }
-        let mut all = f.load.iter().chain(&f.tick).chain(f.on.values());
-        match all.find(|n| !c.files.contains_key(&format!("{FOLDER}{n}.txt"))) {
-            Some(n) => Err(format!("[functions] in potluck.toml names \"{n}\", but there's no {FOLDER}{n}.txt.")),
-            None => Ok(()),
-        }
-    }
-}
 
 /// Something a player did that a creation's function runs on.
 #[derive(Clone, Debug)]
@@ -122,10 +78,6 @@ pub struct Due {
     /// Where it was, if not where they stand; None for both once they left.
     pub at: Option<Vec3>,
 }
-
-/// What a function can't do: what's about who may be here or do what, and
-/// what answers a person.
-const NOT_IN_ONE: &[&str] = &["op", "deop", "staff", "kick", "ban", "pardon", "allow", "log", "undo", "msg", "r", "p", "help", "find", "home", "worlds", "spectate", "ai"];
 
 /// One file of commands.
 #[derive(Debug, PartialEq)]
@@ -141,8 +93,7 @@ pub struct Function {
 impl Function {
     fn new(name: String, text: String) -> Function {
         use sha2::{Digest, Sha256};
-        let lines = text.lines().enumerate().map(|(i, l)| (i + 1, l.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
-        let lines = lines.map(|(i, l)| (i, if l.starts_with('/') { l.to_string() } else { format!("/{l}") })).collect();
+        let lines = functions::lines(&text);
         Function { hash: Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect(), name, lines, text }
     }
 }
@@ -158,6 +109,8 @@ pub struct Inside<'a> {
     pub run: &'a Run,
     /// Whose the function is.
     pub home: &'a str,
+    /// What `$name` stands for in it.
+    pub given: Option<&'a Given>,
 }
 
 /// A function's name with whose it is, unless they may not run it: in a
@@ -182,12 +135,30 @@ struct Frame {
     deep: u8,
 }
 
+/// A creation's own command that a run is for. It goes by the creation's
+/// rights, and not by those of whoever typed it.
+struct Lent {
+    /// `/bedwars start`.
+    how: String,
+    given: Given,
+    /// It's for everyone: how it went is its maker's to read.
+    playing: bool,
+}
+
+/// A function a command asked for.
+pub struct Call {
+    function: Arc<Function>,
+    run: Run,
+    lent: Option<Lent>,
+}
+
 /// A function that's running, with all it has done so far.
 struct Running {
     /// The one that was asked for.
     name: String,
     /// Whoever typed it; None when it ran by itself.
     by: Option<u32>,
+    lent: Option<Lent>,
     stack: Vec<Frame>,
     /// What it runs for after this, for what players do.
     waiting: VecDeque<(Arc<Function>, Run)>,
@@ -278,7 +249,7 @@ pub struct Functions {
     /// Nothing new starts till then: the log couldn't be written.
     held_till: f64,
     /// What a command just asked to run, for `begin` or the run it's in.
-    pub calls: Vec<(Arc<Function>, Run)>,
+    pub calls: Vec<Call>,
 }
 
 impl Functions {
@@ -357,12 +328,12 @@ impl Functions {
 
     /// Runs what a command that was typed asked for, as one.
     pub fn begin(&mut self, by: u32, mut work: Work) {
-        let calls = std::mem::take(&mut self.calls);
-        let Some((first, _)) = calls.first() else { return };
+        let mut calls = std::mem::take(&mut self.calls);
+        let Some(first) = calls.first_mut() else { return };
         work.ran = Some(Ran { runs: 1, ..default() });
-        let name = first.name.clone();
-        let stack = calls.into_iter().rev().map(|(function, run)| Frame { function, next: 0, run, deep: 1 }).collect();
-        self.running.push_back(Running { name, by: Some(by), stack, waiting: default(), via: "", limited: false, told: false, left: MOST, blocks: 0, work, since: 0.0, known: default() });
+        let (name, lent) = (first.function.name.clone(), first.lent.take());
+        let stack = calls.into_iter().rev().map(|Call { function, run, .. }| Frame { function, next: 0, run, deep: 1 }).collect();
+        self.running.push_back(Running { name, by: Some(by), lent, stack, waiting: default(), via: "", limited: false, told: false, left: MOST, blocks: 0, work, since: 0.0, known: default() });
     }
 
     /// A creation started, maybe with other files than it had.
@@ -417,7 +388,7 @@ impl Functions {
                     return false;
                 };
                 let work = Work::new(id, log.clone(), by, CONSOLE, None, Done::all(0), vec![], vec![], default());
-                Running { name: name.to_string(), by: None, stack: vec![], waiting: default(), via, limited: false, told: false, left: 0, blocks: 0, work, since: now, known: default() }
+                Running { name: name.to_string(), by: None, lent: None, stack: vec![], waiting: default(), via, limited: false, told: false, left: 0, blocks: 0, work, since: now, known: default() }
             }
         };
         r.again(function, run);
@@ -448,8 +419,17 @@ impl Hands<'_> {
             self.tell(by, "The world's still busy with other functions: wait a moment.");
             return Done::not();
         }
-        self.chat.functions.calls.push((f, run));
+        self.chat.functions.calls.push(Call { function: f, run, lent: None });
         Done::all(0)
+    }
+
+    /// A creation's own command.
+    pub(super) fn call_made(&mut self, by: u32, asked: Made, run: Run) -> Done {
+        let done = self.call(by, &asked.function, run);
+        if let Some(c) = self.chat.functions.calls.last_mut().filter(|_| done.ok) {
+            c.lent = Some(Lent { how: asked.how, given: asked.given, playing: asked.playing });
+        }
+        done
     }
 
     /// Whether someone hears of a function: a creation's maker only of theirs.
@@ -529,7 +509,7 @@ fn in_words(s: f32) -> String {
 struct Seen {
     here: Option<Vec<Player>>,
     /// The same, with who runs it held to what whose function it is may do.
-    held: Option<(String, Option<u32>, Vec<Player>)>,
+    held: Option<(String, (Option<u32>, Option<u32>), Vec<Player>)>,
     creatures: Option<Vec<Creature>>,
     kinds: Option<(String, Vec<String>)>,
 }
@@ -538,7 +518,7 @@ struct Seen {
 fn changes(a: &Answer) -> bool {
     !matches!(
         a,
-        Answer::Marks { .. } | Answer::Data { .. } | Answer::Tell { .. } | Answer::Own { .. } | Answer::Sound { .. } | Answer::Say { .. } | Answer::Blocks { .. } | Answer::Function { .. } | Answer::Functions { .. } | Answer::Schedule { .. } | Answer::Timers { .. }
+        Answer::Marks { .. } | Answer::Data { .. } | Answer::Tell { .. } | Answer::Own { .. } | Answer::Sound { .. } | Answer::Say { .. } | Answer::Blocks { .. } | Answer::Function { .. } | Answer::Made { .. } | Answer::Functions { .. } | Answer::Schedule { .. } | Answer::Timers { .. }
     )
 }
 
@@ -609,7 +589,7 @@ pub fn run(
         if let Some(by) = by {
             let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
             if let Some(p) = here.iter().find(|p| p.name.trim().to_lowercase() == by)
-                && held(home_of(&name), Some(p.id), &here, &net.makes(p.id, &lib), &voxels).is_err()
+                && held(home_of(&name), Some(p.id), &here, &net.makes(p.id, &lib), &voxels, None).is_err()
             {
                 let mut sh = scripts.shared.lock().unwrap();
                 sh.store.timers.remove(&name);
@@ -681,11 +661,13 @@ pub fn run(
             r.ran().files.entry(function.name.clone()).or_insert_with(|| function.hash.clone());
             let at = format!("{} line {n}", function.name.strip_prefix("world:").unwrap_or(&function.name));
             let home = home_of(&function.name);
-            let pid = r.by.unwrap_or(CONSOLE);
+            // a creation's command is run for whoever typed it, and not by them
+            let (by, for_whom) = if r.lent.is_some() { (None, r.by) } else { (r.by, None) };
+            let pid = by.unwrap_or(CONSOLE);
             let here = seen.here.get_or_insert_with(|| crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), r.by == Some(CONSOLE)));
-            if seen.held.as_ref().is_none_or(|(h, by, _)| h != home || *by != r.by) {
-                match held(home, r.by, here, &net.makes(pid, &lib), &voxels) {
-                    Ok(all) => seen.held = Some((home.to_string(), r.by, all)),
+            if seen.held.as_ref().is_none_or(|(h, whose, _)| h != home || *whose != (by, for_whom)) {
+                match held(home, by, here, &net.makes(pid, &lib), &voxels, for_whom) {
+                    Ok(all) => seen.held = Some((home.to_string(), (by, for_whom), all)),
                     Err(why) => {
                         r.stop(&at, why);
                         break;
@@ -695,8 +677,8 @@ pub fn run(
             let here = &seen.held.as_ref().unwrap().2;
             let Some(own) = here.iter().find(|p| p.id == pid) else { break };
             // a creation's words are the creation's, which has its own checks
-            let words = home == WORLD && (young || r.by.is_some_and(|id| Some(id) != owner && net.young_of(id)));
-            let staff = r.by.is_some_and(|id| seen.here.iter().flatten().any(|p| p.id == id && p.staff));
+            let words = home == WORLD && (young || by.is_some_and(|id| Some(id) != owner && net.young_of(id)));
+            let staff = by.is_some_and(|id| seen.here.iter().flatten().any(|p| p.id == id && p.staff));
             let creatures = seen.creatures.get_or_insert_with(|| super::creatures::all(&herd));
             if seen.kinds.as_ref().is_none_or(|(h, _)| h != home) {
                 seen.kinds = Some((home.to_string(), if home == WORLD { scripts.kind_names() } else { scripts.kind_names_of(&[home.to_string()]) }));
@@ -721,12 +703,13 @@ pub fn run(
                 marks,
                 // it's never by whose world it is
                 owner: None,
-                cheats: cheats || staff || r.by.is_none() && home != WORLD,
+                cheats: cheats || staff || by.is_none() && home != WORLD,
                 block: &|p| voxels.told(p, false),
                 note: &|p| voxels.notes.get(&p).cloned(),
                 chat: net.rules().is_none_or(|r| r.chat),
                 now,
-                inside: Some(Inside { run: &run, home }),
+                inside: Some(Inside { run: &run, home, given: r.lent.as_ref().map(|l| &l.given) }),
+                made: &super::made::NONE,
             };
             // what's an answer, and not something gone wrong
             let fine = |why: &str| matches!(why, super::execute::NOT_SO | super::execute::NOBODY);
@@ -782,7 +765,7 @@ pub fn run(
             } else if !calls.is_empty() && deep >= DEEP {
                 r.limit(&at, &format!("{DEEP} functions deep"));
             } else {
-                r.stack.extend(calls.into_iter().rev().map(|(function, run)| Frame { function, next: 0, run, deep: deep + 1 }));
+                r.stack.extend(calls.into_iter().rev().map(|Call { function, run, .. }| Frame { function, next: 0, run, deep: deep + 1 }));
             }
         }
         if !r.stack.is_empty() || !r.work.jobs.is_empty() || !r.waiting.is_empty() && !r.full(now) {
@@ -796,14 +779,31 @@ pub fn run(
         };
         r.work.settle(&voxels);
         let (ran, why, console) = (r.ran().clone(), r.work.why.clone(), r.work.console);
+        // the log never has what a player typed in one that's for everyone
+        if r.lent.as_ref().is_some_and(|l| l.playing) {
+            r.work.why = None;
+        }
         let did = r.work.end();
-        let mut text = format!("Ran {}: {}", r.name.strip_prefix("world:").unwrap_or(&r.name), if ran.commands == 1 { "1 command".into() } else { format!("{} commands", ran.commands) });
+        if let Some(l) = &r.lent {
+            // its maker reads what went wrong in Look inside
+            if let (Some(why), Some(vm)) = (&why, scripts.vms.get_mut(home_of(&r.name))) {
+                vm.log.push(format!("{}: {why}", l.how));
+            }
+            if l.playing && ran.failed == 0 {
+                continue;
+            }
+        }
+        let what = r.lent.as_ref().map_or_else(|| r.name.strip_prefix("world:").unwrap_or(&r.name), |l| &l.how);
+        let mut text = format!("Ran {what}: {}", if ran.commands == 1 { "1 command".into() } else { format!("{} commands", ran.commands) });
         text += &match (ran.failed, why) {
             (0, _) | (_, None) => ".".to_string(),
             (n, Some(why)) => format!(", and {n} didn't work ({}).", why.trim_end_matches('.')),
         };
         if !did.is_empty() {
             text += &format!(" {did}");
+        }
+        if r.lent.as_ref().is_some_and(|l| l.playing) {
+            text = format!("Some of {what} didn't work.");
         }
         match console {
             Some(n) => chat.console_replies.push((n, text)),
@@ -872,8 +872,9 @@ fn decided(chat: &mut Chat, ask: Asked) -> Result<Decided, String> {
 }
 
 /// Everyone here, with whoever runs a function held to the smaller of what
-/// they may do and what it may; or why they can't run it any more.
-fn held(home: &str, by: Option<u32>, here: &[Player], makes: &[String], voxels: &crate::world::Voxels) -> Result<Vec<Player>, &'static str> {
+/// they may do and what it may; or why they can't run it any more. A
+/// creation's own command reaches whoever it's for, wherever they are.
+fn held(home: &str, by: Option<u32>, here: &[Player], makes: &[String], voxels: &crate::world::Voxels, for_whom: Option<u32>) -> Result<Vec<Player>, &'static str> {
     let mut all = here.to_vec();
     let i = match by {
         Some(id) => all.iter().position(|p| p.id == id).ok_or("whoever ran it left")?,
@@ -886,7 +887,11 @@ fn held(home: &str, by: Option<u32>, here: &[Player], makes: &[String], voxels: 
     if !may && (home == WORLD || !makes.iter().any(|c| c == home)) {
         return Err("whoever ran it may not any more");
     }
-    let scope = (home != WORLD).then(|| Scope::new(all[i].id, vec![home.to_string()], &voxels.arena, &all));
+    let mut scope = (home != WORLD).then(|| Scope::new(all[i].id, vec![home.to_string()], &voxels.arena, &all));
+    // whoever typed one of its commands asked it for an answer
+    if let (Some(s), Some(id)) = (&mut scope, for_whom) {
+        s.players.push(id);
+    }
     let p = &mut all[i];
     (p.op, p.staff, p.vouched) = (scope.is_none(), false, false);
     p.scope = scope;

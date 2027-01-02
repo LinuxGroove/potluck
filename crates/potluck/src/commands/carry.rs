@@ -337,6 +337,7 @@ impl Hands<'_> {
             Answer::Data { by, change } => self.data(by, change),
             Answer::Marks { by, of, how, who, from } => self.mark(by, &of, how, who, from),
             Answer::Function { by, name, run } => self.call(by, &name, run),
+            Answer::Made { by, asked, run } => self.call_made(by, asked, run),
             Answer::Functions { by } => self.functions(by),
             Answer::Schedule { by, name, after } => self.schedule(by, name, after),
             Answer::Timers { by } => self.timers(by),

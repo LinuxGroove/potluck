@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::creatures::{Creature, SUMMONED};
 use super::execute::Found;
-use super::{Asked, Done, Hands, Player};
+use super::{Answer, Asked, Done, Hands, Player};
 
 /// The most objectives, teams and tags on one, and how many scores and tags
 /// there are in all.
@@ -20,7 +20,7 @@ const MOST_KEPT: usize = 10_000;
 /// Scores stop here either way.
 pub const MAX_SCORE: i64 = i32::MAX as i64;
 
-pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
+pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), open: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
 
 /// Everything commands keep here, by who has it (`Holder::key`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -37,6 +37,9 @@ pub struct Marks {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     made: BTreeMap<String, Marks>,
     objectives: BTreeMap<String, BTreeMap<String, i64>>,
+    /// Who may change a score of their own once, with `/trigger`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    open: BTreeMap<String, BTreeSet<String>>,
     teams: BTreeSet<String>,
     members: BTreeMap<String, String>,
     tags: BTreeMap<String, BTreeSet<String>>,
@@ -71,6 +74,8 @@ pub enum What {
     Objective(String),
     /// A score, by its objective.
     Score(String),
+    /// Whether they may answer one with `/trigger`, by its objective.
+    Open(String),
     Team(String),
     /// Which team someone's in.
     Member,
@@ -128,6 +133,8 @@ impl Mark {
             (What::Objective(o), None) => format!("{} the objective {}", verb("removes", "removed"), full(o)),
             (What::Score(o), Some(n)) => format!("{} {name}'s {} to {n}", verb("sets", "set"), full(o)),
             (What::Score(o), None) => format!("{} {name}'s {}", verb("clears", "cleared"), full(o)),
+            (What::Open(o), Some(_)) => format!("{} {name} answer {}", verb("lets", "let"), full(o)),
+            (What::Open(o), None) => format!("{} {name} answering {}", verb("stops", "stopped"), full(o)),
             (What::Team(t), Some(_)) => format!("{} team {}", verb("makes", "made"), full(t)),
             (What::Team(t), None) => format!("{} team {}", verb("removes", "removed"), full(t)),
             (What::Member, Some(t)) => format!("{} {name} in team {}", verb("puts", "put"), full(t)),
@@ -197,6 +204,12 @@ impl Marks {
     pub fn set_run(&mut self, run: u64) {
         self.run = run;
         self.made.values_mut().for_each(|m| m.run = run);
+    }
+
+    /// Lets go of who may answer what, for those who aren't to stay.
+    fn close(&mut self, stays: &dyn Fn(&String) -> bool) {
+        self.open.values_mut().for_each(|o| o.retain(stays));
+        self.open.retain(|_, o| !o.is_empty());
     }
 
     /// A creature, by its id.
@@ -285,6 +298,7 @@ impl Marks {
         match what {
             What::Objective(o) => there(self.objectives.contains_key(o)),
             What::Score(o) => self.objectives.get(o)?.get(&key).map(i64::to_string),
+            What::Open(o) => there(self.open.get(o).is_some_and(|all| all.contains(&key))),
             What::Team(t) => there(self.teams.contains(t)),
             What::Member => self.members.get(&key).cloned(),
             What::Data(p) => {
@@ -307,6 +321,16 @@ impl Marks {
                     match to.and_then(|n| n.parse().ok()) {
                         Some(n) => _ = all.insert(key, n),
                         None => _ = all.remove(&key),
+                    }
+                }
+            }
+            (What::Open(o), Some(_)) if self.objectives.contains_key(o) => _ = self.open.entry(o.clone()).or_default().insert(key),
+            (What::Open(_), Some(_)) => {}
+            (What::Open(o), None) => {
+                if let Some(all) = self.open.get_mut(o) {
+                    all.remove(&key);
+                    if all.is_empty() {
+                        self.open.remove(o);
                     }
                 }
             }
@@ -338,7 +362,7 @@ impl Marks {
     /// Everything that goes with an objective or a team, then itself.
     fn whole(&self, what: &What) -> Vec<(What, String)> {
         let with: Vec<(What, String)> = match what {
-            What::Objective(o) => self.objectives.get(o).into_iter().flatten().map(|(k, _)| (What::Score(o.clone()), k.clone())).collect(),
+            What::Objective(o) => self.objectives.get(o).into_iter().flatten().map(|(k, _)| (What::Score(o.clone()), k.clone())).chain(self.open.get(o).into_iter().flatten().map(|k| (What::Open(o.clone()), k.clone()))).collect(),
             What::Team(t) => self.members.iter().filter(|(_, m)| *m == t).map(|(k, _)| (What::Member, k.clone())).collect(),
             _ => vec![],
         };
@@ -350,12 +374,12 @@ impl Marks {
         if self.get(what, who).is_some() {
             return None;
         }
-        let kept = self.objectives.values().map(BTreeMap::len).sum::<usize>() + self.members.len() + self.tags.values().map(BTreeSet::len).sum::<usize>();
+        let kept = self.objectives.values().map(BTreeMap::len).sum::<usize>() + self.open.values().map(BTreeSet::len).sum::<usize>() + self.members.len() + self.tags.values().map(BTreeSet::len).sum::<usize>();
         match what {
             What::Objective(_) if self.objectives.len() >= MOST => Some(format!("A world has {MOST} objectives at most.")),
             What::Team(_) if self.teams.len() >= MOST => Some(format!("A world has {MOST} teams at most.")),
             What::Tag(_) if self.tags.get(&norm(who)).is_some_and(|t| t.len() >= MOST) => Some(format!("One can have {MOST} tags at most.")),
-            What::Score(_) | What::Tag(_) | What::Member if kept >= MOST_KEPT => Some(format!("This world keeps {MOST_KEPT} scores, tags and team members already, and that's the most.")),
+            What::Score(_) | What::Open(_) | What::Tag(_) | What::Member if kept >= MOST_KEPT => Some(format!("This world keeps {MOST_KEPT} scores, tags and team members already, and that's the most.")),
             _ => None,
         }
     }
@@ -397,6 +421,7 @@ impl Marks {
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
         self.data.retain(|k, _| stays(k));
+        self.close(&stays);
         self.made.iter_mut().for_each(|(c, m)| {
             m.home.clone_from(c);
             m.tidy(summoned);
@@ -419,6 +444,7 @@ impl Marks {
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
         self.data.retain(|k, _| stays(k));
+        self.close(&stays);
         let made = self.made.values_mut().fold(false, |went, m| m.drop_gone(here) || went);
         self.made.retain(|_, m| !m.is_empty());
         made || before != (self.members.len(), self.tags.len(), self.data.len(), self.objectives.values().map(BTreeMap::len).sum::<usize>())
@@ -431,6 +457,7 @@ impl Marks {
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
         self.data.retain(|k, _| stays(k));
+        self.close(&stays);
         self.made.values_mut().for_each(Marks::without_players);
     }
 
@@ -465,6 +492,10 @@ pub enum How {
     Get { who: String, objective: String },
     /// One score, or all of them.
     Reset { who: String, objective: Option<String> },
+    /// They may answer this one, once.
+    Open { who: String, objective: String },
+    /// And do: so many more, or that many.
+    Answer { objective: String, by: i64, set: bool },
     Operate { who: String, objective: String, sign: &'static str, from: String, other: String },
     Scores { who: String },
     Tag { who: String, tag: String, on: bool },
@@ -480,7 +511,7 @@ impl How {
     /// Whoever it's about, where it's about someone.
     pub fn who(&mut self) -> Option<&mut String> {
         match self {
-            How::Set { who, .. } | How::Add { who, .. } | How::Get { who, .. } | How::Reset { who, .. } | How::Operate { who, .. } | How::Scores { who } | How::Tag { who, .. } | How::Tags { who } | How::Join { who, .. } => Some(who),
+            How::Set { who, .. } | How::Add { who, .. } | How::Get { who, .. } | How::Reset { who, .. } | How::Open { who, .. } | How::Operate { who, .. } | How::Scores { who } | How::Tag { who, .. } | How::Tags { who } | How::Join { who, .. } => Some(who),
             _ => None,
         }
     }
@@ -502,6 +533,21 @@ pub fn holder(ask: &Asked, name: &str) -> Result<Holder, String> {
         Found::Creature(c) => Ok(ask.marks.creature(c)),
         Found::Player(p) => Ok(Holder::player(p)),
     }
+}
+
+/// What `/trigger` comes to for this player. Whether it's asked of them is
+/// all they hear of an objective.
+pub fn answer(mut how: How, ask: &Asked, me: &Player) -> Result<Answer, String> {
+    let How::Answer { objective, .. } = &mut how else { return Err(String::new()) };
+    let no = format!("Nothing here asks you for {objective} now.");
+    let (of, bare) = objective.split_once(':').unwrap_or(("", objective));
+    let of = of.to_string();
+    let who = Holder::player(me);
+    if !of.is_empty() && !ask.marks.keeps(&of) || ask.marks.at(&of).get(&What::Open(bare.to_string()), &who.key).is_none() {
+        return Err(no);
+    }
+    *objective = bare.to_string();
+    Ok(Answer::Marks { by: ask.who.id, of, how, who: Some(who), from: None })
 }
 
 pub(super) fn no_objective(of: &str, name: &str) -> String {
@@ -538,7 +584,7 @@ impl How {
     fn names(&mut self) -> Vec<&mut String> {
         match self {
             How::Objective { name, .. } | How::Team { name, .. } | How::Members { name } => vec![name],
-            How::Set { objective, .. } | How::Add { objective, .. } | How::Get { objective, .. } | How::Reset { objective: Some(objective), .. } => vec![objective],
+            How::Set { objective, .. } | How::Add { objective, .. } | How::Get { objective, .. } | How::Open { objective, .. } | How::Answer { objective, .. } | How::Reset { objective: Some(objective), .. } => vec![objective],
             How::Operate { objective, other, .. } => vec![objective, other],
             How::Tag { tag, .. } => vec![tag],
             How::Join { team: Some(team), .. } => vec![team],
@@ -669,6 +715,18 @@ impl Hands<'_> {
                 known(&objective)?;
                 let n = (marks.score(&who, &objective).unwrap_or(0) + by).clamp(-MAX_SCORE, MAX_SCORE);
                 (format!("{name}'s {objective} is {n}."), vec![score(&who, &objective, n)])
+            }
+            How::Open { objective, .. } => {
+                known(&objective)?;
+                if !who.key.starts_with("p:") {
+                    return Err("Only a player can answer.".into());
+                }
+                let typed = if of.is_empty() { objective.clone() } else { format!("{of}:{objective}") };
+                (format!("{name} can use /trigger {typed} once."), vec![one(What::Open(objective), &who, Some(String::new()))])
+            }
+            How::Answer { objective, by, set } => {
+                let n = if set { by } else { marks.score(&who, &objective).unwrap_or(0) + by };
+                ("Answered.".into(), vec![score(&who, &objective, n), one(What::Open(objective.clone()), &who, None)])
             }
             How::Reset { objective, .. } => {
                 if let Some(o) = &objective {

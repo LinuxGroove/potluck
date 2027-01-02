@@ -41,7 +41,7 @@ fn walk<R>(tree: &Tree<R>, node: &Node<R>, command: Option<&Node<R>>, line: &str
                 }
                 continue;
             }
-            What::Arg(_, k) => (k.offers(rest, env), *k == Kind::Text),
+            What::Arg(_, k) => (k.offers(rest, env), matches!(k, Kind::Text | Kind::Json)),
         };
         // only as far along as this is the part being typed
         if !offers.is_empty() || fits || rest.is_empty() {
@@ -87,7 +87,11 @@ pub enum Tab {
 /// Tab on `line`: finishes the word when one option fits, goes as far as
 /// they agree, and otherwise says to show the options.
 pub fn tab<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> Tab {
-    let (start, options) = candidates(tree, line, env);
+    tab_from(line, candidates(tree, line, env))
+}
+
+/// The same, with what could come there found already.
+pub fn tab_from(line: &str, (start, options): (usize, Vec<String>)) -> Tab {
     match options.len() {
         0 => Tab::Nothing,
         1 => Tab::Text(format!("{}{}", &line[..start], ended(&options[0]))),
@@ -104,7 +108,11 @@ pub fn tab<R>(tree: &Tree<R>, line: &str, env: &dyn Env) -> Tab {
 
 /// `line` with the option picked from the selector put in.
 pub fn picked<R>(tree: &Tree<R>, line: &str, env: &dyn Env, choice: &str) -> String {
-    let (start, _) = candidates(tree, line, env);
+    picked_from(line, candidates(tree, line, env).0, choice)
+}
+
+/// The same, with where the part being typed starts found already.
+pub fn picked_from(line: &str, start: usize, choice: &str) -> String {
     format!("{}{}", &line[..start], ended(choice))
 }
 

@@ -6490,6 +6490,9 @@ dependencies = [
 [[package]]
 name = "potluck-commands"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "potluck-hud"

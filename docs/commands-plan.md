@@ -317,7 +317,7 @@ They live in a creation's `functions/` folder, or in the world's own `functions/
 | **Timer** | `/schedule function NAME 5s` | First |
 | **Block** | A command block that runs when powered: once, repeating or in a chain | Later release |
 
-**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/deop`, `/staff`, `/kick`, `/ban`, `/pardon`, `/allow`, `/log`, `/undo`, `/msg`, `/r`, `/p`, `/help`, `/find`, `/home`, `/worlds`, `/spectate` or `/ai`. A scheduled function is remembered with who scheduled it (by name): when it's due and they're here, they must still be let run it, or it's dropped and they're told; if they're away it runs by its own rights, a world's as an operator. Anyone who may schedule can also clear.
+**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/deop`, `/staff`, `/kick`, `/ban`, `/pardon`, `/allow`, `/log`, `/undo`, `/msg`, `/r`, `/p`, `/help`, `/find`, `/home`, `/worlds`, `/spectate`, `/ai` or `/trigger`. A scheduled function is remembered with who scheduled it (by name): when it's due and they're here, they must still be let run it, or it's dropped and they're told; if they're away it runs by its own rights, a world's as an operator. Anyone who may schedule can also clear.
 
 **Command blocks** wait for a later release, as asked. Circuits already gives on and off signals, and Power gives watts. A command block would read the signal beside it the way powered rails do. Nothing here has to change for them: they're one more trigger, with their position as the context. Only operators could place or edit one.
 
@@ -400,6 +400,18 @@ The arguments use the types in section 4, so errors and Tab come for free. The f
 **Worlds and games.** A package's commands exist while that world or game is being played and go when it's left. Its functions reach the blocks, creatures, scores and rules of that world, but not the people running it: they can't kick, ban, change ops or send players to other worlds, because whoever shared the package is a stranger to the person hosting it. That also holds for a shared world's own `functions/`. A player's own kept world can have commands too. `worldcfg.rs` refuses tables it doesn't know and writes the file again when a setting changes, so it has to learn to read and keep them.
 
 **Seen and safe.** `/help` lists them under the creation's name with the maker's `about` line, and `/help bedwars` shows only those. Look inside shows each command, who may run it and its function. Names and `about` lines go through the market's word checks. Younger players see and run only commands from creations checked for all ages, even where a parent has let them into other worlds. All of them use the same log, limits and undo as ours. A `player` one keeps the shorter log entry of section 10, plus its undo data if it changed anything.
+
+**What came out of building it:**
+
+- `[commands.start]` is as above. Arguments are `whole 1..8`, `word red|blue`, `player`, `item`, `block` and `text` (last, and never for younger players, who write in chat only). ` = 4` after one says what it is when it's left out.
+- `$count` is read by itself as the kind of argument it stands in for. Inside a longer word (`#$color`, `@a[team=$color]`) it's put in only when it's letters, digits, `_` and `-`. In words it's put in as it is, and in JSON as a string or a whole number. One that starts with `@` is never read as someone's name.
+- They work with cheats off, as a creation's other functions do. An `operator` one goes by being an op or the creation's maker. A maker's powers need cheats on (section 5), so with them off a guest who made the creation has only the `player` ones.
+- The function also reaches whoever typed it, outside the creation's areas too, so it can answer them.
+- An `operator` or `developer` one is in the log whole. A `player` one is there by its name, with what it changed, and never what was typed. `/log command=bedwars` finds all of one creation's.
+- A creation whose id is one of our commands has its market code after it (`/weather-abcd2345`), or `-creation` while it isn't shared.
+- Look inside lists them, and a mistake in one stops the creation from starting, with the reason.
+- `/trigger OBJECTIVE`, with `add N` or `set N`, works once after `/scoreboard players enable NAME OBJECTIVE`. An answer isn't undone; being let to answer is.
+- Still to come: `world.toml`'s, `@potluck/command`, using one inside `/execute`, and rounds that stop counting for boards after an `operator` one.
 
 ### With Luau
 

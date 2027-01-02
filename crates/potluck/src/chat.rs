@@ -442,6 +442,11 @@ pub struct Chat {
     pub undoing: HashMap<u32, crate::commands::undo::Shown>,
     /// The functions there are, and those running.
     pub functions: crate::commands::functions::Functions,
+    /// The commands creations here have of their own, those this game's own
+    /// player is offered, and when to look again.
+    pub made: std::sync::Arc<crate::commands::made::Commands>,
+    pub offered: crate::commands::made::Commands,
+    made_at: f64,
 }
 
 /// Someone waiting for what `/log` finds.
@@ -501,7 +506,7 @@ impl Default for Chat {
             looking: vec![],
             work: VecDeque::new(),
             undoing: HashMap::new(),
-            functions: Default::default(),
+            functions: Default::default(), made: Default::default(), offered: Default::default(), made_at: 0.0,
         }
     }
 }
@@ -645,7 +650,7 @@ impl Chat {
 
     /// What Tab goes by for this game's player.
     pub fn command_words(&self) -> crate::commands::Words<'_> {
-        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, maker: !self.makes.is_empty(), cheats: self.cheats, creatures: &self.kinds, everyone: false }
+        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, maker: !self.makes.is_empty(), cheats: self.cheats, creatures: &self.kinds, everyone: false, given: None }
     }
 
     /// Keeps a line seen here.
@@ -749,6 +754,7 @@ pub fn run(
         chat.work.drain(..).for_each(|w| drop(w.end()));
         chat.undoing.clear();
         chat.functions.leave();
+        chat.made_at = 0.0;
     }
     if chat.staff && now >= chat.vouch_at {
         chat.vouch_at = now + crate::commands::VOUCH_AGAIN;
@@ -773,6 +779,12 @@ pub fn run(
     // who tab completion offers
     chat.names = net.remote_players().iter().map(|p| p.name.clone()).chain(me.as_ref().map(|_| name.chars().take(20).collect())).filter(|n: &String| !n.trim().is_empty()).collect();
     (chat.op, chat.owner, chat.cheats) = (net.op(), net.owns(), net.cheats_here());
+    if now >= chat.made_at {
+        use crate::commands::made::{Asker, Commands};
+        chat.made_at = now + 1.0;
+        let to = Asker { op: net.owns() || chat.op, staff: chat.staff, own: me.is_some(), young, makes: &chat.makes };
+        chat.offered = Commands::of(&lib, Some(&to));
+    }
     // and which creatures: a guest's game knows those it can see
     if (chat.op || chat.staff || !chat.makes.is_empty()) && now >= chat.kinds_at {
         chat.kinds_at = now + 2.0;
@@ -832,7 +844,9 @@ pub fn run(
             let console_line = console.as_ref().map(|c| c.0);
             if !asked.is_empty() {
                 chat.functions.look(&lib, &log, now);
+                chat.made = std::sync::Arc::new(crate::commands::made::Commands::of(&lib, None));
             }
+            let made_here = chat.made.clone();
             let toasts_before = toasts.0.len();
             for (pid, line, pitch) in asked {
                 let console = pid == CONSOLE;
@@ -843,6 +857,9 @@ pub fn run(
                 }
                 // a creation's own maker may do some of what an op does, to what's its
                 let made = net.makes(pid, &lib);
+                if let Some(p) = here.iter_mut().find(|p| p.id == pid) {
+                    p.makes.clone_from(&made);
+                }
                 if let Some(i) = here.iter().position(|p| p.id == pid && !p.may_run()).filter(|_| !made.is_empty()) {
                     here[i].scope = Some(crate::commands::scope::Scope::new(pid, made, &voxels.arena, &here));
                 }
@@ -862,7 +879,7 @@ pub fn run(
                 let own = here.iter().find(|p| p.id == pid).and_then(|p| p.scope.as_ref());
                 let (creatures, kinds) = (crate::commands::creatures::all(&herd), own.map_or_else(|| scripts.kind_names(), |s| scripts.kind_names_of(&s.creations)));
                 let marks = scripts.shared.lock().unwrap().marks();
-                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), note: &|p| voxels.notes.get(&p).cloned(), chat: allowed, now, inside: None };
+                let ask = crate::commands::Asked { who, text: &line, here: &here, creatures: &creatures, kinds: &kinds, marks: &marks, owner, cheats, block: &|p| voxels.told(p, staff), note: &|p| voxels.notes.get(&p).cloned(), chat: allowed, now, inside: None, made: &made_here };
                 let said = match flood {
                     Err(why) => {
                         log.flood(&person(pid));
@@ -1034,7 +1051,7 @@ fn logged(chat: &mut Chat, log: &crate::cmdlog::CommandLog, ask: crate::commands
             return Err(why);
         }
     };
-    let id = if heard.gated { Some(log.start(&sent(to.clone())).map_err(unwritten)?) } else { None };
+    let id = if heard.gated || heard.made { Some(log.start(&sent(to.clone())).map_err(unwritten)?) } else { None };
     let (mut lines, mut refused) = (vec![], vec![]);
     for (run, cmd) in cmds {
         match crate::commands::decide(chat, ask, &run, cmd) {
@@ -1082,7 +1099,7 @@ pub(crate) fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(
             let (op, kept) = (p.op, net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
             let fly = net.op_of(p.id) || net.fly_of(p.id).unwrap_or(!survival);
-            Player { id: p.id, name: p.name.clone(), young: p.young, quiet: p.quiet, friends: p.friends.iter().copied().collect(), pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), scope: None, ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
+            Player { id: p.id, name: p.name.clone(), young: p.young, quiet: p.quiet, friends: p.friends.iter().copied().collect(), pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), scope: None, makes: vec![], ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();
     if let Some((me, name, settings)) = me {
@@ -1265,7 +1282,7 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
     if focus.fields.contains_key("picks") && settings.chat && allowed {
         // the selector: the options for the word being typed
         let typed = focus.fields.get("say").cloned().unwrap_or_default();
-        let (_, options) = crate::commands::candidates(&typed, &chat.command_words());
+        let (_, options) = crate::commands::candidates_with(&typed, &chat.command_words(), &chat.offered);
         v.push(note("Pick one"));
         for o in options {
             v.push(Item { label: o.clone(), kind: Kind::Chip(Act::Pick(o)) });
@@ -1418,7 +1435,7 @@ pub fn acts(
                 use crate::commands::Tab;
                 let text = focus.fields.get("say").cloned().unwrap_or_default();
                 let words = chat.command_words();
-                match crate::commands::tab(&text, &words) {
+                match potluck_commands::tab_from(&text, crate::commands::candidates_with(&text, &words, &chat.offered)) {
                     Tab::Text(t) => {
                         focus.fields.insert("say".into(), t);
                     }
@@ -1434,7 +1451,7 @@ pub fn acts(
                 if !choice.is_empty() {
                     let text = focus.fields.get("say").cloned().unwrap_or_default();
                     let words = chat.command_words();
-                    focus.fields.insert("say".into(), crate::commands::picked(&text, &words, &choice));
+                    focus.fields.insert("say".into(), potluck_commands::picked_from(&text, crate::commands::candidates_with(&text, &words, &chat.offered).0, &choice));
                 }
                 // back on the field
                 let v = items(&focus, &chat, net.chat_allowed(), &settings);

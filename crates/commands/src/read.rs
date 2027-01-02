@@ -1,7 +1,7 @@
 //! Reading a line by the tree, and saying where it went wrong.
 
 use crate::args::{Args, Value, either, first};
-use crate::{Env, Gate, Kind, Node, Tree, What};
+use crate::{Env, Gate, Kind, Node, Tree, What, made};
 
 /// What was wrong with a line.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +115,8 @@ impl<R: Clone> Tree<R> {
     pub fn read(&self, line: &str, env: &dyn Env) -> Option<Result<Read<R>, Failure>> {
         let start = line.len() - line.trim_start().len();
         line[start..].strip_prefix('/')?;
+        let filled = made::fill(line, env);
+        let line = filled.as_str();
         let mut reading = Reading { line, env, tree: self, best: None, steps: vec![] };
         let out = reading.go(&self.root, None, start + 1, &mut vec![], &mut Args::default(), false);
         Some(out.ok_or_else(|| reading.best.take().expect("a line that isn't read has a reason")))
@@ -185,7 +187,7 @@ impl<R: Clone> Reading<'_, R> {
                     let t = typed.to_lowercase();
                     if *w == t || others.contains(&t.as_str()) { Ok(vec![(None, typed.len())]) } else { Err(Why::Wrong) }
                 }
-                What::Arg(l, kind) => kind.read(rest, n.run.is_some(), self.env).map(|v| v.into_iter().map(|(v, len)| (Some((*l, v)), len)).collect()),
+                What::Arg(l, kind) => made::read(kind, rest, n.run.is_some(), self.env).map(|v| v.into_iter().map(|(v, len)| (Some((*l, v)), len)).collect()),
             };
             let ways = match ways {
                 Ok(w) => w,

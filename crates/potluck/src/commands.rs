@@ -30,6 +30,7 @@ pub mod creatures;
 pub mod data;
 pub mod execute;
 pub mod functions;
+pub mod made;
 pub mod marks;
 pub mod players;
 pub mod pockets;
@@ -137,6 +138,8 @@ pub enum Command {
     /// Runs a file of commands (`functions`).
     Function(String),
     Functions,
+    /// A creation's own command.
+    Made(made::Made),
     /// Runs one in so many seconds, or (None) no longer.
     Schedule { name: String, after: Option<f32> },
     Timers,
@@ -344,6 +347,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(end("RULE", RULES, rule).then(end("on|off", ON_OFF, rule))),
         ops("difficulty", "how dangerous the world is, or sets it").runs(danger).then(end("LEVEL", DANGERS, danger)),
         scoreboard(),
+        trigger(),
         tag(),
         data(),
         team(),
@@ -459,17 +463,29 @@ fn scoreboard() -> Node<Does> {
         )
         .then(
             word("players")
-                .about("keeps scores, for players, creatures and names of your own like #round: remove takes that many off, reset clears one or all, and operation changes a score by another (= copies it, < and > keep the lower or higher, >< swaps them)")
+                .about("keeps scores, for players, creatures and names of your own like #round: remove takes that many off, reset clears one or all, and operation changes a score by another (= copies it, < and > keep the lower or higher, >< swaps them); enable lets a player change one of theirs once, with /trigger")
                 .then(word("set").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(end("SCORE", SCORE, |a| Command::Marks(How::Set { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), to: a.whole("SCORE").unwrap_or(0) }))))))
                 .then(word("add").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(end("SCORE", SCORE, add)))))
                 .then(word("remove").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(end("SCORE", SCORE, less)))))
                 .then(word("get").then(arg("HOLDER", Holder).then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Get { who: a.text("HOLDER"), objective: a.text("OBJECTIVE") })))))
                 .then(word("list").then(end("HOLDER", Holder, |a| Command::Marks(How::Scores { who: a.text("HOLDER") }))))
                 .then(word("reset").then(end("HOLDER", Holders, reset).then(end("OBJECTIVE", OBJECTIVE, reset))))
+                .then(word("enable").then(arg("HOLDER", Holders).then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Open { who: a.text("HOLDER"), objective: a.text("OBJECTIVE") })))))
                 .then(word("operation").then(arg("HOLDER", Holders).then(arg("OBJECTIVE", OBJECTIVE).then(arg("SIGN", Choice(&marks::SIGNS)).then(arg("HOLDER2", Holder).then(end("OBJECTIVE2", OBJECTIVE, |a| {
                     Command::Marks(How::Operate { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), sign: a.choice("SIGN").unwrap_or("="), from: a.text("HOLDER2"), other: a.text("OBJECTIVE2") })
                 }))))))),
         )
+}
+
+/// `/trigger`: a player's own answer, where they've been asked for one.
+fn trigger() -> Node<Does> {
+    use marks::How;
+    let add: Does = |a| Command::Marks(How::Answer { objective: a.text("OBJECTIVE"), by: a.whole("SCORE").unwrap_or(1), set: false });
+    word("trigger").about("answers a game that asked you to: adds 1 to your score there, or as many as you say, or sets it").then(
+        end("OBJECTIVE", OBJECTIVE, add)
+            .then(word("add").then(end("SCORE", SCORE, add)))
+            .then(word("set").then(end("SCORE", SCORE, |a| Command::Marks(How::Answer { objective: a.text("OBJECTIVE"), by: a.whole("SCORE").unwrap_or(0), set: true })))),
+    )
 }
 
 /// What `/data` is on, by which of its labels are there: `2` for the second.
@@ -488,7 +504,7 @@ fn on(a: &Args, second: bool) -> data::On {
 /// `/data`.
 fn data() -> Node<Does> {
     use data::{Ask, From, How};
-    use Kind::{Choice, Entities, Path, Spot, Storage, Text};
+    use Kind::{Choice, Entities, Json, Path, Spot, Storage};
     fn change(a: &Args, from: From) -> Command {
         let how = match a.choice("set|append|prepend|merge") {
             Some("append") => How::Append,
@@ -506,7 +522,7 @@ fn data() -> Node<Does> {
     let from: Does = |a| change(a, From::Data(on(a, true), a.text("PATH2")));
     let modify = || {
         arg("PATH", Path).then(
-            arg("set|append|prepend|merge", Choice(&data::HOWS)).then(word("value").then(end("VALUE", Text, typed))).then(
+            arg("set|append|prepend|merge", Choice(&data::HOWS)).then(word("value").then(end("VALUE", Json, typed))).then(
                 word("from")
                     .then(word("storage").then(end("STORAGE2", Storage, from).then(end("PATH2", Path, from))))
                     .then(word("entity").then(end("NAME2", Kind::Holder, from).then(end("PATH2", Path, from))))
@@ -525,7 +541,7 @@ fn data() -> Node<Does> {
                 .then(word("entity").then(end("NAME", Entities, get).then(end("PATH", Path, get))))
                 .then(word("block").then(end("X Y Z", Spot, get).then(end("PATH", Path, get)))),
         )
-        .then(word("merge").then(word("storage").then(arg("STORAGE", Storage).then(end("VALUE", Text, merge)))).then(word("entity").then(arg("NAME", Entities).then(end("VALUE", Text, merge)))))
+        .then(word("merge").then(word("storage").then(arg("STORAGE", Storage).then(end("VALUE", Json, merge)))).then(word("entity").then(arg("NAME", Entities).then(end("VALUE", Json, merge)))))
         .then(word("modify").then(word("storage").then(arg("STORAGE", Storage).then(modify()))).then(word("entity").then(arg("NAME", Entities).then(modify()))))
         .then(word("remove").then(word("storage").then(end("STORAGE", Storage, remove).then(end("PATH", Path, remove)))).then(word("entity").then(arg("NAME", Entities).then(end("PATH", Path, remove)))))
 }
@@ -717,6 +733,8 @@ pub struct Words<'a> {
     pub creatures: &'a [String],
     /// `players` is everyone. A guest's game may not know them all.
     pub everyone: bool,
+    /// What `$name` stands for, in a function a creation's command runs.
+    pub given: Option<&'a made::Given>,
 }
 
 impl Env for Words<'_> {
@@ -757,6 +775,9 @@ impl Env for Words<'_> {
     fn creatures(&self) -> Vec<String> {
         self.creatures.to_vec()
     }
+    fn given(&self, name: &str) -> Option<&str> {
+        self.given?.get(name).map(String::as_str)
+    }
     fn blocks(&self, typed: &str) -> Vec<String> {
         item_names(typed).into_iter().filter(|n| self.is_block(n)).collect()
     }
@@ -770,7 +791,7 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 
 /// The commands a player may type, and what each does, for `/help`.
 pub fn help(op: bool, owner: bool) -> Vec<Help> {
-    TREE.help(&Words { players: &[], op, owner, staff: false, maker: false, cheats: true, creatures: &[], everyone: false })
+    TREE.help(&Words { players: &[], op, owner, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None })
 }
 
 /// Every command there is, for the website's field guide.
@@ -850,7 +871,7 @@ pub fn kept_line(survival: bool) -> &'static str {
 /// What a command's words are for the party alone: they go through the
 /// market, so this world's host never gets them.
 pub fn party(text: &str) -> Option<String> {
-    let w = Words { players: &[], op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None };
     match read(text, &w) {
         Some(Ok(Command::Party(words))) => Some(words),
         _ => None,
@@ -863,13 +884,13 @@ pub const VOUCH_AGAIN: f64 = 15.0 * 60.0;
 
 /// Whether this needs the market's word that a Potluck developer typed it.
 pub fn asks_for_staff(text: &str) -> bool {
-    let w = Words { players: &[], op: false, owner: false, staff: true, maker: false, cheats: true, creatures: &[], everyone: false };
+    let w = Words { players: &[], op: false, owner: false, staff: true, maker: false, cheats: true, creatures: &[], everyone: false, given: None };
     matches!(read(text, &w), Some(Ok(Command::Staff(Some(_)))))
 }
 
 /// Whether the answer to this may be a trip this game takes.
 pub fn asks_to_go(text: &str) -> bool {
-    let w = Words { players: &[], op: true, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false };
+    let w = Words { players: &[], op: true, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None };
     matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
 }
 
@@ -986,6 +1007,8 @@ pub struct Player {
     /// What's theirs here by a creation of their own; None for ops, who
     /// have more, and for whoever made nothing that runs here.
     pub scope: Option<scope::Scope>,
+    /// The creations here that they made, for whoever typed a command.
+    pub makes: Vec<String>,
     /// An AI player, and what it last said it's doing.
     pub ai: Option<String>,
     /// Playing survival.
@@ -1035,6 +1058,8 @@ pub struct Asked<'a> {
     pub now: f64,
     /// It's a line of a function.
     pub inside: Option<functions::Inside<'a>>,
+    /// The commands creations here have of their own.
+    pub made: &'a made::Commands,
 }
 
 impl<'a> Asked<'a> {
@@ -1118,6 +1143,8 @@ pub enum Answer {
     Function { by: u32, name: String, run: Run },
     /// Which functions there are.
     Functions { by: u32 },
+    /// A creation's own command does what it does.
+    Made { by: u32, asked: made::Made, run: Run },
     /// A function runs in so many seconds, or (None) no longer does.
     Schedule { by: u32, name: String, after: Option<f32> },
     Timers { by: u32 },
@@ -1219,17 +1246,23 @@ pub struct Heard {
     pub what: Result<Vec<(Run, Command)>, String>,
     /// How much of the line the log may keep: what's after it was private.
     pub keep: usize,
+    /// A creation's own command, which the log starts an entry for whoever
+    /// it's for, as it may change things.
+    pub made: bool,
 }
 
 /// Reads a line someone sent.
 pub fn hear(ask: &Asked) -> Option<Heard> {
+    if let Some(heard) = ask.made.hear(ask) {
+        return Some(heard);
+    }
     let players: Vec<String> = ask.here.iter().filter(|p| p.id != crate::chat::CONSOLE).map(|p| p.name.clone()).collect();
     let own = ask.here.iter().find(|p| p.id == ask.who.id);
     let (op, staff) = (own.is_some_and(Player::may_run), own.is_some_and(|p| p.staff));
     let vouched = staff || own.is_some_and(|p| p.vouched);
-    let r = match TREE.read(ask.text, &Words { players: &players, op: op || ask.inside.is_some(), owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true })? {
+    let r = match TREE.read(ask.text, &Words { players: &players, op: op || ask.inside.is_some(), owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true, given: ask.inside.and_then(|i| i.given) })? {
         Ok(r) => r,
-        Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() } }),
+        Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() }, made: false }),
     };
     let steps: Vec<Step> = r.steps.iter().filter_map(|(f, a)| if let Command::Step(s) = f(a) { Some(s) } else { None }).collect();
     // a test at the end of a line is asked as well, and says it passed
@@ -1239,7 +1272,7 @@ pub fn hear(ask: &Asked) -> Option<Heard> {
         Ok((lines, about)) => (Ok(lines), about),
         Err(why) => (Err(why), vec![]),
     };
-    Some(Heard { name: Some(r.name), gated: r.gated, about, what, keep: ask.text.len() })
+    Some(Heard { name: Some(r.name), gated: r.gated, about, what, keep: ask.text.len(), made: false })
 }
 
 /// The host's word on a command a player sent: what to do, or why not
@@ -1397,11 +1430,14 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             may_go(&Goal::Spot, own.trips.0, own.trips.1, false, 0.0)?;
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
-        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false }).into_iter().map(|h| (h.how, h.what.into())).collect()) }]),
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false, given: None }).into_iter().map(|h| (h.how, h.what.into())).chain(ask.made.help(&ask, None)).collect()) }]),
         Command::HelpOf(name) => {
-            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false };
+            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false, given: None };
             let name = name.trim().trim_start_matches('/').to_lowercase();
             let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
+            if lines.is_empty() {
+                lines = ask.made.help(&ask, Some(&name));
+            }
             if lines.is_empty() {
                 return Err(format!("There's no /{}. /help lists the commands.", name.chars().take(20).collect::<String>()));
             }
@@ -1439,6 +1475,8 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             let name = functions::whole_name(&ask, &name)?;
             Ok(vec![Answer::Function { by: who.id, name, run: run.clone() }])
         }
+        // who may was looked at as it was read (`made::Commands::hear`)
+        Command::Made(m) => Ok(vec![Answer::Made { by: who.id, asked: m.masked(who.young, &|t| chat.mask(t))?, run: run.clone() }]),
         Command::Functions => Ok(vec![Answer::Functions { by: who.id }]),
         Command::Schedule { name, after } => Ok(vec![Answer::Schedule { by: who.id, name: functions::whole_name(&ask, &name)?, after }]),
         Command::Timers => Ok(vec![Answer::Timers { by: who.id }]),
@@ -1603,6 +1641,9 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             Err(text) => Answer::Tell { who: who.id, text },
         }]),
         Command::Marks(mut how) => {
+            if let marks::How::Answer { .. } = how {
+                return marks::answer(how, &ask, me()?).map(|a| vec![a]);
+            }
             let of = how.of(&ask)?;
             let them = how.who().map(|n| marks::holder(&ask, n)).transpose()?;
             let from = if let marks::How::Operate { from, .. } = &how { Some(marks::holder(&ask, from)?) } else { None };
@@ -1733,13 +1774,26 @@ pub fn candidates(text: &str, w: &Words) -> (usize, Vec<String>) {
     potluck_commands::candidates(&TREE, text, w)
 }
 
-/// Tab on `text`: finishes the word when one option fits, goes as far as
-/// they agree, and otherwise says to show the options.
+/// The same, with what creations here have of their own.
+pub fn candidates_with(text: &str, w: &Words, made: &made::Commands) -> (usize, Vec<String>) {
+    match made.candidates(text, w) {
+        made::Offers::Theirs(all) => all,
+        made::Offers::Both(more) => {
+            let (at, mut all) = candidates(text, w);
+            all.extend(more);
+            all.sort();
+            (at, all)
+        }
+        made::Offers::Ours => candidates(text, w),
+    }
+}
+
+#[cfg(test)]
 pub fn tab(text: &str, w: &Words) -> Tab {
     potluck_commands::tab(&TREE, text, w)
 }
 
-/// `text` with the option picked from the selector put in.
+#[cfg(test)]
 pub fn picked(text: &str, w: &Words, choice: &str) -> String {
     potluck_commands::picked(&TREE, text, w, choice)
 }
