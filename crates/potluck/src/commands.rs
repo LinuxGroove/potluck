@@ -26,6 +26,7 @@
 //! a `Do`, for `own`.
 
 mod carry;
+pub mod code;
 pub mod creatures;
 pub mod data;
 pub mod execute;

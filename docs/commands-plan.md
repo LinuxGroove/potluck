@@ -411,7 +411,8 @@ The arguments use the types in section 4, so errors and Tab come for free. The f
 - A creation whose id is one of our commands has its market code after it (`/weather-abcd2345`), or `-creation` while it isn't shared.
 - Look inside lists them, and a mistake in one stops the creation from starting, with the reason.
 - `/trigger OBJECTIVE`, with `add N` or `set N`, works once after `/scoreboard players enable NAME OBJECTIVE`. An answer isn't undone; being let to answer is.
-- Still to come: `world.toml`'s, `@potluck/command`, and using one inside `/execute`.
+- `/execute ... run bedwars ready` runs one for each player it finds, as them. Nobody did that themselves, so there it isn't part of playing: it stops a round counting for boards.
+- Still to come: `world.toml`'s.
 
 ### With Luau
 
@@ -421,6 +422,8 @@ A new module, `@potluck/command` 0.1, lets a creation:
 - run a command within its own scope and get the result back
 - read and write its own scores, tags and data
 - name the creatures it keeps, and offer its blocks' data
+
+**What came out of building it:** the first two and the third are in 0.1. A command still has to be declared, so the market and `/help` know it before any code runs: one with no `run` is answered by the code. One the code runs goes by way of the function runner on the next frame, so it has a function's limits, undo and log (one entry a minute for all of a creation's, with each different line it ran), and its result comes back to a function the code gives. Naming creatures and offering blocks' data wait for a use.
 
 It can't replace or hide one of ours. `world.on("command")` keeps working. Per `docs/api.md`, this needs the types, AGENTS.md, the version tables and the market's checks updated together.
 

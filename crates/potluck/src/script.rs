@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 56), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 19), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 2), ("shop", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 56), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 19), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 2), ("shop", 0, 1), ("command", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -547,6 +547,8 @@ pub struct GameShared {
     /// Things held that are always aimed (`world.aims`): Interact with one
     /// is heard as `item_used`, whatever it points at. (thing, creation).
     pub aims: BTreeSet<(Thing, String)>,
+    /// Commands creations' code asked for (`command.run`).
+    pub code: crate::commands::code::Lines,
     /// Each player here's name, for what's kept by name (XP, charms).
     pub names: HashMap<u32, String>,
     /// What new players get once (the world's `starting_kit`).
@@ -1163,6 +1165,10 @@ pub(crate) struct Waiting {
     saves_ready: Option<Function>,
     /// What `shop.on` calls.
     shop_on: Option<Function>,
+    /// `command.on`, by command, and what `command.run` calls when one is
+    /// over, by the line.
+    pub(crate) answers_to: BTreeMap<String, Function>,
+    pub(crate) went: HashMap<u64, Function>,
 }
 
 impl Waiting {
@@ -3752,6 +3758,7 @@ impl Vm {
                 )?;
             }
             // shop 0.1: what players have for good in this game (`crate::shop`)
+            let command = crate::commands::code::module(&lua, &shared, &waiting, creation)?;
             let shop = lua.create_table()?;
             {
                 let offers = Arc::new(creation.manifest.products.clone());
@@ -3986,6 +3993,7 @@ impl Vm {
                         "stage" => Value::Table(stage.clone()),
                         "saves" => Value::Table(saves.clone()),
                         "shop" => Value::Table(shop.clone()),
+                        "command" => Value::Table(command.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
@@ -5081,6 +5089,11 @@ impl Vm {
         fill_creature(&self.lua, t, b, players)
     }
 
+    /// What answers one of its commands (`command.on`).
+    pub(crate) fn answers_to(&self, command: &str) -> Option<Function> {
+        self.waiting.lock().unwrap().answers_to.get(command).cloned()
+    }
+
     fn failed(&mut self, name: &str, e: String, out: &mut Outbox) {
         if self.error.as_deref() != Some(e.as_str()) {
             if self.built_in {
@@ -5223,6 +5236,7 @@ impl Scripts {
         // and its armor keeps nothing off, and its bows aim no more
         sh.guard.retain(|k, _| k.1 != id);
         sh.rounds.remove(id);
+        sh.code.forget(id);
         let hasted: Vec<u32> = sh.haste.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.haste.retain(|k, _| k.1 != id);
         sh.power_loads.retain(|_, l| l.by != id);
@@ -5660,6 +5674,19 @@ impl Scripts {
         if at.is_finite() && self.fell_events.len() < BLOCK_EVENTS_WAITING {
             self.fell_events.push((player, at));
         }
+    }
+
+    /// Runs some of a creation's code now, between its ticks.
+    pub(crate) fn in_code<R>(&mut self, voxels: &mut Voxels, herd: &mut Herd, id: &str, f: impl FnOnce(&Lua) -> mlua::Result<R>) -> Result<R, String> {
+        let (players, time) = (self.players.clone(), self.time.max(0.001));
+        let vm = self.vms.get_mut(id).ok_or("it isn't running")?;
+        let mut log = Vec::new();
+        let r = vm.session(voxels, herd, &players, &mut self.out, id, time, &mut log, |lua, _| f(lua));
+        vm.log.extend(log);
+        if let Err(e) = &r {
+            vm.failed(id, e.clone(), &mut self.out);
+        }
+        r
     }
 
     /// A player typed a command creations answer (`/home`): they hear
@@ -6610,6 +6637,14 @@ impl Scripts {
                     for (pid, product) in news {
                         let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
                         f.call::<()>((player_table(lua, p)?, product))?;
+                    }
+                }
+                // what came of the commands it ran (command 0.1)
+                let went: Vec<_> = drop_shared.lock().unwrap().code.went.extract_if(.., |w| w.home == *id).collect();
+                for w in went {
+                    let f = waiting.lock().unwrap().went.remove(&w.ask);
+                    if let Some(f) = f {
+                        f.call::<()>((w.ok, w.count, w.why))?;
                     }
                 }
                 // what players did to blocks

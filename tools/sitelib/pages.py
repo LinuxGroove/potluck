@@ -354,6 +354,7 @@ class Pages:
             "net": "talking to its client half on each player's game",
             "test": "its own tests, each in a world of their own",
             "sky": "weather and seasons",
+            "command": "commands from code, and answering commands of its own",
         }
         rows = "".join(f"<tr><td><code>@potluck/{esc(m['name'])}</code></td><td class=num>{esc(m['version'])}</td><td>{esc(about.get(m['name'], ''))}</td></tr>" for m in self.cat["modules"])
         return f'<div class="table"><table><thead><tr><th>Module</th><th class=num>Version</th><th>What it is for</th></tr></thead><tbody>{rows}</tbody></table></div>'

@@ -1056,7 +1056,7 @@ execute if score @s points matches 10.. run title @a We have a winner!
 
 ## Commands of your own
 
-A table in `potluck.toml` gives your creation a command, and a function does the work:
+A table in `potluck.toml` gives your creation a command, and a function does the work (or your code, below):
 
 ```toml
 [commands.start]                       # /yourcreation start 4 red
@@ -1082,6 +1082,26 @@ title @a The $color team goes first!
 - If your creation's id is one of Potluck's own commands (`weather`), its commands start with the id and your market code, as `/help` shows.
 
 To ask players something and let each answer once: `scoreboard players enable @a choice`, then `/trigger yourcreation:choice set 2` sets their own score in your objective `choice`.
+
+## Commands from code (`@potluck/command` 0.1)
+
+Leave `run` out of `[commands.start]` and your code answers it:
+
+```luau
+local command = require("@potluck/command@0.1")
+
+command.on("start", function(player, args)
+	if playing then return false, "A round is on already." end
+	begin(args.rounds)
+	return "Starting " .. args.rounds .. " rounds."
+end)
+```
+
+- **`command.on(name, fn)`** hears the player who typed it (nil from a server's console) and what they typed: numbers for `whole`, a player for `player`, words for the rest. Return nothing, words for them to read, or `false` and why it didn't work. What your code changes this way isn't for `/undo`.
+- **`command.run(line, { player = p, at = pos }?, done?)`** runs a command as a line of your functions would: `player` is `@s` and `at` is `~ ~ ~`. It can do what your functions can, in worlds with cheats off too, and it's in the world's log. It happens on the next frame, and then `done(ok, count, why)` is called: `count` is how many it worked for. It returns false when 64 of yours wait already. To do the same thing 20 times a second, use a tick function instead.
+- **Scores and tags**, for a player or a made-up name like `"#round"`: `command.score(who, objective)` (nil with none), `command.set_score(who, objective, n)` (nil clears it, and an objective that isn't there is made), `command.add_score(who, objective, n)`, `command.tagged(who, tag)` and `command.tag(who, tag, on?)`. They're the ones your functions use.
+- **Data** that `/data` and your functions read: `command.data("state", "doors.north")` and `command.set_data("state", "doors.north", { open = true })`, where nil takes it away. Leave the place out for all of it.
+- In your creation's tests, nothing that `command.run` asks for happens.
 
 <!-- page: found | Genres, themes and how players find it -->
 

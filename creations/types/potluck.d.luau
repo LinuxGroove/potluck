@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.55, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.19, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.2, @potluck/shop 0.1
+-- @potluck/world 0.55, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.19, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.2, @potluck/shop 0.1, @potluck/command 0.1
 
 export type Position = vector | { number }
 
@@ -302,6 +302,25 @@ export type Shop = {
 	-- false when they have it, or you offered them something in the last 10 seconds
 	offer: (player: Player | number, product: string) -> boolean,
 	list: () -> { { id: string, name: string, kind: string, about: string } },
+}
+
+-- @potluck/command 0.1: commands from code, by your creation's own rights (as its functions have).
+-- Scores and tags are a player's, or a made-up name's after a # ("#round").
+export type Command = {
+	-- answers [commands.name] in potluck.toml when it has no `run`. player is nil from a server's console.
+	-- Return nothing, words for whoever typed it, or false and why it didn't work
+	on: (name: string, fn: (player: Player, args: { [string]: any }) -> (...any)) -> (),
+	-- runs a command on the next frame, then calls done; false when 64 of yours wait already
+	run: (line: string, opts: { player: (Player | number)?, at: vector? }?, done: ((ok: boolean, count: number, why: string?) -> ())?) -> boolean,
+	score: (who: Player | number | string, objective: string) -> number?,
+	-- makes the objective if there's none; nil clears the score
+	set_score: (who: Player | number | string, objective: string, n: number?) -> number?,
+	add_score: (who: Player | number | string, objective: string, n: number) -> number,
+	tagged: (who: Player | number | string, tag: string) -> boolean,
+	tag: (who: Player | number | string, tag: string, on: boolean?) -> (),
+	-- what /data storage keeps: all of it, or what's at a place in it ("doors.north", "rounds[0]")
+	data: (name: string, place: string?) -> any,
+	set_data: (name: string, place: string?, to: any) -> (),
 }
 
 export type Input = {
