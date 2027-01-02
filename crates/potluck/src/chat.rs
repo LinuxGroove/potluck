@@ -16,14 +16,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::f32::consts::FRAC_PI_2;
-use std::io::Write;
-use std::path::PathBuf;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::net::{Net, Role};
-use crate::settings::Settings;
+use crate::settings::{Inbox, Settings};
 use crate::ui::{Fonts, Focus, Screen, WorldInfo, DIM, GOLD, INK, MINT};
 
 /// The longest line, in letters.
@@ -50,7 +48,8 @@ const FEED: usize = 6;
 const FEED_SECS: f64 = 12.0;
 
 /// What younger players say (and anyone can, with a pad and no typing).
-pub use potluck_catalog::QUICK;
+pub use potluck_catalog::{contact, QUICK};
+use contact::{join_spelled, personal};
 
 /// A place shared in chat.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -121,6 +120,12 @@ impl Line {
     /// Private lines reach them only from `friends` (`fine_for`).
     pub fn for_young(&self) -> bool {
         !matches!(self.from, Source::Bridge(_))
+    }
+
+    /// Whether a private line to `me` is from someone they take them from:
+    /// `allowed`, or whoever it likes when it's not from a player.
+    pub fn from_allowed(&self, me: u32, allowed: &std::collections::HashSet<u32>) -> bool {
+        self.to.is_none() || !matches!(self.from, Source::Player(id) if id != me && !allowed.contains(&id))
     }
 
     /// Whether the younger player `me` takes it from the host: their own
@@ -275,52 +280,28 @@ impl Default for Words {
 /// The game's own list, whatever list a world has.
 static LIST: std::sync::LazyLock<Words> = std::sync::LazyLock::new(Words::default);
 
-/// Said when a younger player types in a game whose parent hasn't allowed it.
+/// Said when a younger player types in a game whose parent keeps them to quick lines.
 pub const QUICK_ONLY: &str = "Use a quick line, or ask a parent to let you type.";
 
 /// Why a younger player's line stays with them: others' are starred out,
 /// theirs aren't sent at all.
-pub const NOT_SENT: &str = "That wasn't sent: it has words chat doesn't allow.";
+pub const NOT_SENT: &str = "That wasn't sent: no bad words, phone numbers, addresses or links.";
 
-/// Whether a line looks like personal details or a way to move elsewhere: a
-/// link, an address with an at sign, a run of digits, or a request to add
-/// them on another app. A younger player's line with any of these isn't sent.
-pub fn personal(text: &str) -> bool {
-    let lower = text.to_lowercase();
-    let squashed: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
-    const MARKS: [&str; 14] = ["http", "www", ".com", ".net", ".org", ".gg", "dot com", "discord", "snapchat", "instagram", "tiktok", "whatsapp", "telegram", "addme"];
-    if lower.contains('@') || MARKS.iter().any(|m| lower.contains(m) || m.len() > 5 && !m.starts_with('.') && squashed.contains(&m.replace(' ', ""))) {
-        return true;
+/// Whether a younger player can't send this by the game's own list, whatever
+/// a world's says: a party's lines go round the world.
+pub fn flagged(text: &str) -> bool {
+    LIST.mask(text) != text || contact::has(text) || personal(text) || {
+        let joined = join_spelled(text);
+        joined != text && LIST.mask(&joined) != joined
     }
-    // seven digits or more in all, as a phone number has, however they're spaced
-    lower.chars().filter(char::is_ascii_digit).count() >= 7
-}
-
-/// Single letters said one at a time ("b a d") put together, so spacing
-/// words out doesn't get them past the list.
-fn join_spelled(text: &str) -> String {
-    let mut out: Vec<String> = vec![];
-    let mut run = String::new();
-    for w in text.split_whitespace() {
-        if w.chars().count() == 1 && w.chars().all(char::is_alphanumeric) {
-            run.push_str(w);
-            continue;
-        }
-        if !run.is_empty() {
-            out.push(std::mem::take(&mut run));
-        }
-        out.push(w.to_string());
-    }
-    if !run.is_empty() {
-        out.push(run);
-    }
-    out.join(" ")
 }
 
 /// The game's own list, for words that come round the world's host (a
 /// party's, through the market): hidden unless this player shows them.
+/// Phone numbers and addresses are hidden whatever they chose.
 pub fn hide(text: &str, settings: &Settings) -> String {
-    if settings.hides_words() { LIST.mask(text) } else { text.to_string() }
+    let text = contact::mask(text);
+    if settings.hides_words() { LIST.mask(&text) } else { text }
 }
 
 /// A word's letters and how many of each in a row: lower case, with number
@@ -381,8 +362,8 @@ pub struct Chat {
     pub inbox: Vec<Line>,
     /// Lines that may leave the world, for a bridge to take, oldest first.
     pub outbox: VecDeque<Line>,
-    /// A server writes every line here as JSON, one a line, for its operator.
-    pub log: Option<PathBuf>,
+    /// A server writes every line here, for its operator.
+    pub log: Option<crate::chatlog::ChatLog>,
     next: u64,
     /// When each player last spoke (the host's), for keeping order.
     said: HashMap<u32, VecDeque<f64>>,
@@ -545,7 +526,7 @@ impl Chat {
                 }
                 let name: String = tidy(&p.name).chars().take(32).collect();
                 typed.place = if name.is_empty() { "A place".into() } else { name };
-                Some(Place { name: self.words.mask(&typed.place), at: p.at })
+                Some(Place { name: self.mask(&typed.place), at: p.at })
             }
             None => None,
         };
@@ -557,7 +538,10 @@ impl Chat {
         if who.young && (self.flags(&text) || self.flags(&typed.place)) {
             return Err(NOT_SENT.into());
         }
-        typed.text = std::mem::take(&mut text);
+        // nobody's filter setting shows a phone number or an address, so what
+        // was typed doesn't keep one either
+        typed.text = contact::mask(&text);
+        typed.place = contact::mask(&typed.place);
         text = self.words.mask(&typed.text);
         let hidden = text != typed.text || place.as_ref().is_some_and(|p| p.name != typed.place);
         let plain = hidden.then_some(typed);
@@ -581,30 +565,32 @@ impl Chat {
         self.next - 1
     }
 
-    /// The words with listed ones starred out.
+    /// The words with listed ones, phone numbers and addresses starred out.
     pub fn mask(&self, text: &str) -> String {
-        self.words.mask(text)
+        self.words.mask(&contact::mask(text))
     }
 
     /// Whether a younger player can't send this: what the filter would hide,
     /// and what could say who or where they are.
     pub fn flags(&self, text: &str) -> bool {
-        self.hides(text) || personal(text)
+        self.hides(text) || flagged(text)
     }
 
     /// Whether the filter would hide any of it, by this world's list or the
     /// game's own, which a world's may leave words out of.
     pub fn hides(&self, text: &str) -> bool {
-        self.words.mask(text) != text || LIST.mask(text) != text || {
+        contact::has(text) || self.words.mask(text) != text || LIST.mask(text) != text || {
             let joined = join_spelled(text);
             joined != text && (self.words.mask(&joined) != joined || LIST.mask(&joined) != joined)
         }
     }
 
-    /// Words as everyone gets them, and as typed where that hid some.
+    /// Words as everyone gets them, and as typed where the list hid some.
+    /// A phone number or an address is in neither.
     pub fn filter(&self, text: &str) -> (String, Option<Plain>) {
-        let masked = self.words.mask(text);
-        let plain = (masked != text).then(|| Plain { text: text.into(), place: String::new() });
+        let text = contact::mask(text);
+        let masked = self.words.mask(&text);
+        let plain = (masked != text).then(|| Plain { text, place: String::new() });
         (masked, plain)
     }
 
@@ -626,6 +612,13 @@ impl Chat {
                 if let Some(at) = &mut l.place {
                     at.name = self.words.mask(&at.name);
                 }
+            }
+        }
+        // a changed host may not have
+        if matches!(l.from, Source::Player(_) | Source::Bridge(_)) && l.id <= LOCAL {
+            l.text = contact::mask(&l.text);
+            if let Some(at) = &mut l.place {
+                at.name = contact::mask(&at.name);
             }
         }
         l
@@ -664,8 +657,8 @@ impl Chat {
         }
         // what a younger player typed is free text that may hold personal
         // details: a world doesn't keep it (quick lines are a known list)
-        if let Some(path) = self.log.as_ref().filter(|_| !line.young || QUICK.contains(&line.text.as_str())) {
-            write_log(path, &line);
+        if let Some(log) = self.log.as_ref().filter(|_| !line.young || QUICK.contains(&line.text.as_str())) {
+            log.write(&line);
         }
         if line.may_leave() {
             self.outbox.push_back(line.filtered());
@@ -714,16 +707,6 @@ fn one_more(times: &mut VecDeque<f64>, rate: (usize, f64), now: f64) -> bool {
     room
 }
 
-fn write_log(path: &std::path::Path, line: &Line) {
-    // keep it to a few megabytes: the older half moves aside
-    if std::fs::metadata(path).is_ok_and(|m| m.len() > 4 << 20) {
-        let _ = std::fs::rename(path, path.with_extension("old.jsonl"));
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{}", serde_json::to_string(line).unwrap_or_default());
-    }
-}
-
 /// Chat each frame: on the host (or alone), what players said becomes lines
 /// for everyone; on a guest, what this player said goes to the host and
 /// the host's lines arrive.
@@ -745,6 +728,9 @@ pub fn run(
     mut herd: ResMut<crate::creatures::Herd>,
 ) {
     let now = time.elapsed_secs_f64();
+    if let Some(log) = &mut chat.log {
+        log.tidy(crate::hosting::now());
+    }
     // a new world starts its chat afresh
     if chat.world != lib.world {
         chat.world = lib.world;
@@ -820,7 +806,7 @@ pub fn run(
                 net.command(&line, me.as_ref().map_or(0.0, |m| m.pitch));
             }
             for line in net.take_chat() {
-                if muted || young && !line.fine_for(net.my_id, &net.pals.here) {
+                if muted || young && !line.fine_for(net.my_id, &net.pals.here) || settings.as_ref().is_some_and(|s| s.inbox() != Inbox::Anyone) && !line.from_allowed(net.my_id, &net.pals.here) {
                     continue;
                 }
                 chat.keep(line, now);
@@ -1116,13 +1102,13 @@ pub(crate) fn everyone(net: &Net, scripts: &crate::script::Scripts, me: Option<(
             let (op, kept) = (p.op, net.kept_of(p.id));
             let survival = kept.unwrap_or_else(|| scripts.in_survival(p.id));
             let fly = net.op_of(p.id) || net.fly_of(p.id).unwrap_or(!survival);
-            Player { id: p.id, name: p.name.clone(), young: p.young, quiet: p.quiet, friends: p.friends.iter().copied().collect(), pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), scope: None, makes: vec![], ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
+            Player { id: p.id, name: p.name.clone(), young: p.young, quiet: p.quiet, inbox: p.inbox, friends: p.friends.iter().copied().collect(), pos: p.pos, way: (p.yaw, 0.0), op, vouched: net.vouched(p.id), staff: p.staff.is_some(), scope: None, makes: vec![], ai: p.ai.then(|| p.ai_goal.clone()), survival, kept, fly, watching: p.watch, level: scripts.level_of(p.id), trips: net.trips_of(p.id, survival) }
         })
         .collect();
     if let Some((me, name, settings)) = me {
         let survival = settings.is_some_and(|s| s.survival);
         let young = settings.is_some_and(|s| s.young);
-        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, friends: net.pals.here.iter().copied().collect(), pos: me.pos, way: (me.yaw, 0.0), op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
+        all.push(Player { id: net.my_id, name: name.chars().take(20).collect(), young, quiet: false, inbox: settings.map_or_else(Default::default, Settings::inbox), friends: net.pals.here.iter().copied().collect(), pos: me.pos, way: (me.yaw, 0.0), op: true, ai: None, survival, kept: net.kept(), fly: net.may_fly(survival), watching: net.watching() || settings.is_some_and(|s| s.spectator), level: scripts.level_of(net.my_id), trips: net.trip_rules(survival), ..Default::default() });
     }
     if console {
         all.push(Player { id: CONSOLE, name: "Console".into(), op: true, ..Default::default() });
@@ -1323,7 +1309,7 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
             v.push(Item { label: who, kind: Kind::Line { color, words } });
         }
         let typed = focus.fields.get("say").cloned().unwrap_or_default();
-        v.push(field(if settings.young && !settings.young_free_chat { "/msg NAME to a friend, or /help" } else { "Say something, or /help" }, "say", typed.clone()));
+        v.push(field(if settings.quick_lines_only() { "/msg NAME to a friend, or /help" } else { "Say something, or /help" }, "say", typed.clone()));
         // Send stays first after the field: Enter in the field does the button after it
         v.push(button("Send", Act::Say(typed)));
         v.push(note("Or a quick line"));
@@ -1435,7 +1421,7 @@ pub fn acts(
                     continue;
                 }
                 let text = tidy(&text);
-                if settings.young && !settings.young_free_chat && !QUICK.contains(&text.as_str()) {
+                if settings.quick_lines_only() && !QUICK.contains(&text.as_str()) {
                     toasts.push(QUICK_ONLY);
                     continue;
                 }
@@ -1445,7 +1431,7 @@ pub fn acts(
                     continue;
                 }
                 if !text.is_empty() {
-                    chat.out.push(Say { text, place: None });
+                    chat.out.push(Say { text: contact::mask(&text), place: None });
                 }
             }
             Act::Complete => {

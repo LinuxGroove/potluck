@@ -127,7 +127,8 @@ What to keep, all in `/var/snap/potluck-server/common/world/` (or `POTLUCK_HOME`
 | `boards.json` | Creations' boards | with the world |
 | `store.json` | What creations keep with `@potluck/store` (64 KB each at most) | with the world |
 | `door.json` | Who ops banned (`/ban`) and put on the list (`/allow`) while it ran, beside `ban` and `allow` in `server.toml` | as each is |
-| `commands/` | Every command run here, a file a day | as each one runs |
+| `commands/` | Every command run here, a file a day, for 90 days | as each one runs |
+| `chat/` | Every line of chat, a file a day, for 90 days | as each is said |
 | `server.toml` | The settings | by you |
 
 A world kept on a player's own game has the same kind of file, `world.toml` in its folder under `worlds/` (written by the game from the new-world screen and the Change page, read when the world opens), with the settings a server's `server.toml` has under the same names where they mean the same thing: `danger`, `fire_spreads`, `mob_griefing`, `pvp`, `keep_inventory`, `cheats` and `creation_developers` (whether whoever made a creation that runs there has commands for what's its own; on by default, and needs `cheats`). A **starting kit** (`kit` in `server.toml`, `starting_kit` under `[game]` in `world.toml`: item names with an optional count, like `"Wooden axe"` or `"Bread 4"`) is given once to each player, by name, the first time they play in survival; who has had it is kept in the world's `store.json`, and an op's `/kit [NAME]` gives it again. Empty means no kit. A server's `server.toml` also holds the time (`time`, held still) and `mode`; a kept world's `world.toml` has them under `[time]` and `[game]`.

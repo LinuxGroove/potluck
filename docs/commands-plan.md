@@ -24,7 +24,7 @@ Commands live in `commands.rs` (what they are) and `chat.rs` (carrying them out)
 - The commands are listed in several places kept in step by hand: `parse`, `HELP`, `OPS`, `COMMANDS`, `OP_COMMANDS` and `candidates`. They've already drifted: `/send` works for ops but Tab doesn't offer it, and `/ai` works but isn't in an op's `/help`.
 - Some commands run on the player's own game (`local`: `/help`, `/fly`, `/gamemode`, `/tp X Y Z`), the rest on the host (`host`). The host never hears about the first kind.
 - There is one permission, **op**: the host's own player, a server's `ops` by market handle, anyone an op makes one until they leave, and the fleet console. Any op can make another.
-- **Ops' commands aren't recorded.** `chat.jsonl` on a server keeps chat lines, private ones included, but not `/give`, `/op`, `/time` and the rest. It also keeps only two files of about 4 MB each, so old lines are lost.
+- **Ops' commands aren't recorded.** `chat/` on a server keeps chat lines, private ones included, but not `/give`, `/op`, `/time` and the rest.
 - Creations hear a few commands (`home`, `find`, `heal`, `feed`) through `world.on("command")`, and can't add their own.
 
 Things worth reusing: the host already decides every block and pocket change; `Voxels::place` already returns what each block was; mini game areas already keep a journal that puts a map back (`arena.rs`); market passes already prove who a player is; and hot reload already saves a creature's Luau fields as JSON.
@@ -181,7 +181,7 @@ On a home world with no market, `name:Ken` entries still work for operators, wit
 
 ### Younger players
 
-These rules hold for every tier, because they protect people rather than gate powers. They send and get private messages only with their friends, whoever's op, owner or staff: their own game knows its friends from the market and tells the host which of the players here those are (`pals.rs`). Teleporting has no rule of its own for them (Kaden, 2026-12-30). They chat in their own words, but a line of theirs that the filter flags isn't sent, by `/msg` too (Kaden, 2026-12-31), and they can't use `/say` (which speaks as the server), `/title` or `/tellraw`, or give a reason. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game.
+These rules hold for every tier, because they protect people rather than gate powers. They send and get private messages only with their friends, whoever's op, owner or staff: their own game knows its friends from the market and tells the host which of the players here those are (`pals.rs`). Anyone else chooses who may `/msg` them: anyone, friends or their party. Phone numbers and addresses are starred out of everyone's words. Teleporting has no rule of its own for them (Kaden, 2026-12-30). They chat in their own words, but a line of theirs that the filter flags isn't sent, by `/msg` too (Kaden, 2026-12-31), from the start and not once a parent says so (Kaden, 2027-01-02), and they can't use `/say` (which speaks as the server), `/title` or `/tellraw`, or give a reason. Text sent by `/say`, `/title` or `/tellraw` goes through the chat filter, and only the world's host may send a younger player a `/title`, a `/tellraw` or a reason for a `/kick` or `/ban`. `/staff on` doesn't lift this in the game.
 
 ## 6. Selectors and context
 
@@ -482,7 +482,7 @@ So the log can always answer "who did this", without keeping a record of where e
 - **Written before it runs**, then finished with the result. If the server stops halfway, the entry shows `started`, so nothing slips through.
 - **If the log can't be written, gated commands are refused** until it can, and tick, event and scheduled functions **pause**. They start again by themselves when it can be written, without running what they missed. Load functions wait for it. Public commands still work.
 - `save` ties an entry to the world's save. After a crash, commands newer than the last save are marked `lost`, because the world went back without them.
-- **Private messages:** the log says who wrote to whom, not the words, which `chat.jsonl` already keeps on servers. `/p` goes through the market and not this world, so only its use is noted.
+- **Private messages:** the log says who wrote to whom, not the words, which `chat/` already keeps on servers. `/p` goes through the market and not this world, so only its use is noted.
 
 ### Functions
 
@@ -505,7 +505,7 @@ This is the one place where a command doesn't get a line of its own (question 3)
 
 On a computer somebody else controls, the hashes make changes visible, not impossible: the whole chain could be written again. `/help log` says so in plain words, so nobody treats a home world's log as proof.
 
-Older days are compressed. As an estimate, 100 players each running a command a minute make about 60 MB a day before that. We suggest keeping entries 90 days and undo data 30, with staff entries kept a year (question 4). Staff entries include what we did in other people's worlds, and the owner of that world can see those for the whole year. Unlike `chat.jsonl`, nothing is dropped early for size. If a disk fills, operators are told and the rule above applies.
+Older days are compressed. As an estimate, 100 players each running a command a minute make about 60 MB a day before that. We suggest keeping entries 90 days and undo data 30, with staff entries kept a year (question 4). Staff entries include what we did in other people's worlds, and the owner of that world can see those for the whole year. Nothing is dropped early for size. If a disk fills, operators are told and the rule above applies.
 
 ### Who can look
 

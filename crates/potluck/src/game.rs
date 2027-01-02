@@ -821,7 +821,7 @@ pub fn host_step(
                 // through chat's word list
                 let young = if me.is_some() && pid == my_id { settings.young } else { net.young_of(pid) };
                 if !young {
-                    let lines: Vec<String> = crate::holders::tidy(&lines).iter().map(|l| chat.mask(l)).collect();
+                    let lines: Vec<String> = crate::holders::without_contacts(&crate::holders::tidy(&lines)).iter().map(|l| chat.mask(l)).collect();
                     crate::holders::write(&mut voxels, at, lines);
                 }
             }

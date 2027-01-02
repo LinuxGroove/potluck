@@ -17,6 +17,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cube_icon;
 pub mod editor;
+pub mod chatlog;
 pub mod cmdlog;
 pub mod commands;
 pub mod breath;
