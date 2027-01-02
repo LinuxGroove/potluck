@@ -322,6 +322,23 @@ class Pages:
                     '<code>potluck-server</code> work now.</p></div>')
         return ""
 
+    # what the terms of service still need, as a reader sees the gap
+    TERMS = {"date": "the date these terms start", "company": "the legal name of who runs Potluck", "address": "postal address",
+             "contact": "email and phone for private questions", "law": "the state or country"}
+
+    def slot_terms(self, page, what):
+        """The terms' facts from site.json. A gap shows as one while they're a draft, and stops the build after."""
+        cfg = self.site.config.get("terms", {})
+        draft = cfg.get("draft", True)
+        if what == "draft":
+            return ('<div class="note"><p><b>This is a draft, and nobody has agreed to it yet.</b> A lawyer reads it before it counts. '
+                    "Parts in [brackets] are still to be filled in, and some of what it says about chat is on its way into the game.</p></div>") if draft else ""
+        if cfg.get(what):
+            return esc(cfg[what])
+        if not draft:
+            raise SystemExit(f'{page}: fill in "{what}" under "terms" in site/site.json, or keep "draft" on')
+        return f"<b>[{esc(self.TERMS[what])}]</b>"
+
     def slot_get(self, page):
         cfg = self.site.config
         repo = "https://github.com/LinuxGroove/potluck"
