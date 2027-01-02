@@ -292,7 +292,7 @@ Everything is saved in `commands.json` beside `store.json`, and goes into kept w
 - A world keeps 256 KB of data in all. A shared world carries what's stored under names, not what's on players.
 - Where someone incognito is isn't in what `/data get` says of them, or of what they ride, but for the world's host. Words go through chat's filter on the way in, and a younger player can keep single words but no sentences, since other ops read this.
 - An undo of `/data` puts back only the place that command changed, so what others changed beside it stays.
-- Still to come: `setdisplay`, objectives that count by themselves, team colors, `store result`, Tab for the names in use, and a creation's own scores for its makers (these are for ops until functions bring namespaces).
+- Still to come: `setdisplay`, objectives that count by themselves, team colors, `store result`, Tab for the names in use, and these by hand for a creation's makers (its functions have them, section 8).
 
 ## 8. Functions and triggers
 
@@ -343,8 +343,20 @@ Each run of `/execute as @a run ...` counts once per target. At a limit the trig
 - A run that uses its 5 ms goes on the next frame, and one with a big `/fill` waits for it, so each line finds what the ones before it did. A run may change 262,144 blocks in all.
 - A test that doesn't pass and a selector that finds nobody aren't failures. What else goes wrong is told with its file and line: the first in full, the rest counted.
 - `/schedule` replaces a time that's waiting, is kept with the world, stands still while cheats are off, and goes by the function's own rights. 64 can wait at once. A world shared on the market takes neither its functions nor its schedule along yet.
-- For now a creation's functions reach what its maker's commands do. Its own scores and data come with its namespaces, and it needs cheats on.
-- Still to come: load, tick and event functions, `if function`, `/reload` (files are read again within a second as it is), and Tab for functions' names.
+- A creation's functions reach what its maker's commands do, and its own scores, tags, teams and data.
+- Still to come: `if function`, `/reload` (files are read again within a second as it is), and Tab for functions' names.
+
+**What came out of load, tick and event functions, and creations' own names:**
+
+- `[functions.on]` takes the names `world.on` does: `player_joined`, `player_left`, `player_fell`, `player_hit`, `block_placed`, `block_broken`, `block_used`, `item_placed` and `item_used`. The function runs as that player, where the block was or where they fell; for `player_hit`, as whoever hit, at whoever was hit. Inside a mini game's area only that game's functions hear a hit, as with its code.
+- What its functions keep is its own: `points` in a creation's function is that creation's, and others write `bedwars:points`, in selectors too. Another creation can't read or change it, and ops and the world's functions can. Each creation has limits of its own, with 64 KB of data. A stored name with a `:` whose first part is no creation that keeps anything is the world's, as before.
+- **They need no cheats**, unlike the world's own functions: they can do no more than the creation's code already does there. A mini game's world has cheats off, and would have had no functions.
+- A mistake in `[functions]` (an event there isn't, a file that's missing) stops the creation from starting, with the reason. What goes wrong as one runs is in the creation's log.
+- One function runs at a time under its name. Events for one that's still running wait their turn, 64 at most; ticks and timers are skipped, and the log's entry counts them.
+- A tick function runs at most once a frame, so a world that draws fewer than 20 frames a second skips some.
+- Commands' time comes out of the 25 ms creations share in a tick, up to half of it.
+- A score changed many times in a run is one change to undo.
+- The world's own functions don't run by themselves yet: `world.toml` learns that with its commands. Makers can't type `/scoreboard`, `/tag`, `/team` or `/data` for their creation yet, only use them in its functions.
 
 ### Creators' own commands
 

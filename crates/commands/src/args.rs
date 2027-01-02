@@ -291,7 +291,7 @@ impl Kind {
                 }
                 Ok(vec![(Value::Spot(c[0], (n == 3).then(|| c[1]), c[n - 1]), at)])
             }
-            Kind::Label(_) => if is_label(w) { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
+            Kind::Label(_) => if crate::path::is_storage(w) { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
             Kind::Function => if crate::path::is_function(w) { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
             Kind::Storage => if crate::path::is_storage(w) { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },
             Kind::Path => if crate::path::read(w).is_some() { one(Value::Text(w.to_string())) } else { Err(Why::Wrong) },

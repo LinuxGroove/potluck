@@ -21,7 +21,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::creatures::{self, Life};
-use super::marks::{self, Mark, Marks};
+use super::marks::{self, Mark, Marks, What};
 use super::players::{self, Is, Kept};
 use super::pockets::{self, Moved};
 use super::scope::Scope;
@@ -126,7 +126,17 @@ impl Beside {
         self.kept.extend(more.kept);
         self.lives.extend(more.lives);
         self.doors.extend(more.doors);
-        self.marks.extend(more.marks);
+        for m in more.marks {
+            // so is a score or a tag, unless what it goes with came between
+            let same = match m.what {
+                What::Score(_) | What::Tag(_) => self.marks.iter_mut().rev().take_while(|x| !matches!(x.what, What::Objective(_))).find(|x| (&x.of, &x.what, &x.who) == (&m.of, &m.what, &m.who)),
+                _ => None,
+            };
+            match same {
+                Some(x) => x.now = m.now,
+                None => self.marks.push(m),
+            }
+        }
         self.stayed += more.stayed;
         self.why.extend(more.why);
     }
@@ -188,7 +198,7 @@ impl Undo {
         self.settings.is_empty()
             && self.kept.is_empty()
             && self.doors.is_empty()
-            && self.marks.is_empty()
+            && self.marks.iter().all(|m| s.made(&m.of))
             && self.moved.iter().all(|m| m.thing.as_deref().and_then(crate::items::by_name).is_some_and(|t| s.makes(t)))
             && self.lives.iter().all(|l| {
                 let (Life::Came(c) | Life::Went(c)) = l;

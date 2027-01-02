@@ -4,11 +4,13 @@
 //! in its `Store`, and selectors and `/execute if score` go by them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use potluck_commands::Is;
 use serde::{Deserialize, Serialize};
 
 use super::creatures::{Creature, SUMMONED};
+use super::execute::Found;
 use super::{Asked, Done, Hands, Player};
 
 /// The most objectives, teams and tags on one, and how many scores and tags
@@ -18,7 +20,7 @@ const MOST_KEPT: usize = 10_000;
 /// Scores stop here either way.
 pub const MAX_SCORE: i64 = i32::MAX as i64;
 
-pub static NONE: Marks = Marks { run: 0, objectives: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
+pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
 
 /// Everything commands keep here, by who has it (`Holder::key`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -27,6 +29,13 @@ pub struct Marks {
     /// The run of the world creatures' ids are from.
     #[serde(skip)]
     pub run: u64,
+    /// The creation these are, or "" for the world's own.
+    #[serde(skip)]
+    pub home: String,
+    /// What each creation's functions keep, by its id: names of its own, that
+    /// others write with the id before them (`bedwars:points`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    made: BTreeMap<String, Marks>,
     objectives: BTreeMap<String, BTreeMap<String, i64>>,
     teams: BTreeSet<String>,
     members: BTreeMap<String, String>,
@@ -74,6 +83,9 @@ pub enum What {
 /// a score is its number, a member's their team, and the rest "".
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Mark {
+    /// The creation whose it is, or "" for the world's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub of: String,
     pub what: What,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub who: String,
@@ -109,21 +121,23 @@ impl Mark {
     fn said(&self, done: bool) -> String {
         let verb = |now: &'static str, then: &'static str| if done { then } else { now };
         let name = if self.name.is_empty() { self.who.strip_prefix("p:").unwrap_or(&self.who) } else { &self.name };
+        // a creation's are told from the world's as they're written
+        let full = |n: &str| if self.of.is_empty() { n.to_string() } else { format!("{}:{n}", self.of) };
         match (&self.what, &self.now) {
-            (What::Objective(o), Some(_)) => format!("{} the objective {o}", verb("makes", "made")),
-            (What::Objective(o), None) => format!("{} the objective {o}", verb("removes", "removed")),
-            (What::Score(o), Some(n)) => format!("{} {name}'s {o} to {n}", verb("sets", "set")),
-            (What::Score(o), None) => format!("{} {name}'s {o}", verb("clears", "cleared")),
-            (What::Team(t), Some(_)) => format!("{} team {t}", verb("makes", "made")),
-            (What::Team(t), None) => format!("{} team {t}", verb("removes", "removed")),
-            (What::Member, Some(t)) => format!("{} {name} in team {t}", verb("puts", "put")),
+            (What::Objective(o), Some(_)) => format!("{} the objective {}", verb("makes", "made"), full(o)),
+            (What::Objective(o), None) => format!("{} the objective {}", verb("removes", "removed"), full(o)),
+            (What::Score(o), Some(n)) => format!("{} {name}'s {} to {n}", verb("sets", "set"), full(o)),
+            (What::Score(o), None) => format!("{} {name}'s {}", verb("clears", "cleared"), full(o)),
+            (What::Team(t), Some(_)) => format!("{} team {}", verb("makes", "made"), full(t)),
+            (What::Team(t), None) => format!("{} team {}", verb("removes", "removed"), full(t)),
+            (What::Member, Some(t)) => format!("{} {name} in team {}", verb("puts", "put"), full(t)),
             (What::Member, None) => format!("{} {name} out of their team", verb("takes", "took")),
-            (What::Tag(t), Some(_)) => format!("{} {name} {t}", verb("tags", "tagged")),
+            (What::Tag(t), Some(_)) => format!("{} {name} {}", verb("tags", "tagged"), full(t)),
             (What::Data(p), now) => {
                 let place = if p.is_empty() { format!("{name}'s data") } else { format!("{name}'s {p}") };
                 now.as_ref().map_or_else(|| format!("{} {place}", verb("removes", "removed")), |v| format!("{} {place} to {}", verb("sets", "set"), super::data::short(v, 60)))
             }
-            (What::Tag(t), None) => format!("{} the tag {t} off {name}", verb("takes", "took")),
+            (What::Tag(t), None) => format!("{} the tag {} off {name}", verb("takes", "took"), full(t)),
         }
     }
 }
@@ -139,9 +153,50 @@ pub fn said(all: &[Mark], done: bool) -> Vec<String> {
 }
 
 impl Marks {
-    /// A copy for looking things up in this run of the world.
-    pub fn of_run(&self, run: u64) -> Marks {
-        Marks { run, ..self.clone() }
+    /// A creation's own, with nothing in them yet.
+    pub fn new(home: &str, run: u64) -> Marks {
+        Marks { home: home.to_string(), run, ..Marks::default() }
+    }
+
+    /// Whether a creation keeps anything here.
+    pub fn keeps(&self, creation: &str) -> bool {
+        self.home == creation || self.made.contains_key(creation)
+    }
+
+    /// The creations that keep something here.
+    pub fn creations(&self) -> impl Iterator<Item = (&str, &Marks)> {
+        self.made.iter().map(|(c, m)| (c.as_str(), m))
+    }
+
+    /// What this creation keeps ("" is these themselves).
+    pub fn at(&self, creation: &str) -> &Marks {
+        if creation.is_empty() || creation == self.home { self } else { self.made.get(creation).unwrap_or(&NONE) }
+    }
+
+    /// The same, to change.
+    fn at_mut(&mut self, creation: &str) -> &mut Marks {
+        if creation.is_empty() || creation == self.home {
+            return self;
+        }
+        let run = self.run;
+        self.made.entry(creation.to_string()).or_insert_with(|| Marks::new(creation, run))
+    }
+
+    /// What's in these, then what each creation keeps, with its id before it.
+    fn with_made(&self, list: impl Fn(&Marks) -> Vec<String>) -> Vec<String> {
+        let made = self.made.iter().flat_map(|(c, m)| list(m).into_iter().map(move |n| format!("{c}:{n}")));
+        list(self).into_iter().chain(made).collect()
+    }
+
+    /// Whose a name is, as a selector writes it, and the name there.
+    fn named<'a>(&'a self, name: &'a str) -> (&'a Marks, &'a str) {
+        name.split_once(':').map_or((self, name), |(c, n)| (self.at(c), n))
+    }
+
+    /// Goes by this run of the world.
+    pub fn set_run(&mut self, run: u64) {
+        self.run = run;
+        self.made.values_mut().for_each(|m| m.run = run);
     }
 
     /// A creature, by its id.
@@ -161,14 +216,22 @@ impl Marks {
     /// Whether this one has these scores, tags and team.
     pub fn fits(&self, who: &Holder, s: &potluck_commands::Selector) -> bool {
         let key = norm(&who.key);
-        let tags = self.tags.get(&key);
-        let tag = |i: &Is| if i.what.is_empty() { tags.is_none_or(BTreeSet::is_empty) } else { tags.is_some_and(|t| t.contains(&i.what)) };
-        let team = self.members.get(&key).map_or("", String::as_str);
-        let in_it = |i: &Is| i.what == team;
+        let tag = |i: &Is| {
+            let (m, name) = self.named(&i.what);
+            let tags = m.tags.get(&key);
+            if name.is_empty() { tags.is_none_or(BTreeSet::is_empty) } else { tags.is_some_and(|t| t.contains(name)) }
+        };
+        let in_it = |i: &Is| {
+            let (m, name) = self.named(&i.what);
+            m.members.get(&key).map_or("", String::as_str) == name
+        };
         s.tag.iter().all(|i| tag(i) != i.not)
             && s.team.iter().filter(|i| i.not).all(|i| !in_it(i))
             && (s.team.iter().all(|i| i.not) || s.team.iter().any(|i| !i.not && in_it(i)))
-            && s.scores.iter().all(|(o, r)| self.score(who, o).is_some_and(|n| r.holds(n)))
+            && s.scores.iter().all(|(o, r)| {
+                let (m, name) = self.named(o);
+                m.score(who, name).is_some_and(|n| r.holds(n))
+            })
     }
 
     /// What `/data` keeps under this key.
@@ -198,7 +261,7 @@ impl Marks {
 
     /// Whether there's room to keep this here.
     pub fn room(&self, key: &str, to: &serde_json::Value) -> Result<(), String> {
-        use super::data::{MOST_IN_ALL, MOST_ON_ONE, MOST_STORED};
+        use super::data::{MOST_IN_ALL, MOST_IN_ONE, MOST_ON_ONE, MOST_STORED};
         let key = norm(key);
         let size = to.to_string().len();
         let most = if key.starts_with('@') { MOST_STORED } else { MOST_ON_ONE };
@@ -206,8 +269,9 @@ impl Marks {
             return Err(format!("That comes to more than the {} KB one keeps.", most / 1024));
         }
         let rest: usize = self.data.iter().filter(|(k, _)| **k != key).map(|(_, v)| v.to_string().len()).sum();
-        if rest + size > MOST_IN_ALL {
-            return Err(format!("This world keeps {} KB of data at most.", MOST_IN_ALL / 1024));
+        let (whose, most) = if self.home.is_empty() { ("This world", MOST_IN_ALL) } else { ("A creation", MOST_IN_ONE) };
+        if rest + size > most {
+            return Err(format!("{whose} keeps {} KB of data at most.", most / 1024));
         }
         if key.starts_with('@') && !self.data.contains_key(&key) && self.stored().count() >= MOST {
             return Err(format!("A world stores things under {MOST} names at most."));
@@ -303,22 +367,22 @@ impl Marks {
         let mut to = self.clone();
         let (mut out, mut stay): (Vec<Mark>, u32) = (vec![], 0);
         for m in all {
-            let is = to.get(&m.what, &m.who);
+            let is = to.at(&m.of).get(&m.what, &m.who);
             if is == m.was {
                 continue;
             }
             // an objective or a team goes only with nothing left in it
-            let kept = m.was.is_none() && to.whole(&m.what).len() > 1;
+            let kept = m.was.is_none() && to.at(&m.of).whole(&m.what).len() > 1;
             if !force && (is != m.now || kept) {
                 stay += 1;
                 continue;
             }
-            for (what, who) in if m.was.is_none() && matches!(m.what, What::Objective(_) | What::Team(_)) { to.whole(&m.what) } else { vec![(m.what.clone(), m.who.clone())] } {
-                let was = to.get(&what, &who);
-                to.put(&what, &who, m.was.as_deref());
-                let now = to.get(&what, &who);
+            for (what, who) in if m.was.is_none() && matches!(m.what, What::Objective(_) | What::Team(_)) { to.at(&m.of).whole(&m.what) } else { vec![(m.what.clone(), m.who.clone())] } {
+                let was = to.at(&m.of).get(&what, &who);
+                to.at_mut(&m.of).put(&what, &who, m.was.as_deref());
+                let now = to.at(&m.of).get(&what, &who);
                 if was != now {
-                    out.push(Mark { name: m.name.clone(), what, who, was, now });
+                    out.push(Mark { of: m.of.clone(), name: m.name.clone(), what, who, was, now });
                 }
             }
         }
@@ -327,22 +391,27 @@ impl Marks {
 
     /// As it's kept with a world that starts again: other creatures have the
     /// ids of the ones no command brought.
-    pub fn tidy(&mut self, summoned: impl Fn(u64) -> bool) {
-        let stays = |k: &String| !k.starts_with("w:") && k.strip_prefix("s:").is_none_or(|id| id.parse().is_ok_and(&summoned));
+    pub fn tidy(&mut self, summoned: &dyn Fn(u64) -> bool) {
+        let stays = |k: &String| !k.starts_with("w:") && k.strip_prefix("s:").is_none_or(|id| id.parse().is_ok_and(summoned));
         self.objectives.values_mut().for_each(|o| o.retain(|k, _| stays(k)));
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
         self.data.retain(|k, _| stays(k));
+        self.made.iter_mut().for_each(|(c, m)| {
+            m.home.clone_from(c);
+            m.tidy(summoned);
+        });
+        self.made.retain(|_, m| !m.is_empty());
     }
 
     /// Lets go of what's kept for creatures that are gone, so it doesn't fill
     /// the world's limit: `here` says whether one (by its id) is still about.
     /// Returns whether anything went.
-    pub fn drop_gone(&mut self, here: impl Fn(u64) -> bool) -> bool {
+    pub fn drop_gone(&mut self, here: &dyn Fn(u64) -> bool) -> bool {
         let run = self.run;
         let stays = |k: &String| match k.split_once(':') {
-            Some(("w", rest)) => rest.split_once(':').is_none_or(|(r, id)| r.parse::<u64>().is_ok_and(|r| r != run) || id.parse().is_ok_and(&here)),
-            Some(("s", id)) => id.parse().is_ok_and(&here),
+            Some(("w", rest)) => rest.split_once(':').is_none_or(|(r, id)| r.parse::<u64>().is_ok_and(|r| r != run) || id.parse().is_ok_and(here)),
+            Some(("s", id)) => id.parse().is_ok_and(here),
             _ => true,
         };
         let before = (self.members.len(), self.tags.len(), self.data.len(), self.objectives.values().map(BTreeMap::len).sum::<usize>());
@@ -350,7 +419,9 @@ impl Marks {
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
         self.data.retain(|k, _| stays(k));
-        before != (self.members.len(), self.tags.len(), self.data.len(), self.objectives.values().map(BTreeMap::len).sum::<usize>())
+        let made = self.made.values_mut().fold(false, |went, m| m.drop_gone(here) || went);
+        self.made.retain(|_, m| !m.is_empty());
+        made || before != (self.members.len(), self.tags.len(), self.data.len(), self.objectives.values().map(BTreeMap::len).sum::<usize>())
     }
 
     /// Nothing about any player, for a world that's shared.
@@ -360,10 +431,11 @@ impl Marks {
         self.members.retain(|k, _| stays(k));
         self.tags.retain(|k, _| stays(k));
         self.data.retain(|k, _| stays(k));
+        self.made.values_mut().for_each(Marks::without_players);
     }
 
     pub fn is_empty(&self) -> bool {
-        self.objectives.is_empty() && self.teams.is_empty() && self.tags.is_empty() && self.data.is_empty()
+        self.made.values().all(Marks::is_empty) && self.objectives.is_empty() && self.teams.is_empty() && self.tags.is_empty() && self.data.is_empty()
     }
 }
 
@@ -419,43 +491,98 @@ pub fn holder(ask: &Asked, name: &str) -> Result<Holder, String> {
     if name.starts_with('#') {
         return Ok(Holder { key: name.to_string(), name: name.to_string() });
     }
-    match super::creatures::named(ask.creatures, name) {
-        Some(c) => Ok(ask.marks.creature(c)),
-        None => super::whom(ask.here, ask.who.id, name).map(Holder::player),
+    // a creation's reach goes no further here than a selector's
+    let found = match super::creatures::named(ask.creatures, name) {
+        Some(c) => Found::Creature(c),
+        None => Found::Player(super::whom(ask.here, ask.who.id, name)?),
+    };
+    match found {
+        Found::Creature(c) if ask.scope().is_some_and(|s| !s.sees(&found)) => Err(format!("That {} isn't the creation's.", c.kind)),
+        Found::Player(p) if ask.scope().is_some_and(|s| !s.sees(&found)) => Err(format!("{} isn't in one of the creation's areas.", p.name.trim())),
+        Found::Creature(c) => Ok(ask.marks.creature(c)),
+        Found::Player(p) => Ok(Holder::player(p)),
     }
 }
 
-fn no_objective(name: &str) -> String {
+pub(super) fn no_objective(of: &str, name: &str) -> String {
+    let name = if of.is_empty() { name.to_string() } else { format!("{of}:{name}") };
     format!("There's no objective called {name}: /scoreboard objectives add {name} makes it.")
 }
 
 impl crate::script::GameShared {
-    /// What commands keep in this world now, copied only when it's changed.
-    pub fn marks(&mut self) -> std::sync::Arc<Marks> {
-        let run = self.herd_run;
-        if let Some((_, m)) = self.marks_seen.as_ref().filter(|(r, _)| *r == run) {
-            return m.clone();
+    /// What commands keep in this world now. Let go of it before changing
+    /// any, or they're all copied.
+    pub fn marks(&mut self) -> Arc<Marks> {
+        if self.store.marks.run != self.herd_run {
+            Arc::make_mut(&mut self.store.marks).set_run(self.herd_run);
         }
-        let m = std::sync::Arc::new(self.store.marks.of_run(run));
-        self.marks_seen = Some((run, m.clone()));
-        m
+        self.store.marks.clone()
+    }
+}
+
+impl Asked<'_> {
+    /// Whose something commands keep is, and its name there: a creation's
+    /// own in its functions, and anywhere with its id before it.
+    pub fn whose<'n>(&self, name: &'n str) -> Result<(String, &'n str), String> {
+        let (of, bare) = name.split_once(':').unwrap_or((&self.marks.home, name));
+        match self.scope() {
+            Some(_) if of.is_empty() => Err(format!("{name} isn't your creation's: yours are written creation:name.")),
+            Some(s) if !s.made(of) => Err(format!("{name} isn't {} creation's.", if self.inside.is_some() { "this" } else { "your" })),
+            _ => Ok((of.to_string(), bare)),
+        }
+    }
+}
+
+impl How {
+    /// The names in it of what's kept.
+    fn names(&mut self) -> Vec<&mut String> {
+        match self {
+            How::Objective { name, .. } | How::Team { name, .. } | How::Members { name } => vec![name],
+            How::Set { objective, .. } | How::Add { objective, .. } | How::Get { objective, .. } | How::Reset { objective: Some(objective), .. } => vec![objective],
+            How::Operate { objective, other, .. } => vec![objective, other],
+            How::Tag { tag, .. } => vec![tag],
+            How::Join { team: Some(team), .. } => vec![team],
+            _ => vec![],
+        }
+    }
+
+    /// Whose marks it's about, with that taken off its names.
+    pub fn of(&mut self, ask: &Asked) -> Result<String, String> {
+        let mut of: Option<String> = None;
+        for name in self.names() {
+            let (c, bare) = ask.whose(name)?;
+            if of.as_ref().is_some_and(|o| *o != c) {
+                return Err("Both of those have to be the same creation's, or the world's.".into());
+            }
+            if !c.is_empty() && !ask.marks.keeps(&c) && ask.scope().is_none() {
+                return Err(format!("No creation called {c} keeps anything here."));
+            }
+            *name = bare.to_string();
+            of = Some(c);
+        }
+        Ok(of.unwrap_or_else(|| ask.marks.home.clone()))
     }
 }
 
 impl Hands<'_> {
     /// What commands keep in this world now.
-    pub fn marks(&self) -> std::sync::Arc<Marks> {
+    pub fn marks(&self) -> Arc<Marks> {
         self.scripts.shared.lock().unwrap().marks()
     }
 
     /// Changes these, one after another, and notes what each was.
     pub(super) fn put_marks(&mut self, all: Vec<Mark>) {
+        if all.is_empty() {
+            return;
+        }
         let mut sh = self.scripts.shared.lock().unwrap();
-        sh.marks_seen = None;
+        let sh = &mut *sh;
+        let marks = Arc::make_mut(&mut sh.store.marks);
         for mut m in all {
-            m.was = sh.store.marks.get(&m.what, &m.who);
-            sh.store.marks.put(&m.what, &m.who, m.now.as_deref());
-            m.now = sh.store.marks.get(&m.what, &m.who);
+            let marks = marks.at_mut(&m.of);
+            m.was = marks.get(&m.what, &m.who);
+            marks.put(&m.what, &m.who, m.now.as_deref());
+            m.now = marks.get(&m.what, &m.who);
             if m.was != m.now {
                 sh.store.dirty = true;
                 self.beside.marks.push(m);
@@ -465,8 +592,8 @@ impl Hands<'_> {
 
     /// Does what one of these commands asks for. `who` and `from` are the
     /// ones it's about.
-    pub(super) fn mark(&mut self, by: u32, how: How, who: Option<Holder>, from: Option<Holder>) -> Done {
-        match self.marked(how, who, from) {
+    pub(super) fn mark(&mut self, by: u32, of: &str, how: How, who: Option<Holder>, from: Option<Holder>) -> Done {
+        match self.marked(of, how, who, from) {
             Ok((text, count)) => {
                 self.tell(by, text);
                 Done::all(count)
@@ -478,8 +605,9 @@ impl Hands<'_> {
         }
     }
 
-    fn marked(&mut self, how: How, who: Option<Holder>, from: Option<Holder>) -> Result<(String, u32), String> {
-        let marks = self.marks();
+    fn marked(&mut self, of: &str, how: How, who: Option<Holder>, from: Option<Holder>) -> Result<(String, u32), String> {
+        let all = self.marks();
+        let marks = all.at(of);
         let who = who.unwrap_or(Holder { key: String::new(), name: String::new() });
         let name = who.name.clone();
         // those who are here as they write their names
@@ -493,18 +621,18 @@ impl Hands<'_> {
             let more = if all.len() > FEW { format!(" and {} more", all.len() - FEW) } else { String::new() };
             if all.is_empty() { format!("{what}: none.") } else { format!("{what}: {}{more}.", all[..all.len().min(FEW)].join(", ")) }
         };
-        let known = |o: &str| if marks.has_objective(o) { Ok(()) } else { Err(no_objective(o)) };
-        let one = |what: What, h: &Holder, now: Option<String>| Mark { what, name: if h.key.starts_with(['s', 'w']) { h.name.clone() } else { String::new() }, who: h.key.clone(), was: None, now };
+        let known = |o: &str| if marks.has_objective(o) { Ok(()) } else { Err(no_objective(of, o)) };
+        let one = |what: What, h: &Holder, now: Option<String>| Mark { of: of.to_string(), what, name: if h.key.starts_with(['s', 'w']) { h.name.clone() } else { String::new() }, who: h.key.clone(), was: None, now };
         let score = |h: &Holder, o: &str, n: i64| one(What::Score(o.to_string()), h, Some(n.clamp(-MAX_SCORE, MAX_SCORE).to_string()));
         let (text, changes) = match how {
             How::Objective { name, on } => {
                 let what = What::Objective(name.clone());
                 match (marks.get(&what, "").is_some(), on) {
                     (true, true) => return Err(format!("There's an objective called {name} already.")),
-                    (false, false) => return Err(no_objective(&name)),
+                    (false, false) => return Err(no_objective(of, &name)),
                     _ => {}
                 }
-                (format!("{} the objective {name}.", if on { "Made" } else { "Removed" }), self.all_of(&marks, what, on))
+                (format!("{} the objective {name}.", if on { "Made" } else { "Removed" }), all_of(marks, of, what, on))
             }
             How::Team { name, on } => {
                 let what = What::Team(name.clone());
@@ -513,10 +641,10 @@ impl Hands<'_> {
                     (false, false) => return Err(format!("There's no team called {name}.")),
                     _ => {}
                 }
-                (format!("{} team {name}.", if on { "Made" } else { "Removed" }), self.all_of(&marks, what, on))
+                (format!("{} team {name}.", if on { "Made" } else { "Removed" }), all_of(marks, of, what, on))
             }
-            How::Objectives => return Ok((list("Objectives", marks.objectives.keys().cloned().collect()), 0)),
-            How::Teams => return Ok((list("Teams", marks.teams.iter().map(|t| format!("{t} ({})", marks.members.values().filter(|m| *m == t).count())).collect()), 0)),
+            How::Objectives => return Ok((list("Objectives", marks.with_made(|m| m.objectives.keys().cloned().collect())), 0)),
+            How::Teams => return Ok((list("Teams", marks.with_made(|m| m.teams.iter().map(|t| format!("{t} ({})", m.members.values().filter(|m| *m == t).count())).collect())), 0)),
             How::Members { name } => {
                 if !marks.teams.contains(&name) {
                     return Err(format!("There's no team called {name}."));
@@ -530,9 +658,9 @@ impl Hands<'_> {
             }
             How::Scores { .. } => {
                 let key = norm(&who.key);
-                return Ok((list(&format!("{name}'s scores"), marks.objectives.iter().filter_map(|(o, all)| Some(format!("{o} {}", all.get(&key)?))).collect()), 0));
+                return Ok((list(&format!("{name}'s scores"), marks.with_made(|m| m.objectives.iter().filter_map(|(o, all)| Some(format!("{o} {}", all.get(&key)?))).collect())), 0));
             }
-            How::Tags { .. } => return Ok((list(&format!("{name}'s tags"), marks.tags.get(&norm(&who.key)).into_iter().flatten().cloned().collect()), 0)),
+            How::Tags { .. } => return Ok((list(&format!("{name}'s tags"), marks.with_made(|m| m.tags.get(&norm(&who.key)).into_iter().flatten().cloned().collect())), 0)),
             How::Set { objective, to, .. } => {
                 known(&objective)?;
                 (format!("{name}'s {objective} is {to}."), vec![score(&who, &objective, to)])
@@ -606,15 +734,16 @@ impl Hands<'_> {
         if let Some(why) = changes.iter().filter(|m| m.now.is_some()).find_map(|m| marks.full(&m.what, &m.who)) {
             return Err(why);
         }
+        drop(all);
         self.put_marks(changes);
         Ok((text, 1))
     }
+}
 
-    /// Making one of these, or taking it away with all that goes with it.
-    fn all_of(&self, marks: &Marks, what: What, on: bool) -> Vec<Mark> {
-        let all = if on { vec![(what, String::new())] } else { marks.whole(&what) };
-        all.into_iter().map(|(what, who)| Mark { name: if who.starts_with(['s', 'w']) { "a creature".into() } else { String::new() }, what, who, was: None, now: on.then(String::new) }).collect()
-    }
+/// Making one of these, or taking it away with all that goes with it.
+fn all_of(marks: &Marks, of: &str, what: What, on: bool) -> Vec<Mark> {
+    let all = if on { vec![(what, String::new())] } else { marks.whole(&what) };
+    all.into_iter().map(|(what, who)| Mark { of: of.to_string(), name: if who.starts_with(['s', 'w']) { "a creature".into() } else { String::new() }, what, who, was: None, now: on.then(String::new) }).collect()
 }
 
 #[cfg(test)]
@@ -629,18 +758,18 @@ mod gone_tests {
         m.put(&What::Tag("seen".into()), "w:2:9", Some("1"));
         m.put(&What::Tag("seen".into()), "s:5", Some("1"));
         m.put(&What::Tag("seen".into()), "p:ken", Some("1"));
-        assert!(m.drop_gone(|id| id == 7));
+        assert!(m.drop_gone(&|id| id == 7));
         assert!(m.get(&What::Tag("seen".into()), "w:3:7").is_some(), "one still about stays");
         assert!(m.get(&What::Tag("seen".into()), "w:3:8").is_none(), "one that's gone doesn't");
         assert!(m.get(&What::Tag("seen".into()), "s:5").is_none());
         assert!(m.get(&What::Tag("seen".into()), "p:ken").is_some(), "a player's stays");
-        assert!(!m.drop_gone(|id| id == 7), "nothing more to let go");
+        assert!(!m.drop_gone(&|id| id == 7), "nothing more to let go");
     }
 
     #[test]
     fn another_world_never_shows_the_last_ones_scores() {
         let mut sh = crate::script::GameShared::default();
-        sh.store.marks.put(&What::Tag("seen".into()), "p:ken", Some("1"));
+        Arc::make_mut(&mut sh.store.marks).put(&What::Tag("seen".into()), "p:ken", Some("1"));
         assert!(!sh.marks().is_empty());
         // leaving for a world where nothing's been marked
         sh.store = Default::default();

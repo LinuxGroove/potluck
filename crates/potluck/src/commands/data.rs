@@ -9,7 +9,7 @@ use potluck_commands::{Coord, Value};
 use serde_json::{json, Map, Value as Json};
 
 use super::execute::Run;
-use super::marks::{Holder, Mark, What};
+use super::marks::{Holder, Mark, Marks, What};
 use super::{Asked, Done, Hands};
 
 /// The most one name keeps, one player or creature, and a world in all, as
@@ -17,6 +17,8 @@ use super::{Asked, Done, Hands};
 pub const MOST_STORED: usize = 64 * 1024;
 pub const MOST_ON_ONE: usize = 4 * 1024;
 pub const MOST_IN_ALL: usize = 256 * 1024;
+/// The most one creation's functions keep.
+pub const MOST_IN_ONE: usize = 64 * 1024;
 /// How much of it is said at once.
 const SHOWN: usize = 300;
 
@@ -79,6 +81,8 @@ impl Ask {
 /// A change to make, once everything it goes by has been read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
+    /// The creation whose it is, or "" for the world's own.
+    pub of: String,
     pub key: String,
     /// What it's called.
     pub name: String,
@@ -92,16 +96,32 @@ pub fn key_of(storage: &str) -> String {
     format!("@{storage}")
 }
 
+/// Whose something stored is, and its name there. The world's own names may
+/// have a `:` in them too, where that's no creation that keeps any.
+fn stored(ask: &Asked, name: &str) -> Result<(String, String), String> {
+    let (of, bare) = ask.whose(name)?;
+    if ask.scope().is_none() && !of.is_empty() && !ask.marks.keeps(&of) {
+        return Ok((String::new(), name.to_string()));
+    }
+    Ok((of, bare.to_string()))
+}
+
 /// All there is to read on this, and what it's called.
 pub fn view(on: &On, run: &Run, ask: &Asked) -> Result<(Json, String), String> {
     match on {
-        On::Storage(name) => Ok((ask.marks.data(&key_of(name)).cloned().unwrap_or_else(|| json!({})), name.clone())),
+        On::Storage(name) => {
+            let (of, bare) = stored(ask, name)?;
+            Ok((ask.marks.at(&of).data(&key_of(&bare)).cloned().unwrap_or_else(|| json!({})), name.clone()))
+        }
         On::One(name) => {
             let them = super::marks::holder(ask, name)?;
             Ok((of_one(name, &them, ask), them.name))
         }
         On::Block(x, y, z) => {
             let at = run.block(*x, *y, *z)?;
+            if ask.scope().is_some_and(|s| !s.holds(at, at)) {
+                return Err("That isn't inside one of the creation's areas.".into());
+            }
             let there = (ask.block)(at).ok_or("Nobody's near enough for that place to be there.")?;
             let mut all = json!({ "block": crate::blocks::block(crate::blocks::base(there)).name });
             if let Some(note) = (ask.note)(at) {
@@ -255,15 +275,19 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
         Ok((v, within(&name, &p)))
     };
     // where a change goes: only what's kept here for it
-    let to = |on: &On, p: &str| -> Result<(String, String, Vec<Into>), String> {
+    let to = |on: &On, p: &str| -> Result<(String, String, String, Vec<Into>), String> {
+        let home = ask.marks.home.clone();
         let p = read(p)?;
         match on {
-            On::Storage(name) => Ok((key_of(name), name.clone(), p)),
+            On::Storage(name) => {
+                let (of, bare) = stored(ask, name)?;
+                Ok((of, key_of(&bare), name.clone(), p))
+            }
             On::One(name) => {
                 let them = super::marks::holder(ask, name)?;
                 match p.split_first() {
-                    Some((Into::Key(k), rest)) if k == "data" => Ok((them.key, them.name, rest.to_vec())),
-                    None => Ok((them.key, them.name, p)),
+                    Some((Into::Key(k), rest)) if k == "data" => Ok((home, them.key, them.name, rest.to_vec())),
+                    None => Ok((home, them.key, them.name, p)),
                     _ => Err("That's the game's own to say: only what's under data can be changed, like data.quest.".into()),
                 }
             }
@@ -272,7 +296,10 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
     };
     let mut change = match asked {
         Ask::List => {
-            let names: Vec<&str> = ask.marks.stored().collect();
+            // the world's own aren't for a creation's maker
+            let (own, scope) = (ask.scope().is_none() || ask.inside.is_some(), ask.scope());
+            let made = ask.marks.creations().filter(|(c, _)| scope.is_none_or(|s| s.made(c))).flat_map(|(c, m)| m.stored().map(move |n| format!("{c}:{n}")));
+            let names: Vec<String> = ask.marks.stored().filter(|_| own).map(str::to_string).chain(made).collect();
             return Ok(Err(if names.is_empty() { "Nothing's stored.".into() } else { format!("Stored: {}.", short(&names.join(", "), SHOWN)) }));
         }
         Ask::Get(on, p) => {
@@ -280,17 +307,17 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
             return Ok(Err(format!("{name}: {}", short(&v.to_string(), SHOWN))));
         }
         Ask::Remove(on, p) => {
-            let (key, name, path) = to(&on, &p)?;
-            Change { key, name, path, to: None }
+            let (of, key, name, path) = to(&on, &p)?;
+            Change { of, key, name, path, to: None }
         }
         Ask::Change(on, p, how, from) => {
             // a map merged into a player goes where theirs is kept
-            let (key, name, path) = to(&on, &p)?;
+            let (of, key, name, path) = to(&on, &p)?;
             let v = match from {
                 From::Typed(text) => typed(&text)?,
                 From::Data(on, p) => find(&on, &p)?.0,
             };
-            Change { key, name, path, to: Some((how, v)) }
+            Change { of, key, name, path, to: Some((how, v)) }
         }
     };
     if let Some((_, v)) = &mut change.to {
@@ -424,7 +451,10 @@ fn differs<'a>(was: &'a Json, now: &'a Json) -> (Vec<Into>, Option<&'a Json>, Op
 impl Hands<'_> {
     /// Changes what's kept, and notes what it was.
     pub(super) fn data(&mut self, by: u32, c: Change) -> Done {
-        let marks = self.marks();
+        let all = self.marks();
+        // one with nothing in it still has a creation's limits
+        let none = Marks::new(&c.of, 0);
+        let marks = if all.keeps(&c.of) { all.at(&c.of) } else { &none };
         let was = marks.data(&c.key);
         let now = match changed(was, &c).and_then(|now| marks.room(&c.key, &now).map(|_| now)) {
             Ok(now) => now,
@@ -440,7 +470,8 @@ impl Hands<'_> {
             return Done::not();
         }
         let text = |v: Option<&Json>| v.map(Json::to_string);
-        let mark = Mark { what: What::Data(path::write(&path)), who: c.key.clone(), name: if c.key.starts_with('p') { String::new() } else { c.name.clone() }, was: text(old), now: text(new) };
+        let mark = Mark { of: c.of.clone(), what: What::Data(path::write(&path)), who: c.key.clone(), name: if c.key.starts_with('p') { String::new() } else { c.name.clone() }, was: text(old), now: text(new) };
+        drop(all);
         self.put_marks(vec![mark]);
         let place = if c.path.is_empty() { c.name.clone() } else { format!("{}'s {}", c.name, path::write(&c.path)) };
         let text = match (&c.to, at(&now, &c.path)) {

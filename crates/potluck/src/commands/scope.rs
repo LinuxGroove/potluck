@@ -96,6 +96,8 @@ impl Scope {
                 let c = super::functions::home_of(name);
                 if self.made(c) { Ok(()) } else { Err(format!("{name} isn't your creation's.")) }
             }
+            // kept apart from the world's and every other creation's
+            Answer::Marks { of, .. } | Answer::Data { change: super::data::Change { of, .. }, .. } if self.made(of) => Ok(()),
             Answer::Summon { name, .. } => {
                 // a name two creations have is told of when it's looked up
                 if name.split_once(':').is_none_or(|(c, _)| self.creations.iter().any(|o| plain(o) == plain(c))) { Ok(()) } else { Err("That creature isn't your creation's.".into()) }

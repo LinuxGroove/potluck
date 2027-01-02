@@ -11,6 +11,10 @@
 //! a frame, so a long one or a big `/fill` never holds the world up. What it
 //! did is one entry in the command log, and one to undo; those nobody typed
 //! share an entry a minute.
+//!
+//! A creation's `[functions]` in potluck.toml has some run by themselves: as
+//! it starts (`load`), 20 times a second (`tick`) and on what players do
+//! (`on`). They do no more than its code could, so they need no cheats.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -25,7 +29,7 @@ use super::undo::Work;
 use super::{Answer, Asked, Done, Hands, Player};
 use crate::chat::{Chat, Speaker, CONSOLE, MAX_COMMAND};
 use crate::cmdlog::{CommandLog, Person, Ran, Sent};
-use crate::creations::Library;
+use crate::creations::{Creation, Library};
 
 /// Whose functions are the world's own.
 const WORLD: &str = "world";
@@ -49,6 +53,75 @@ const MOST_LETTERS: u64 = 128 * 1024;
 /// changes end it sooner.
 const SHARED: f64 = 60.0;
 const MANY: usize = 5000;
+
+/// How often tick functions run, in a second, whatever the frames do.
+const TICKS: f32 = 20.0;
+/// How many of those one creation has, and how many load ones.
+const MOST_TICK: usize = 8;
+const MOST_LOAD: usize = 16;
+/// A tick function that stops at a limit this often in a row is turned off.
+const RUNAWAY: u32 = 20;
+/// What happened to players that one function waits to hear of.
+const MOST_WAITING: usize = 64;
+/// The same for all of them, between two frames.
+pub const MOST_DUE: usize = 256;
+
+/// What `[functions.on]` can name: what Luau hears with `world.on`.
+pub const EVENTS: &[&str] = &["player_joined", "player_left", "player_fell", "player_hit", "block_placed", "block_broken", "block_used", "item_placed", "item_used"];
+
+/// What a function that ran by itself was started by, as the log says it.
+const TIMER: &str = "a timer";
+const START: &str = "its creation starting";
+const TICK: &str = "a tick";
+const EVENT: &str = "something a player did";
+
+/// `[functions]` in potluck.toml: which of a creation's functions run by
+/// themselves.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ByItself {
+    /// Once, each time the creation starts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub load: Vec<String>,
+    /// 20 times a second.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tick: Vec<String>,
+    /// As a player does something (`EVENTS`), by what it is.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, String>,
+}
+
+impl ByItself {
+    pub fn is_empty(&self) -> bool {
+        *self == ByItself::default()
+    }
+
+    /// What's wrong with a creation's, if anything is.
+    pub fn check(c: &Creation) -> Result<(), String> {
+        let f = &c.manifest.functions;
+        if f.tick.len() > MOST_TICK || f.load.len() > MOST_LOAD {
+            return Err(format!("[functions] in potluck.toml has at most {MOST_LOAD} in load and {MOST_TICK} in tick."));
+        }
+        if let Some(e) = f.on.keys().find(|e| !EVENTS.contains(&e.as_str())) {
+            return Err(format!("[functions.on] in potluck.toml doesn't know \"{e}\": it can be {}.", EVENTS.join(", ")));
+        }
+        let mut all = f.load.iter().chain(&f.tick).chain(f.on.values());
+        match all.find(|n| !c.files.contains_key(&format!("{FOLDER}{n}.txt"))) {
+            Some(n) => Err(format!("[functions] in potluck.toml names \"{n}\", but there's no {FOLDER}{n}.txt.")),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Something a player did that a creation's function runs on.
+#[derive(Clone, Debug)]
+pub struct Due {
+    /// With whose it is: `bedwars:respawn`.
+    pub function: String,
+    pub player: u32,
+    /// Where it was, if not where they stand; None for both once they left.
+    pub at: Option<Vec3>,
+}
 
 /// What a function can't do: what's about who may be here or do what, and
 /// what answers a person.
@@ -116,6 +189,14 @@ struct Running {
     /// Whoever typed it; None when it ran by itself.
     by: Option<u32>,
     stack: Vec<Frame>,
+    /// What it runs for after this, for what players do.
+    waiting: VecDeque<(Arc<Function>, Run)>,
+    /// What set it off, as the log says it.
+    via: &'static str,
+    /// This run stopped at a limit.
+    limited: bool,
+    /// Its creation's log has been told what didn't work.
+    told: bool,
     /// How many commands it may still run.
     left: u32,
     blocks: i64,
@@ -146,6 +227,30 @@ impl Running {
         self.stack.clear();
     }
 
+    /// It ends at a limit.
+    fn limit(&mut self, at: &str, which: &str) {
+        self.stop(at, &format!("it stopped here, {which}"));
+        self.limited = true;
+    }
+
+    /// Runs once more, sharing its entry.
+    fn again(&mut self, function: Arc<Function>, run: Run) {
+        self.ran().runs += 1;
+        (self.left, self.blocks, self.limited) = (MOST, 0, false);
+        self.stack.push(Frame { function, next: 0, run, deep: 1 });
+    }
+
+    /// Its entry has been shared for long enough, or is a lot to undo.
+    fn full(&self, now: f64) -> bool {
+        self.by.is_none() && (now >= self.since + SHARED || self.work.cells() + self.work.beside.len() > MANY)
+    }
+
+    /// Writes down all it did.
+    fn end(mut self, voxels: &crate::world::Voxels) {
+        self.work.settle(voxels);
+        self.work.end();
+    }
+
     fn went(&mut self) {
         let r = self.ran();
         self.work.done = Done { ok: r.failed < r.commands.max(1), count: 0 };
@@ -164,6 +269,14 @@ pub struct Functions {
     running: VecDeque<Running>,
     /// Those nobody typed that are over, until their minute is.
     resting: HashMap<String, Running>,
+    /// Creations' load functions that couldn't be written down yet.
+    loads: Vec<String>,
+    /// How far along the next tick is.
+    ticked: f32,
+    /// How many runs in a row tick functions stopped at a limit.
+    runaway: HashMap<String, u32>,
+    /// Nothing new starts till then: the log couldn't be written.
+    held_till: f64,
     /// What a command just asked to run, for `begin` or the run it's in.
     pub calls: Vec<(Arc<Function>, Run)>,
 }
@@ -181,9 +294,9 @@ impl Functions {
     fn read(&mut self, lib: &Library, log: &CommandLog) {
         let mut old = std::mem::take(&mut self.all);
         let mut stamps = HashMap::new();
-        let mut put = |name: String, text: Option<String>| {
-            let same = old.remove(&name).filter(|f| text.as_ref().is_none_or(|t| *t == f.text));
-            if let Some(f) = same.or_else(|| Some(Arc::new(Function::new(name.clone(), text?)))) {
+        let mut put = |name: String, text: Option<&str>| {
+            let same = old.remove(&name).filter(|f| text.is_none_or(|t| t == f.text));
+            if let Some(f) = same.or_else(|| Some(Arc::new(Function::new(name.clone(), text?.to_string())))) {
                 self.all.insert(name, f);
             }
         };
@@ -192,7 +305,7 @@ impl Functions {
             let Some(c) = lib.list.get(id) else { continue };
             for (file, text) in c.files.range(FOLDER.to_string()..).take_while(|(f, _)| f.starts_with(FOLDER)) {
                 if let Some(n) = named(id, &file[FOLDER.len()..]) {
-                    put(n, Some(text.clone()));
+                    put(n, Some(text));
                 }
             }
         }
@@ -206,7 +319,7 @@ impl Functions {
             let stamp = (changed, meta.len());
             let text = if self.stamps.get(&n) == Some(&stamp) { None } else { std::fs::read_to_string(f.path()).ok() };
             stamps.insert(n.clone(), stamp);
-            put(n, text);
+            put(n, text.as_deref());
         }
         self.stamps = stamps;
     }
@@ -221,6 +334,8 @@ impl Functions {
         self.all.clear();
         self.calls.clear();
         self.stamps.clear();
+        self.loads.clear();
+        self.runaway.clear();
         self.looked = 0.0;
     }
 
@@ -247,29 +362,65 @@ impl Functions {
         work.ran = Some(Ran { runs: 1, ..default() });
         let name = first.name.clone();
         let stack = calls.into_iter().rev().map(|(function, run)| Frame { function, next: 0, run, deep: 1 }).collect();
-        self.running.push_back(Running { name, by: Some(by), stack, left: MOST, blocks: 0, work, since: 0.0, known: default() });
+        self.running.push_back(Running { name, by: Some(by), stack, waiting: default(), via: "", limited: false, told: false, left: MOST, blocks: 0, work, since: 0.0, known: default() });
+    }
+
+    /// A creation started, maybe with other files than it had.
+    fn started(&mut self, id: &str, by_itself: &ByItself) {
+        self.looked = 0.0;
+        self.runaway.retain(|n, _| home_of(n) != id);
+        self.loads.retain(|n| home_of(n) != id);
+        self.loads.extend(by_itself.load.iter().map(|n| format!("{id}:{n}")));
+    }
+
+    /// How many ticks have gone by since the last frame.
+    fn ticks(&mut self, dt: f32) -> u32 {
+        self.ticked += dt * TICKS;
+        let n = self.ticked.floor();
+        self.ticked -= n;
+        n as u32
+    }
+
+    /// Runs a tick function, once however many ticks it's due: when the
+    /// world falls behind it misses some, and its entry says how many.
+    fn tick(&mut self, name: &str, ticks: u32, log: &CommandLog, now: f64) {
+        if self.runaway.get(name).is_some_and(|n| *n >= RUNAWAY) || !self.alone(name, Run::nowhere(), TICK, log, now) {
+            return;
+        }
+        if let Some(r) = self.running.iter_mut().find(|r| r.by.is_none() && r.name == name) {
+            r.ran().skipped += ticks - 1;
+        }
     }
 
     /// Runs one by itself. False when that can't be written down yet.
-    fn alone(&mut self, name: &str, log: &CommandLog, now: f64) -> bool {
+    fn alone(&mut self, name: &str, run: Run, via: &'static str, log: &CommandLog, now: f64) -> bool {
+        let Some(function) = self.all.get(name).cloned() else { return true };
         if let Some(r) = self.running.iter_mut().find(|r| r.by.is_none() && r.name == name) {
-            r.ran().skipped += 1;
+            // each thing a player did is heard, and the rest come round again
+            if via == EVENT && r.waiting.len() < MOST_WAITING {
+                r.waiting.push_back((function, run));
+            } else {
+                r.ran().skipped += 1;
+            }
             return true;
         }
-        let Some(function) = self.all.get(name).cloned() else { return true };
+        if now < self.held_till {
+            return false;
+        }
         let mut r = match self.resting.remove(name) {
             Some(r) => r,
             None => {
                 let by = Person { key: "functions".into(), name: "A function".into() };
                 let line = format!("/function {name}");
-                let Ok(id) = log.start(&Sent { by: by.clone(), via: "a timer", command: Some("function"), gated: true, line: &line, pos: None, to: vec![] }) else { return false };
+                let Ok(id) = log.start(&Sent { by: by.clone(), via, command: Some("function"), gated: true, line: &line, pos: None, to: vec![] }) else {
+                    self.held_till = now + 1.0;
+                    return false;
+                };
                 let work = Work::new(id, log.clone(), by, CONSOLE, None, Done::all(0), vec![], vec![], default());
-                Running { name: name.to_string(), by: None, stack: vec![], left: 0, blocks: 0, work, since: now, known: default() }
+                Running { name: name.to_string(), by: None, stack: vec![], waiting: default(), via, limited: false, told: false, left: 0, blocks: 0, work, since: now, known: default() }
             }
         };
-        r.ran().runs += 1;
-        (r.left, r.blocks) = (MOST, 0);
-        r.stack.push(Frame { function, next: 0, run: Run::nowhere(), deep: 1 });
+        r.again(function, run);
         self.running.push_back(r);
         true
     }
@@ -381,23 +532,14 @@ struct Seen {
     held: Option<(String, Option<u32>, Vec<Player>)>,
     creatures: Option<Vec<Creature>>,
     kinds: Option<(String, Vec<String>)>,
-    marks: Option<std::sync::Arc<super::marks::Marks>>,
 }
 
-/// What of it to look at again.
-#[derive(PartialEq)]
-enum Changes {
-    Marks,
-    All,
-}
-
-/// What an answer may change of that.
-fn changes(a: &Answer) -> Option<Changes> {
-    match a {
-        Answer::Marks { .. } | Answer::Data { .. } => Some(Changes::Marks),
-        Answer::Tell { .. } | Answer::Own { .. } | Answer::Sound { .. } | Answer::Say { .. } | Answer::Blocks { .. } | Answer::Function { .. } | Answer::Functions { .. } | Answer::Schedule { .. } | Answer::Timers { .. } => None,
-        _ => Some(Changes::All),
-    }
+/// Whether an answer may change any of that.
+fn changes(a: &Answer) -> bool {
+    !matches!(
+        a,
+        Answer::Marks { .. } | Answer::Data { .. } | Answer::Tell { .. } | Answer::Own { .. } | Answer::Sound { .. } | Answer::Say { .. } | Answer::Blocks { .. } | Answer::Function { .. } | Answer::Functions { .. } | Answer::Schedule { .. } | Answer::Timers { .. }
+    )
 }
 
 /// Goes on with every function for a little of this frame, on the host.
@@ -422,62 +564,90 @@ pub fn run(
         return;
     }
     let now = time.elapsed_secs_f64();
+    let cheats = net.cheats;
     let name_of_me = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
-    // a world with cheats off keeps what's waiting for when they're on
-    if net.cheats {
-        let due: Vec<String> = {
-            let mut sh = scripts.shared.lock().unwrap();
-            sh.store.timers.values_mut().for_each(|s| *s -= time.delta_secs());
-            // what's left is saved about once a second, not every frame
-            if !sh.store.timers.is_empty() && now >= chat.functions.saved + 1.0 {
-                chat.functions.saved = now;
-                sh.store.dirty = true;
+    // a world with cheats off keeps its own, and what people scheduled,
+    // waiting for when they're on
+    let due: Vec<String> = {
+        let mut sh = scripts.shared.lock().unwrap();
+        let store = &mut sh.store;
+        let mut due = vec![];
+        let mut counted = false;
+        for (n, s) in store.timers.iter_mut().filter(|(n, _)| cheats || (home_of(n) != WORLD && !store.timer_by.contains_key(*n))) {
+            *s -= time.delta_secs();
+            counted = true;
+            if *s <= 0.0 {
+                due.push(n.clone());
             }
-            sh.store.timers.iter().filter(|(_, s)| **s <= 0.0).map(|(n, _)| n.clone()).collect()
-        };
-        if !due.is_empty() {
-            chat.functions.look(&lib, &log, now);
         }
-        for name in due {
-            // whoever scheduled it, if they're here, must still be let run it
-            let by = scripts.shared.lock().unwrap().store.timer_by.get(&name).cloned();
-            if let Some(by) = by {
-                let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
-                if let Some(p) = here.iter().find(|p| p.name.trim().to_lowercase() == by) {
-                    let home = home_of(&name);
-                    if held(home, Some(p.id), &here, &net.makes(p.id, &lib), &voxels).is_err() {
-                        let mut sh = scripts.shared.lock().unwrap();
-                        sh.store.timers.remove(&name);
-                        sh.store.timer_by.remove(&name);
-                        drop(sh);
-                        net.tell(p.id, &format!("{} didn't run: you may not run it any more.", name.strip_prefix("world:").unwrap_or(&name)));
-                        continue;
-                    }
-                }
+        // what's left is saved about once a second, not every frame
+        if counted && now >= chat.functions.saved + 1.0 {
+            chat.functions.saved = now;
+            store.dirty = true;
+        }
+        due
+    };
+    for id in std::mem::take(&mut scripts.started) {
+        if let Some(vm) = scripts.vms.get(&id) {
+            chat.functions.started(&id, &vm.functions);
+        }
+    }
+    let happened = std::mem::take(&mut scripts.due);
+    let ticks = chat.functions.ticks(time.delta_secs());
+    let tick: Vec<String> = scripts.vms.iter().filter(|(_, vm)| ticks > 0 && !vm.paused).flat_map(|(id, vm)| vm.functions.tick.iter().map(move |n| format!("{id}:{n}"))).collect();
+    if !(due.is_empty() && happened.is_empty() && tick.is_empty() && chat.functions.loads.is_empty()) {
+        chat.functions.look(&lib, &log, now);
+    }
+    for name in std::mem::take(&mut chat.functions.loads) {
+        if !chat.functions.alone(&name, Run::nowhere(), START, &log, now) {
+            chat.functions.loads.push(name);
+        }
+    }
+    for name in due {
+        // whoever scheduled it, if they're here, must still be let run it
+        let by = scripts.shared.lock().unwrap().store.timer_by.get(&name).cloned();
+        if let Some(by) = by {
+            let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
+            if let Some(p) = here.iter().find(|p| p.name.trim().to_lowercase() == by)
+                && held(home_of(&name), Some(p.id), &here, &net.makes(p.id, &lib), &voxels).is_err()
+            {
+                let mut sh = scripts.shared.lock().unwrap();
+                sh.store.timers.remove(&name);
+                sh.store.timer_by.remove(&name);
+                drop(sh);
+                net.tell(p.id, &format!("{} didn't run: you may not run it any more.", name.strip_prefix("world:").unwrap_or(&name)));
+                continue;
             }
-            // it waits until it can be written down, and then it's gone
-            // before it runs, as it may put itself back
-            let to = if chat.functions.alone(&name, &log, now) { None } else { Some(1.0) };
-            let mut sh = scripts.shared.lock().unwrap();
-            match to {
-                Some(s) => _ = sh.store.timers.insert(name, s),
-                None => {
-                    sh.store.timers.remove(&name);
-                    sh.store.timer_by.remove(&name);
-                }
+        }
+        // it waits until it can be written down, and then it's gone
+        // before it runs, as it may put itself back
+        let to = if chat.functions.alone(&name, Run::nowhere(), TIMER, &log, now) { None } else { Some(1.0) };
+        let mut sh = scripts.shared.lock().unwrap();
+        match to {
+            Some(s) => _ = sh.store.timers.insert(name, s),
+            None => {
+                sh.store.timers.remove(&name);
+                sh.store.timer_by.remove(&name);
             }
         }
     }
-    let over: Vec<String> = chat.functions.resting.iter().filter(|(_, r)| now >= r.since + SHARED || r.work.cells() + r.work.beside.len() > MANY).map(|(n, _)| n.clone()).collect();
+    if !happened.is_empty() {
+        let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
+        for d in happened {
+            let run = Run::of(d.player, d.at, &here);
+            chat.functions.alone(&d.function, run, EVENT, &log, now);
+        }
+    }
+    for name in tick {
+        chat.functions.tick(&name, ticks, &log, now);
+    }
+    let over: Vec<String> = chat.functions.resting.iter().filter(|(_, r)| r.full(now)).map(|(n, _)| n.clone()).collect();
     for n in over {
-        let mut r = chat.functions.resting.remove(&n).unwrap();
-        r.work.settle(&voxels);
-        r.work.end();
+        chat.functions.resting.remove(&n).unwrap().end(&voxels);
     }
     if chat.functions.running.is_empty() {
         return;
     }
-    let name = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     let young = settings.as_ref().is_some_and(|s| s.young);
     let owner = me.as_ref().map(|_| net.my_id);
     let start = Instant::now();
@@ -490,7 +660,15 @@ pub fn run(
             if !r.work.jobs.is_empty() && !r.work.go(&mut voxels) {
                 break;
             }
-            let Some(frame) = r.stack.last_mut() else { break };
+            let Some(frame) = r.stack.last_mut() else {
+                // for the next thing a player did
+                if r.full(now) {
+                    break;
+                }
+                let Some((function, run)) = r.waiting.pop_front() else { break };
+                r.again(function, run);
+                continue;
+            };
             let Some((n, line)) = frame.function.lines.get(frame.next).cloned() else {
                 r.stack.pop();
                 continue;
@@ -504,7 +682,7 @@ pub fn run(
             let at = format!("{} line {n}", function.name.strip_prefix("world:").unwrap_or(&function.name));
             let home = home_of(&function.name);
             let pid = r.by.unwrap_or(CONSOLE);
-            let here = seen.here.get_or_insert_with(|| crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name.as_str(), settings.as_deref())), r.by == Some(CONSOLE)));
+            let here = seen.here.get_or_insert_with(|| crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), r.by == Some(CONSOLE)));
             if seen.held.as_ref().is_none_or(|(h, by, _)| h != home || *by != r.by) {
                 match held(home, r.by, here, &net.makes(pid, &lib), &voxels) {
                     Ok(all) => seen.held = Some((home.to_string(), r.by, all)),
@@ -523,7 +701,17 @@ pub fn run(
             if seen.kinds.as_ref().is_none_or(|(h, _)| h != home) {
                 seen.kinds = Some((home.to_string(), if home == WORLD { scripts.kind_names() } else { scripts.kind_names_of(&[home.to_string()]) }));
             }
-            let marks = seen.marks.get_or_insert_with(|| scripts.shared.lock().unwrap().marks());
+            // a creation has scores, tags and data of its own
+            let world = scripts.shared.lock().unwrap().marks();
+            let none;
+            let marks = if home == WORLD {
+                &*world
+            } else if world.keeps(home) {
+                world.at(home)
+            } else {
+                none = super::marks::Marks::new(home, world.run);
+                &none
+            };
             let ask = Asked {
                 who: Speaker { id: pid, name: &own.name, young: words },
                 text: &line,
@@ -533,7 +721,7 @@ pub fn run(
                 marks,
                 // it's never by whose world it is
                 owner: None,
-                cheats: net.cheats || staff,
+                cheats: cheats || staff || r.by.is_none() && home != WORLD,
                 block: &|p| voxels.told(p, false),
                 note: &|p| voxels.notes.get(&p).cloned(),
                 chat: net.rules().is_none_or(|r| r.chat),
@@ -542,7 +730,9 @@ pub fn run(
             };
             // what's an answer, and not something gone wrong
             let fine = |why: &str| matches!(why, super::execute::NOT_SO | super::execute::NOBODY);
-            let (lines, refused) = match decided(&mut chat, ask) {
+            let what = decided(&mut chat, ask);
+            drop(world);
+            let (lines, refused) = match what {
                 Ok((about, lines, refused)) => {
                     let new: Vec<u32> = about.into_iter().filter(|id| r.known.insert(*id)).collect();
                     log.know(new.iter().filter_map(|id| here.iter().find(|p| p.id == *id)).map(|p| if owner == Some(p.id) { Person::owner(&p.name) } else { Person::new(&p.name, net.handle_of(p.id).as_deref()) }));
@@ -555,24 +745,24 @@ pub fn run(
                         r.failed(&at, &why);
                     }
                     if r.left == 0 && !r.stack.is_empty() {
-                        r.stop(&at, &format!("it stopped here, at {MOST} commands"));
+                        r.limit(&at, &format!("at {MOST} commands"));
                     }
                     continue;
                 }
             };
             let n = (lines.len() + refused.len()) as u32;
             if n > r.left {
-                r.stop(&at, &format!("it stopped here, at {MOST} commands"));
+                r.limit(&at, &format!("at {MOST} commands"));
                 break;
             }
             r.left -= n;
             r.ran().commands += n;
             refused.iter().filter(|w| !fine(w)).for_each(|w| r.failed(&at, w));
             let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here, owner, quiet: Some(pid), unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
-            let mut changed: Vec<Changes> = vec![];
+            let mut changed = false;
             for answers in lines {
                 hands.unsaid.clear();
-                changed.extend(answers.iter().filter_map(changes));
+                changed |= answers.iter().any(changes);
                 if !hands.carry(answers).ok {
                     let why = std::mem::take(&mut hands.unsaid);
                     r.failed(&at, &why);
@@ -582,29 +772,26 @@ pub fn run(
             r.blocks += jobs.iter().map(|j| j.size()).sum::<i64>();
             r.work.jobs.extend(jobs);
             r.work.beside.add(beside);
-            if changed.contains(&Changes::All) {
-                seen = Seen { marks: seen.marks.take(), ..default() };
-            }
-            if changed.contains(&Changes::Marks) {
-                seen.marks = None;
+            if changed {
+                seen = Seen::default();
             }
             let calls = std::mem::take(&mut chat.functions.calls);
             if r.blocks > MOST_BLOCKS {
                 r.work.jobs.clear();
-                r.stop(&at, "it stopped here, at 262,144 blocks");
+                r.limit(&at, "at 262,144 blocks");
             } else if !calls.is_empty() && deep >= DEEP {
-                r.stop(&at, &format!("it stopped here, {DEEP} functions deep"));
+                r.limit(&at, &format!("{DEEP} functions deep"));
             } else {
                 r.stack.extend(calls.into_iter().rev().map(|(function, run)| Frame { function, next: 0, run, deep: deep + 1 }));
             }
         }
-        if !r.stack.is_empty() || !r.work.jobs.is_empty() {
+        if !r.stack.is_empty() || !r.work.jobs.is_empty() || !r.waiting.is_empty() && !r.full(now) {
             chat.functions.running.push_back(r);
             continue;
         }
         r.went();
         let Some(by) = r.by else {
-            chat.functions.resting.insert(r.name.clone(), r);
+            chat.functions.rest(r, &mut scripts, &log, &voxels, now);
             continue;
         };
         r.work.settle(&voxels);
@@ -622,6 +809,42 @@ pub fn run(
             Some(n) => chat.console_replies.push((n, text)),
             None if owner == Some(by) => toasts.push(text),
             None => net.tell(by, &text),
+        }
+    }
+    scripts.commands_took += start.elapsed();
+}
+
+impl Functions {
+    /// One that ran by itself is done for now.
+    fn rest(&mut self, mut r: Running, scripts: &mut crate::script::Scripts, log: &CommandLog, voxels: &crate::world::Voxels, now: f64) {
+        let home = home_of(&r.name);
+        let mut tell = |text: String| {
+            if let Some(vm) = scripts.vms.get_mut(home) {
+                vm.log.push(text);
+            }
+        };
+        // its maker reads what went wrong in Look inside
+        if let Some(why) = r.work.why.as_ref().filter(|_| !r.told) {
+            r.told = true;
+            tell(format!("function {why}"));
+        }
+        if r.via == TICK {
+            let n = self.runaway.entry(r.name.clone()).or_default();
+            *n = if r.limited { *n + 1 } else { 0 };
+            if *n == RUNAWAY {
+                tell(format!("function {} stopped at a limit {RUNAWAY} times in a row, so it's off until the creation starts again", r.name));
+            }
+        }
+        let (name, via) = (r.name.clone(), r.via);
+        let rest = std::mem::take(&mut r.waiting);
+        if rest.is_empty() {
+            self.resting.insert(name, r);
+            return;
+        }
+        // its entry is full, and the rest go in another
+        r.end(voxels);
+        for (_, run) in rest {
+            self.alone(&name, run, via, log, now);
         }
     }
 }
@@ -671,6 +894,12 @@ fn held(home: &str, by: Option<u32>, here: &[Player], makes: &[String], voxels: 
 }
 
 impl Run {
+    /// As a player who did something, where it was.
+    fn of(id: u32, at: Option<Vec3>, here: &[Player]) -> Run {
+        let Some(p) = here.iter().find(|p| p.id == id) else { return Run { who: Who::Player(id), ..Run::nowhere() } };
+        Run { who: Who::Player(id), at: Some(at.unwrap_or(p.pos)), way: p.way, eyes: false, hidden: p.quiet.then(|| p.name.clone()) }
+    }
+
     /// As nobody, from nowhere: a function that runs by itself.
     fn nowhere() -> Run {
         Run { who: Who::Player(CONSOLE), at: None, way: (std::f32::consts::PI, 0.0), eyes: false, hidden: None }

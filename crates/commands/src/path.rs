@@ -57,7 +57,8 @@ pub fn write(path: &[Into]) -> String {
     out
 }
 
-/// The name of something stored: a word, or two with a `:` between.
+/// The name of something kept (a tag, a team, an objective, what's stored):
+/// a word, or a creation's id, a `:` and one.
 pub fn is_storage(s: &str) -> bool {
     let (a, b) = s.split_once(':').unwrap_or((s, "x"));
     is_label(a) && is_label(b)

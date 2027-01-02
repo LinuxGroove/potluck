@@ -105,6 +105,10 @@ pub struct Manifest {
     /// `[uses]`, each a market code and a version (`crate::uses`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, crate::uses::UseRef>,
+    /// Its functions that run by themselves, files of commands in its
+    /// `functions/` folder: `[functions]`.
+    #[serde(skip_serializing_if = "crate::commands::functions::ByItself::is_empty")]
+    pub functions: crate::commands::functions::ByItself,
 }
 
 impl Manifest {
@@ -195,6 +199,7 @@ impl Default for Manifest {
             game: Default::default(),
             themes: vec![],
             uses: BTreeMap::new(),
+            functions: Default::default(),
             products: BTreeMap::new(),
         }
     }

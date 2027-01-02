@@ -177,8 +177,10 @@ fn those<'a>(who: &Value, run: &Run, ask: &Asked<'a>) -> Result<Vec<Found<'a>>, 
 
 /// The score of the one this is, if it has one.
 fn score_of(who: &Value, objective: &str, run: &Run, ask: &Asked) -> Result<Option<i64>, String> {
-    if !ask.marks.has_objective(objective) {
-        return Err(format!("There's no objective called {objective}."));
+    let (of, objective) = ask.whose(objective)?;
+    let marks = ask.marks.at(&of);
+    if !marks.has_objective(objective) {
+        return Err(marks::no_objective(&of, objective));
     }
     let them = match who {
         Value::Text(made_up) => marks::holder(ask, made_up)?,
@@ -194,7 +196,7 @@ fn score_of(who: &Value, objective: &str, run: &Run, ask: &Asked) -> Result<Opti
         }
         _ => held(those(who, run, ask)?[0], ask),
     };
-    Ok(ask.marks.score(&them, objective))
+    Ok(marks.score(&them, objective))
 }
 
 fn held(f: Found, ask: &Asked) -> marks::Holder {
