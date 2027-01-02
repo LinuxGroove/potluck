@@ -8674,10 +8674,11 @@ fn a_world_has_functions_and_commands_of_its_own() {
     std::fs::create_dir_all(&logs).unwrap();
     app.insert_resource(CommandLog::server(logs));
     app.world_mut().resource_mut::<crate::net::Net>().cheats = false;
-    app.update();
     let mine = own::Own { functions: cfg.functions.clone(), commands: cfg.commands.clone(), files: p.files.iter().filter(|(n, _)| own::is_file(n)).map(|(n, t)| (n.clone(), t.clone())).collect(), shared: true };
     assert_eq!(own::missing(&mine, None), None);
+    // a server says what it has before its world starts
     app.world_mut().resource_mut::<Scripts>().set_own(mine);
+    app.update();
     let score = |app: &App, who: &str| app.world().resource::<Scripts>().shared.lock().unwrap().store.marks.score(&Holder { key: who.into(), name: who.into() }, "n");
     let wait = |app: &mut App| {
         for _ in 0..6 {
@@ -8724,7 +8725,7 @@ fn a_world_has_functions_and_commands_of_its_own() {
     assert!(said.contains("2 didn't work") && said.contains("can't send players to another world"), "{said}");
     // and they go with the world
     app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
-        w.resource_scope(|w, mut lib: Mut<Library>| w.resource_scope(|w, mut herd: Mut<crate::creatures::Herd>| w.resource_scope(|w, mut net: Mut<crate::net::Net>| crate::game::start_world_without(&mut lib, &mut s, &mut herd, &mut net, &mut w.resource_mut::<crate::ui::Toasts>(), &[], &[]))));
+        w.resource_scope(|w, mut lib: Mut<Library>| w.resource_scope(|w, mut herd: Mut<crate::creatures::Herd>| w.resource_scope(|w, mut net: Mut<crate::net::Net>| crate::game::start_world(&mut lib, &mut s, &mut herd, &mut net, &mut w.resource_mut::<crate::ui::Toasts>()))));
     });
     app.update();
     assert!(!run(&mut app, "/here start").contains("Ran"));

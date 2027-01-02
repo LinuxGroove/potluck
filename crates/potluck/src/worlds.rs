@@ -1042,7 +1042,9 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         settings.spectator = false;
     }
     crate::game::start_world_without(lib, scripts, herd, net, toasts, &kept.disable, &kept.enable);
-    if !kept.story {
+    if kept.story {
+        scripts.set_own(Default::default());
+    } else {
         let own = crate::commands::own::Own { functions: kept.functions.clone(), commands: kept.commands.clone(), files: Default::default(), shared: kept.from.is_some() };
         if let Some(f) = crate::commands::own::missing(&own, dir(&kept.id).as_deref()) {
             toasts.push(format!("{} names {f}, which isn't in the world's folder.", worldcfg::FILE));

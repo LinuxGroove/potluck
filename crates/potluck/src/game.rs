@@ -3103,6 +3103,7 @@ pub struct StartKnobs(pub std::collections::BTreeMap<String, std::collections::B
 
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
     start_world_without(lib, scripts, herd, net, toasts, &[], &[]);
+    scripts.set_own(Default::default());
 }
 
 /// Starts a world's creations, but not the ones its settings turned off.
@@ -3112,7 +3113,6 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
     lib.running.clear();
     lib.world += 1;
     scripts.vms.clear();
-    scripts.set_own(Default::default());
     {
         // what creations held of players' controls and screens goes with them
         let mut sh = scripts.shared.lock().unwrap();
