@@ -56,6 +56,8 @@ pub struct Hands<'a> {
     pub beside: super::undo::Beside,
     /// The kept world this is, whose settings are kept with it.
     pub world: Option<&'a str>,
+    /// The answer to what it asked, as a number, for `store`.
+    pub value: Option<i64>,
     /// It's a server, whose settings are in its `server.toml`.
     pub server: bool,
 }
@@ -64,8 +66,15 @@ impl Hands<'_> {
     /// Does each of these in turn. It worked unless one of them didn't.
     pub fn carry(&mut self, answers: Vec<Answer>) -> Done {
         let mut done = Done::all(0);
+        self.value = None;
         for a in answers {
-            let d = self.one(a);
+            let d = match a {
+                Answer::Keep { by, to } => {
+                    done = self.keep(by, done, to);
+                    continue;
+                }
+                a => self.one(a),
+            };
             done = Done { ok: done.ok && d.ok, count: done.count + d.count };
         }
         done
@@ -287,6 +296,7 @@ impl Hands<'_> {
             Answer::Time { who, how } => {
                 let to = match how {
                     TimeHow::Query => {
+                        self.value = Some(super::ticks_of(self.clock.time) as i64);
                         self.tell(who, format!("The time is {} of {}.", super::ticks_of(self.clock.time), DAY_TICKS as u32));
                         return Done::all(0);
                     }
@@ -409,6 +419,17 @@ impl Hands<'_> {
                 self.tell(who, text);
                 Done::all(0)
             }
+            Answer::Refused { who, why } => {
+                self.tell(who, why);
+                Done::not()
+            }
+            Answer::Value(n) => {
+                self.value = Some(n);
+                Done::all(0)
+            }
+            // `carry` knows what there is to keep
+            Answer::Keep { .. } => Done::all(0),
+            Answer::Reload { by } => self.reload(by),
         }
     }
 

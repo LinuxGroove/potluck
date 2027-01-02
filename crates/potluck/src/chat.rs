@@ -410,6 +410,9 @@ pub struct Chat {
     pub names: Vec<String>,
     /// The kinds of creature here, and when to look again.
     pub kinds: Vec<String>,
+    /// The scores, teams, tags and functions here by name, where it's
+    /// hosted: an op in someone else's world types them whole.
+    pub kept: crate::commands::marks::Names,
     pub(crate) kinds_at: f64,
     pub op: bool,
     /// It's this player's own world.
@@ -473,6 +476,7 @@ impl Default for Chat {
             commands: vec![],
             doing: vec![],
             party: vec![],
+            kept: Default::default(),
             kinds: vec![],
             kinds_at: 0.0,
             staff: false,
@@ -650,7 +654,7 @@ impl Chat {
 
     /// What Tab goes by for this game's player.
     pub fn command_words(&self) -> crate::commands::Words<'_> {
-        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, maker: !self.makes.is_empty(), cheats: self.cheats, creatures: &self.kinds, everyone: false, given: None }
+        crate::commands::Words { players: &self.names, op: self.op, owner: self.owner, staff: self.staff, maker: !self.makes.is_empty(), cheats: self.cheats, creatures: &self.kinds, everyone: false, given: None, kept: &self.kept }
     }
 
     /// Keeps a line seen here.
@@ -796,6 +800,12 @@ pub fn run(
             chat.kinds = herd.bodies.values().filter(|b| chat.op || chat.staff || chat.makes.contains(&b.creation)).map(|b| potluck_commands::plain(&b.kind).replace(' ', "_")).collect();
             chat.kinds.sort();
             chat.kinds.dedup();
+            chat.kept = Default::default();
+        } else {
+            chat.functions.look(&lib, &scripts.own, &log, now);
+            chat.kept = scripts.shared.lock().unwrap().marks().names();
+            let functions = chat.functions.names();
+            chat.kept.0.insert("functions", functions);
         }
     }
     let before = chat.lines.back().map(|(l, _)| l.id);
@@ -891,7 +901,7 @@ pub fn run(
                     Ok(()) => logged(&mut chat, &log, ask, &person),
                 };
                 let by = person(pid);
-                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: Default::default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
+                let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: Default::default(), world: current.as_ref().and_then(|c| c.id.as_deref()), value: None, server: me.is_none() };
                 match said {
                     Ok((lines, refused, entry)) => {
                         let games = crate::commands::fair::about(lines.iter().flatten(), &here, &hands.voxels.arena);

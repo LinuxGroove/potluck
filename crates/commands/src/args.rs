@@ -417,15 +417,20 @@ impl Kind {
     pub(crate) fn offers(&self, typed: &str, env: &dyn Env) -> Vec<String> {
         let t = typed.trim_start().to_lowercase();
         let begins = |s: &str| s.to_lowercase().starts_with(&t);
+        let kept = |what: &str| env.kept(what).into_iter().filter(|n| begins(n)).collect::<Vec<_>>();
         match self {
             Kind::Whole { offer, .. } => offer.iter().filter(|o| begins(o)).map(|o| o.to_string()).collect(),
             Kind::Choice(all) => all.iter().filter(|(n, _)| begins(n)).map(|(n, _)| n.to_string()).collect(),
             Kind::Named { all, .. } => all.iter().filter(|n| begins(n)).map(|n| n.to_string()).collect(),
             Kind::Player | Kind::Players | Kind::Entities | Kind::Holders | Kind::Holder if t.starts_with('@') => if env.may(Gate::Maker) { crate::select::offers(typed.trim_start(), (!matches!(self, Kind::Player | Kind::Players)).then(|| env.creatures())) } else { vec![] },
+            Kind::Holders | Kind::Holder if t.starts_with('#') => kept("#"),
             Kind::Creature => env.creatures().into_iter().filter(|c| begins(c) || c.starts_with(&t.replace(' ', "_"))).collect(),
             Kind::Player | Kind::Players | Kind::Entities | Kind::Holders | Kind::Holder => env.players().into_iter().filter(|p| begins(p)).collect(),
             Kind::Item => env.items(typed),
             Kind::Block => env.blocks(typed),
+            Kind::Label(what) => kept(what),
+            Kind::Function => kept("functions"),
+            Kind::Storage => kept("stored"),
             _ => vec![],
         }
     }

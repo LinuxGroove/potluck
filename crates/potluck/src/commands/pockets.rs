@@ -251,6 +251,7 @@ impl Hands<'_> {
         let is = format!("{now} XP, level {}", xp_level(now).0);
         if how == XpHow::Query {
             self.tell(by, format!("{who} has {is}."));
+            self.value = Some(has as i64);
             return Done::all(0);
         }
         if !self.survival(to) {

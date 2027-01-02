@@ -87,7 +87,7 @@ impl Scope {
         let area = |lo: IVec3, hi: IVec3| if self.holds(lo, hi) { Ok(()) } else { Err("That isn't all inside one of your creation's areas.".to_string()) };
         match a {
             // anyone's, for themselves
-            Answer::Private(_) => Ok(()),
+            Answer::Private(_) | Answer::Value(_) | Answer::Refused { .. } => Ok(()),
             Answer::Tell { who, .. } | Answer::Own { who, .. } | Answer::Home { who } | Answer::Find { who } | Answer::Worlds { who } | Answer::Portal { who, .. } | Answer::Staff { who, .. } if *who == me => Ok(()),
             Answer::Go { who, going } if *who == me && going.by.is_none() => Ok(()),
             // and a creation's own command says itself who it's for
@@ -100,6 +100,7 @@ impl Scope {
             // only where they've been asked, whoever asked
             Answer::Marks { how: super::marks::How::Answer { .. }, .. } => Ok(()),
             // kept apart from the world's and every other creation's
+            Answer::Keep { to, .. } if to.iter().all(|k| self.made(&k.of)) => Ok(()),
             Answer::Marks { of, .. } | Answer::Data { change: super::data::Change { of, .. }, .. } if self.made(of) => Ok(()),
             Answer::Summon { name, .. } => {
                 // a name two creations have is told of when it's looked up

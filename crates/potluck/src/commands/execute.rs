@@ -74,6 +74,21 @@ pub struct Run {
     /// the way they look: nobody is sent to a place that comes from it, and
     /// nothing is asked from there, as the answer would say where they are.
     pub hidden: Option<String>,
+    /// Where what comes of its command is kept (`store`).
+    pub store: Vec<Keep>,
+}
+
+/// A score that what comes of a command goes in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keep {
+    /// Whose objective it is, as `Mark.of`.
+    pub of: String,
+    pub objective: String,
+    pub who: marks::Holder,
+    /// What it came to, and not only whether it worked.
+    pub result: bool,
+    /// An earlier one of the same line has started it: this one adds to it.
+    pub more: bool,
 }
 
 impl Run {
@@ -83,7 +98,7 @@ impl Run {
             return i.run.clone();
         }
         let own = ask.here.iter().find(|p| p.id == ask.who.id && p.id != CONSOLE);
-        Run { who: Who::Player(ask.who.id), at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None }
+        Run { who: Who::Player(ask.who.id), at: own.map(|p| p.pos), way: own.map_or((PI, 0.0), |p| p.way), eyes: false, hidden: None, store: vec![] }
     }
 
     /// Whether something can be asked or done that goes by where this is.
@@ -149,6 +164,8 @@ pub enum Step {
     /// Down to the corner of the block, along these.
     Align([bool; 3]),
     If { not: bool, test: Test },
+    /// What comes of the command goes in this score of theirs.
+    Store { result: bool, who: Value, objective: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -314,6 +331,17 @@ fn step(s: &Step, run: Run, ask: &Asked) -> Result<Vec<Run>, String> {
             }
             vec![Run { at: Some(to), ..run }]
         }
+        Step::Store { result, who, objective } => {
+            let (of, objective) = ask.whose(objective)?;
+            ask.marks.at(&of).may_set(&of, objective)?;
+            let them = match who {
+                Value::Text(made_up) => vec![marks::holder(ask, made_up)?],
+                _ => those(who, &run, ask)?.into_iter().map(|f| held(f, ask)).collect(),
+            };
+            let mut run = run;
+            run.store.extend(them.into_iter().map(|who| Keep { of: of.clone(), objective: objective.to_string(), who, result: *result, more: false }));
+            vec![run]
+        }
         Step::If { not, test } => {
             let so = match test {
                 Test::Block(x, y, z, name) => {
@@ -364,6 +392,27 @@ pub fn runs<'s>(steps: impl IntoIterator<Item = &'s Step>, ask: &Asked) -> Resul
     Ok(all)
 }
 
+/// How many a line's last test finds from each of these, for `store`: one
+/// that only says so counts as 1.
+pub fn counted(runs: Vec<Run>, last: &Step, ask: &Asked) -> Vec<(Run, Command)> {
+    let count = |r: &Run| match last {
+        Step::If { not: false, test: Test::Entity(who) } => {
+            if matches!(who, Value::Select(s) if s.needs_place()) {
+                r.asks_from_here()?;
+            }
+            those(who, r, ask).map(|found| found.len())
+        }
+        _ => match step(last, r.clone(), ask)?.len() {
+            0 => Err(NOT_SO.to_string()),
+            n => Ok(n),
+        },
+    };
+    runs.into_iter().map(|r| match count(&r) {
+        Ok(n) => (r, Command::Passed(n)),
+        Err(why) => (r, Command::Nothing(why)),
+    }).collect()
+}
+
 fn too_many() -> String {
     format!("That's more than {MAX_RUNS} at once: narrow it down with a filter or limit.")
 }
@@ -374,13 +423,18 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
     let mut out: Vec<(Run, Command)> = vec![];
     let mut about: Vec<u32> = vec![];
     let mut why = None;
-    'runs: for r in runs {
+    'runs: for mut r in runs {
         // each selector in turn is asked who it finds
         let mut lines = vec![args.clone()];
         while let Some((label, s)) = lines.first().and_then(|a| a.selector()) {
             match find(s, &r, ask) {
                 Ok(found) if out.len() + lines.len() * found.len() > MAX_RUNS => return Err(too_many()),
                 Ok(found) => lines = lines.iter().flat_map(|a| found.iter().map(|p| a.with(label, &name_of(p.who())))).collect(),
+                // that's 0 where somebody's counting
+                Err(e) if !r.store.is_empty() => {
+                    out.push((r, Command::Nothing(e)));
+                    continue 'runs;
+                }
                 Err(e) => {
                     why = why.or(Some(e));
                     continue 'runs;
@@ -397,8 +451,12 @@ pub fn spread(runs: Vec<Run>, args: &Args, run: super::Does, ask: &Asked) -> Res
         for a in &lines {
             match acted(run(a), &r, ask) {
                 Ok(c) => out.push((r.clone(), c)),
-                Err(e) => why = why.or(Some(e)),
+                Err(e) => {
+                    why = why.or(Some(e));
+                    continue;
+                }
             }
+            r.store.iter_mut().for_each(|k| k.more = true);
         }
     }
     if out.is_empty() { Err(why.unwrap_or_else(|| NOBODY.into())) } else { Ok((out, about)) }
@@ -495,7 +553,9 @@ fn acted(cmd: Command, run: &Run, ask: &Asked) -> Result<Command, String> {
         | Command::Log(_)
         | Command::Help
         | Command::HelpOf(_)
+        | Command::Reload
         | Command::Step(_)
+        | Command::Nothing(_)
         | Command::Passed(_)) => same,
     })
 }

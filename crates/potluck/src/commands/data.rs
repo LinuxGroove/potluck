@@ -265,7 +265,7 @@ pub fn short(v: &str, most: usize) -> String {
 }
 
 /// What `/data` comes to: words for whoever asked, or a change to make.
-pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> Result<Result<Change, String>, String> {
+pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> Result<Result<Change, (String, i64)>, String> {
     let read = |p: &str| path::read(p).ok_or_else(|| "That isn't a path.".to_string());
     let within = |name: &str, p: &[Into]| if p.is_empty() { name.to_string() } else { format!("{name}'s {}", path::write(p)) };
     let find = |on: &On, p: &str| -> Result<(Json, String), String> {
@@ -300,11 +300,20 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
             let (own, scope) = (ask.scope().is_none() || ask.inside.is_some(), ask.scope());
             let made = ask.marks.creations().filter(|(c, _)| scope.is_none_or(|s| s.made(c))).flat_map(|(c, m)| m.stored().map(move |n| format!("{c}:{n}")));
             let names: Vec<String> = ask.marks.stored().filter(|_| own).map(str::to_string).chain(made).collect();
-            return Ok(Err(if names.is_empty() { "Nothing's stored.".into() } else { format!("Stored: {}.", short(&names.join(", "), SHOWN)) }));
+            return Ok(Err((if names.is_empty() { "Nothing's stored.".into() } else { format!("Stored: {}.", short(&names.join(", "), SHOWN)) }, names.len() as i64)));
         }
         Ask::Get(on, p) => {
             let (v, name) = find(&on, &p)?;
-            return Ok(Err(format!("{name}: {}", short(&v.to_string(), SHOWN))));
+            // as a number: how long it is, where it isn't one
+            let n = match &v {
+                Json::Number(n) => n.as_i64().unwrap_or_else(|| n.as_f64().unwrap_or(0.0).floor() as i64),
+                Json::Bool(b) => *b as i64,
+                Json::String(s) => s.chars().count() as i64,
+                Json::Array(a) => a.len() as i64,
+                Json::Object(o) => o.len() as i64,
+                Json::Null => 0,
+            };
+            return Ok(Err((format!("{name}: {}", short(&v.to_string(), SHOWN)), n)));
         }
         Ask::Remove(on, p) => {
             let (of, key, name, path) = to(&on, &p)?;
