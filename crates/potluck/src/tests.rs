@@ -18446,6 +18446,108 @@ fn younger_players_write_privately_only_with_friends() {
     assert_eq!(ask(2, "/r hi").unwrap_err(), "Only Cy's friends can write to them.");
 }
 
+/// A phone number or an address reaches nobody, in any kind of line, for any
+/// player and with the filter off: a grown-up's is starred out and a younger
+/// player's stays with them.
+#[test]
+fn nobody_sends_a_phone_number_or_an_address() {
+    use crate::chat::{Chat, Place, Say, Speaker};
+    use crate::commands::{host, Answer, Asked, Player};
+    let at = |id: u32, name: &str| Player { id, name: name.into(), ..Default::default() };
+    let here = [Player { op: true, ..at(1, "Ken") }, at(2, "Ada"), Player { young: true, friends: vec![2], ..at(3, "Cy") }];
+    let mut chat = Chat::default();
+    chat.unfiltered = true;
+    for (i, private) in ["call 555-123-4567", "I'm at 12 Oak Street", "ada@example.com"].into_iter().enumerate() {
+        let now = i as f64 * 100.0;
+        let line = chat.hear(Speaker { id: 2, name: "Ada", young: false }, Say { text: private.into(), place: Some(Place { name: private.into(), at: [1, 2, 3] }) }, true, now).unwrap();
+        assert!(line.text.contains("***") && line.plain.is_none(), "{line:?}");
+        assert!(!crate::chat::contact::has(&chat.read(&line).words()), "{line:?}");
+        assert_eq!(chat.hear(Speaker { id: 3, name: "Cy", young: true }, Say { text: private.into(), place: None }, true, now).unwrap_err(), crate::chat::NOT_SENT);
+        let mut ask = |id: u32, text: String| {
+            let p = here.iter().find(|p| p.id == id).unwrap();
+            host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text: &text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, note: &|_| None, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: now + 50.0, inside: None, made: &crate::commands::made::NONE })
+        };
+        let got = ask(2, format!("/msg Cy {private}")).unwrap();
+        let [Answer::Private(l)] = got.as_slice() else { panic!("{got:?}") };
+        assert!(l.text.contains("***") && l.plain.is_none(), "friends too: {l:?}");
+        assert_eq!(ask(3, format!("/msg Ada {private}")).unwrap_err(), crate::chat::NOT_SENT);
+        let key = ["4567", "Oak", "example"][i];
+        for how in ["/say", "/tellraw Ada", "/title Ada"] {
+            let got = format!("{:?}", ask(1, format!("{how} {private}")).unwrap());
+            assert!(got.contains("***") && !got.contains(key), "{how}: {got}");
+        }
+    }
+    // swearing and a number: whoever turned the filter off sees the one
+    let line = chat.hear(Speaker { id: 2, name: "Ada", young: false }, Say { text: "oh shit 555-123-4567".into(), place: None }, true, 900.0).unwrap();
+    assert_eq!((line.text.as_str(), chat.read(&line).text.as_str()), ("oh **** ************", "oh shit ************"));
+    // and from a changed host
+    let line = crate::chat::Line { text: "555-123-4567".into(), plain: None, ..line };
+    assert_eq!(chat.read(&line).text, "************");
+    // a sign's lines, one that runs on too
+    let sign = |l: &[&str]| crate::holders::without_contacts(&l.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+    assert_eq!(sign(&["Ken's shop", "12 Oak", "Street", "come in"]), ["Ken's shop", "** ***", "******", "come in"]);
+    assert_eq!(sign(&["", "caf\u{e9} 24", "open"]), ["", "caf\u{e9} 24", "open"]);
+}
+
+/// A server's log has quick lines alone of a younger player's, and never a
+/// phone number.
+#[test]
+fn a_servers_log_leaves_out_what_younger_players_type() {
+    use crate::chat::{Chat, Line, Say, Speaker};
+    home();
+    let path = crate::settings::data_dir().join("log-of-everyone.jsonl");
+    let _ = std::fs::remove_file(&path);
+    let mut chat = Chat::default();
+    chat.log = Some(path.clone());
+    for (i, (young, text)) in [(true, "come see my farm"), (true, crate::chat::QUICK[0]), (false, "call 555-123-4567")].into_iter().enumerate() {
+        let who = Speaker { id: 2 + young as u32, name: if young { "Cy" } else { "Ada" }, young };
+        if let Ok(l) = chat.hear(who, Say { text: text.into(), place: None }, true, i as f64) {
+            chat.keep(l, i as f64);
+        }
+    }
+    let kept: Vec<Line> = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(kept.iter().map(|l| (l.name.as_str(), l.young, l.text.as_str())).collect::<Vec<_>>(), [("Cy", true, crate::chat::QUICK[0]), ("Ada", false, "call ************")]);
+}
+
+/// Who may send someone private messages is theirs to choose, and for a
+/// younger player it's friends whatever a setting says.
+#[test]
+fn players_choose_who_sends_them_private_messages() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{host, Asked, Player};
+    use crate::settings::{Inbox, Settings};
+    let at = |id: u32, name: &str| Player { id, name: name.into(), ..Default::default() };
+    let here = [
+        Player { op: true, staff: true, ..at(1, "Ken") },
+        at(2, "Ada"),
+        Player { inbox: Inbox::Friends, friends: vec![2], ..at(3, "Bo") },
+        Player { inbox: Inbox::Party, friends: vec![2], ..at(4, "Fen") },
+        Player { inbox: Inbox::Anyone, young: true, friends: vec![2], ..at(5, "Cy") },
+    ];
+    let mut chat = Chat::default();
+    let mut ask = |id: u32, to: &str| {
+        let p = here.iter().find(|p| p.id == id).unwrap();
+        host(&mut chat, Asked { who: Speaker { id, name: &p.name, young: p.young }, text: &format!("/msg {to} hi"), here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, note: &|_| None, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: id as f64 * 100.0, inside: None, made: &crate::commands::made::NONE }).map(|_| ())
+    };
+    for to in ["Bo", "Fen", "Cy"] {
+        assert_eq!(ask(2, to), Ok(()), "{to}");
+    }
+    assert_eq!(ask(1, "Ada"), Ok(()));
+    assert_eq!(ask(1, "Bo").unwrap_err(), "Only Bo's friends can write to them.");
+    assert_eq!(ask(1, "Fen").unwrap_err(), "Fen gets private messages only from their party.");
+    assert_eq!(ask(1, "Cy").unwrap_err(), "Only Cy's friends can write to them.");
+    let mut s = Settings { young: true, inbox: Inbox::Anyone, ..Default::default() };
+    assert_eq!(s.inbox(), Inbox::Friends);
+    assert!(!s.quick_lines_only(), "they type from the start");
+    s.young = false;
+    assert_eq!(s.inbox(), Inbox::Anyone);
+    #[derive(serde::Deserialize)]
+    struct Kept {
+        inbox: Inbox,
+    }
+    assert_eq!(toml::from_str::<Kept>("inbox = \"close\"").unwrap().inbox, Inbox::Friends, "a choice from a newer game is the careful one");
+}
+
 /// Every command there is, typed by a younger player with every power: their
 /// words reach nobody else, but a friend's private line. A new command has
 /// to say here how it's typed.
@@ -18576,4 +18678,76 @@ fn a_younger_players_game_says_which_players_here_are_friends() {
     until(&mut app, &mut cy, "chat again", &|a, _| friends_of_cy(a).is_some_and(|f| f.len() == 1));
     cy.world_mut().resource_mut::<crate::ui::Focus>().live.friends.clear();
     until(&mut app, &mut cy, "unfriended", &|a, _| friends_of_cy(a) == Some(vec![]));
+}
+
+/// The same for a grown-up who picks: their game tells the host who they take
+/// private messages from, and then which players here those are.
+#[test]
+fn a_game_tells_the_host_who_may_write() {
+    use crate::hosting::{now, Rules};
+    use crate::net::{self, Msg, Net};
+    use crate::settings::{Inbox, Settings};
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    home();
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let here = "world.example.org";
+    let pass = |handle: &str| {
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let text = serde_json::json!({ "handle": handle, "name": handle, "aud": here, "exp": now() + 300 }).to_string();
+        format!("{}.{}", b64.encode(&text), b64.encode(key.sign(text.as_bytes()).to_bytes()))
+    };
+    let rules = Rules { max_players: 8, address: here.into(), market_key: Some(base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes())), ..Default::default() };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules }).unwrap();
+    let mut bo = App::new();
+    bo.add_plugins(MinimalPlugins);
+    crate::sim(&mut bo, crate::SEED);
+    bo.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<crate::waypoints::Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
+    bo.insert_resource(Settings { name: "Bo".into(), age_asked: true, has_friends: true, inbox: Inbox::Friends, ..Default::default() });
+    {
+        let mut f = bo.world_mut().resource_mut::<crate::ui::Focus>();
+        f.live.seen = 1;
+        f.live.friends = vec![crate::party::Friend { handle: "ada".into(), ..Default::default() }];
+        f.live.party = Some(crate::party::Party { members: vec![crate::party::Person { handle: "fen".into(), ..Default::default() }], ..Default::default() });
+    }
+    bo.update();
+    bo.world_mut().resource_mut::<Net>().join(&format!("127.0.0.1:{port}"), "Bo", Some(pass("bo")), false).unwrap();
+    let mut lines = vec![];
+    for handle in ["Ada", "Fen"] {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: handle.into(), protocol: net::PROTOCOL, pass: Some(pass(handle)), young: false, skin: None, ai: None, world: String::new(), ticket: None, base: crate::creations::base_print().into() })).unwrap();
+        lines.push((to, rx));
+    }
+    let taken = |app: &App| -> Option<(Inbox, Vec<String>)> {
+        let net = app.world().resource::<Net>();
+        let p = net.remote_players().into_iter().find(|p| p.name == "bo")?;
+        Some((p.inbox, p.friends.iter().filter_map(|id| net.handle_of(*id)).collect()))
+    };
+    let until = |app: &mut App, bo: &mut App, what: (Inbox, &[&str])| {
+        let t = Instant::now();
+        while !taken(app).is_some_and(|(i, who)| i == what.0 && who.iter().map(|w| w.to_lowercase()).eq(what.1.iter().map(|w| w.to_string()))) {
+            assert!(t.elapsed() < Duration::from_secs(20), "never {what:?}: {:?}", taken(app));
+            app.update();
+            bo.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    until(&mut app, &mut bo, (Inbox::Friends, &["ada"]));
+    for (choice, who) in [(Inbox::Party, &["fen"] as &[&str]), (Inbox::Anyone, &[]), (Inbox::Friends, &["ada"])] {
+        bo.world_mut().resource_mut::<Settings>().inbox = choice;
+        until(&mut app, &mut bo, (choice, who));
+    }
+    // a host that sends one on anyway: this game drops it
+    let fen = app.world().resource::<Net>().remote_players().into_iter().find(|p| p.name.eq_ignore_ascii_case("fen")).unwrap().id;
+    let me = bo.world().resource::<Net>().my_id;
+    let line = crate::chat::Line { id: 1, name: "fen".into(), from: crate::chat::Source::Player(fen), text: "hi".into(), place: None, young: false, to: Some(crate::chat::To { id: me, name: "bo".into() }), plain: None, at: 0 };
+    assert!(!line.from_allowed(me, &bo.world().resource::<Net>().pals.here));
+    assert!(crate::chat::Line { to: None, ..line }.from_allowed(me, &bo.world().resource::<Net>().pals.here), "what's for everyone shows");
 }

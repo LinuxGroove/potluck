@@ -1,9 +1,11 @@
-//! Which players here are a younger player's friends, so that their private
-//! messages (`/msg`) go only between them. Friends are kept by the market,
-//! and only the younger player's own game knows theirs; the host, who sends
+//! Which players here someone takes private messages (`/msg`) from, when it
+//! isn't anyone: their friends, or whoever is in their party, as they chose
+//! on Social's Privacy page (`Settings::inbox`). A younger player's are always
+//! their friends' alone, and go only to them too. Friends and parties are kept by the market,
+//! and only the player's own game knows theirs; the host, who sends
 //! private lines on, knows only market handles. So the host tells that game a
 //! print of each handle here (`Msg::Near`), the game finds the ones its
-//! friends' handles give, and answers with their ids (`Msg::Friends`).
+//! friends' (or party's) handles give, and answers with their ids (`Msg::Friends`).
 //! The host never sees who else they're friends with, and the game isn't told
 //! strangers' handles. A changed game could still try handles it knows of
 //! against the prints, but only while it's here: each connection's prints
@@ -19,7 +21,7 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 
 use crate::net::{Net, Role};
-use crate::settings::Settings;
+use crate::settings::{Inbox, Settings};
 use crate::share::{ShareJobs, Who};
 use crate::ui::Focus;
 
@@ -35,10 +37,13 @@ pub struct Pals {
     pub near: Vec<(u32, String)>,
     /// What salts those prints.
     pub salt: String,
-    /// Which players here are friends, when this player is younger.
+    /// Which players here this one takes private messages from, when it
+    /// isn't anyone.
     pub here: HashSet<u32>,
     /// What the host was last told, and about whom.
     told: Option<(Vec<(u32, String)>, HashSet<u32>)>,
+    /// Who it was told this player takes them from (an adult's choice).
+    inbox: Inbox,
 }
 
 /// What a handle looks like to the game with this salt.
@@ -53,6 +58,11 @@ fn friends(focus: &Focus) -> Vec<&str> {
         return focus.live.friends.iter().map(|f| f.handle.as_str()).collect();
     }
     focus.friends.iter().flat_map(|p| &p.friends).map(|f| f.handle.as_str()).collect()
+}
+
+/// The handles of whoever else is in this player's party.
+fn party(focus: &Focus) -> Vec<&str> {
+    focus.live.party.iter().flat_map(|p| &p.members).map(|m| m.handle.as_str()).collect()
 }
 
 /// Keeps `Net::pals` and the host's word on it up to date.
@@ -70,16 +80,22 @@ pub fn tick(time: Res<Time>, mut wait: Local<f32>, mut asked: Local<bool>, mut n
     }
     net.ask_friends(focus.as_ref().and_then(|f| f.account.as_ref()).map(|a| a.handle.as_str()).filter(|h| !h.is_empty()));
     let (Some(focus), Some(settings)) = (focus, settings) else { return };
-    if !settings.young || !settings.chat {
+    let inbox = settings.inbox();
+    if !settings.young && net.pals.inbox != inbox && matches!(&net.role, Role::Client(c) if c.welcomed) {
+        net.tell_inbox(inbox);
+        net.pals.inbox = inbox;
+        net.pals.told = None;
+    }
+    if inbox == Inbox::Anyone || !settings.chat {
         net.pals.here.clear();
     } else {
         // a game that has never heard of any friends asks once a world:
         // someone may have said yes since
-        if let Some(shares) = shares.filter(|_| !*asked && settings.age_asked && !settings.has_friends && focus.friends.is_none() && !settings.market.is_empty()) {
+        if let Some(shares) = shares.filter(|_| inbox == Inbox::Friends && !*asked && settings.age_asked && !settings.has_friends && focus.friends.is_none() && !settings.market.is_empty()) {
             *asked = true;
             shares.friends(&Who::of(&settings));
         }
-        let mine = friends(&focus);
+        let mine = if inbox == Inbox::Party { party(&focus) } else { friends(&focus) };
         net.pals.here = match &net.role {
             Role::Host(_) => net.signed_in().into_iter().filter(|(_, h)| mine.iter().any(|m| m.eq_ignore_ascii_case(h))).map(|(id, _)| id).collect(),
             _ => {
@@ -88,7 +104,7 @@ pub fn tick(time: Res<Time>, mut wait: Local<f32>, mut asked: Local<bool>, mut n
             }
         };
     }
-    if matches!(net.role, Role::Client(_)) && settings.young {
+    if matches!(net.role, Role::Client(_)) && inbox != Inbox::Anyone {
         let now = (net.pals.near.clone(), net.pals.here.clone());
         if !now.0.is_empty() && net.pals.told.as_ref() != Some(&now) {
             net.tell_friends(now.1.iter().copied().collect());

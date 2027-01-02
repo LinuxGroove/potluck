@@ -191,6 +191,9 @@ pub enum Ask {
     Let(String, bool),
     /// The next answer to one of the privacy questions.
     Privacy(&'static str),
+    /// The next choice of who may send this player private messages, which
+    /// their own game and the world's host keep to, not the market.
+    Inbox,
     /// The party's trip: now, or without this player.
     Go,
     Stay,
@@ -339,7 +342,10 @@ pub fn tick(
         if focus.live.with_others().is_none() {
             chat.note("Party", "You're not in a party: start one under Social.", now);
         } else {
-            shares.party(&Who::of(&settings), Do::Say { text });
+            match say(&settings, &text) {
+                Ok(text) => shares.party(&Who::of(&settings), Do::Say { text }),
+                Err(why) => toasts.push(why),
+            }
         }
     }
     // a Potluck developer's powers need the market's word first
@@ -442,6 +448,20 @@ pub fn tick(
     }
 }
 
+/// A line for the party as it's sent: with no phone number or address in it,
+/// or why a younger player's stays here. The market looks again.
+fn say(settings: &Settings, text: &str) -> Result<String, &'static str> {
+    use crate::chat::{contact, flagged, tidy, NOT_SENT, QUICK, QUICK_ONLY};
+    let text = tidy(text);
+    if settings.quick_lines_only() && !QUICK.contains(&text.as_str()) {
+        return Err(QUICK_ONLY);
+    }
+    if settings.young && flagged(&text) {
+        return Err(NOT_SENT);
+    }
+    Ok(contact::mask(&text))
+}
+
 /// What's new to say out loud.
 fn news(line: &mut Line, was: &View, v: &View, toasts: &mut Toasts, chat: &mut Chat, settings: &Settings, now: f64) {
     for i in v.invites.iter().filter(|i| !was.invites.iter().any(|w| w.from == i.from)) {
@@ -517,12 +537,22 @@ pub fn acts(
             Act::Social(ask) => match ask {
                 Ask::Do(what) => {
                     focus.status.clear();
-                    if let Do::Say { text } = &what {
-                        focus.fields.remove("partysay");
-                        if text.trim().is_empty() {
-                            continue;
+                    let what = match what {
+                        Do::Say { text } => {
+                            focus.fields.remove("partysay");
+                            if text.trim().is_empty() {
+                                continue;
+                            }
+                            match say(&settings, &text) {
+                                Ok(text) => Do::Say { text },
+                                Err(why) => {
+                                    focus.status = why.into();
+                                    continue;
+                                }
+                            }
                         }
-                    }
+                        what => what,
+                    };
                     shares.party(&who, what);
                 }
                 Ask::Close(h, on) => shares.friend_mark(&who, "close", &h, on),
@@ -549,6 +579,12 @@ pub fn acts(
                     };
                     turn(p, key);
                     shares.privacy(&who, Some(p.clone()));
+                }
+                Ask::Inbox => {
+                    if !settings.young {
+                        settings.inbox = settings.inbox.next();
+                        settings.save();
+                    }
                 }
                 Ask::Go => {
                     if let Some(l) = line.leaving.as_mut() {
@@ -695,7 +731,7 @@ pub fn page(focus: &Focus, settings: &Settings, info: &WorldInfo) -> Vec<Item> {
         for l in p.lines.iter().rev().take(3).rev() {
             v.push(note(format!("{}: {}", l.name, crate::chat::hide(&l.text, settings))));
         }
-        if p.young {
+        if settings.quick_lines_only() {
             for q in crate::chat::QUICK.iter().take(4) {
                 v.push(Item { label: q.to_string(), kind: Kind::Chip(Act::Social(Ask::Do(Do::Say { text: q.to_string() }))) });
             }
@@ -807,9 +843,19 @@ fn yes(label: &str, on: bool, a: Ask) -> Item {
     Item { label: label.into(), kind: Kind::Choice { act: Act::Social(a), value: if on { "Yes" } else { "No" }.into(), colour: None } }
 }
 
+/// Who may send this player private messages, here and in Settings.
+pub fn inbox(settings: &Settings) -> Item {
+    Item { label: "Who can send you private messages".into(), kind: Kind::Choice { act: Act::Social(Ask::Inbox), value: settings.inbox.says().into(), colour: None } }
+}
+
 /// The privacy page.
 pub fn privacy_page(focus: &Focus, settings: &Settings) -> Vec<Item> {
     let mut v = vec![];
+    if settings.young {
+        v.push(note("Only your friends can send you private messages."));
+    } else {
+        v.push(inbox(settings));
+    }
     match &focus.privacy {
         None => v.push(note("Asking the market...")),
         Some(p) => {
@@ -904,6 +950,30 @@ mod tests {
         assert!(!corner_text(&v, true).contains("Kestrel"));
         assert_eq!(serde_json::to_value(Do::Stay { on: true }).unwrap(), serde_json::json!({ "do": "stay", "on": true }));
         assert_eq!(serde_json::to_value(Do::Leave).unwrap(), serde_json::json!({ "do": "leave" }));
+    }
+
+    /// Everyone types to their party, and nobody's phone number goes along.
+    #[test]
+    fn a_partys_lines_are_typed_and_looked_at_first() {
+        use crate::chat::{NOT_SENT, QUICK, QUICK_ONLY};
+        let grown = Settings::default();
+        let mut kid = Settings { young: true, ..default() };
+        for s in [&grown, &kid] {
+            assert_eq!(say(s, " meet by the well "), Ok("meet by the well".into()));
+        }
+        assert_eq!(say(&grown, "ring 555-123-4567"), Ok("ring ************".into()));
+        for bad in ["ring 555-123-4567", "oh shit", "I live at 12 Oak Street", "add me on discord"] {
+            assert_eq!(say(&kid, bad), Err(NOT_SENT), "{bad}");
+        }
+        let mut focus = Focus::default();
+        focus.live = sample();
+        focus.live.party.as_mut().unwrap().young = true;
+        let types = |focus: &Focus, s: &Settings| page(focus, s, &WorldInfo::default()).iter().any(|i| matches!(&i.kind, Kind::Field { key, .. } if key == "partysay"));
+        assert!(types(&focus, &grown) && types(&focus, &kid));
+        kid.young_quick_lines = true;
+        assert!(!types(&focus, &kid), "a parent can keep them to quick lines");
+        assert_eq!(say(&kid, "hello there"), Err(QUICK_ONLY));
+        assert!(say(&kid, QUICK[0]).is_ok());
     }
 
     #[test]

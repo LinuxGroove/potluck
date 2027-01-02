@@ -394,7 +394,7 @@ Four tiers, all shown as a badge on the tile:
 * One party at a time. It ends when one person is left, or 10 minutes after everyone has gone offline. Nothing about it is kept.
 * **Between games it stays together:** after a round, Play again keeps the party's seats, and a small party list shows in the corner. Games can move that list but not remove it.
 * **Party chat** goes only to the party, through the same filter as other chat.
-* **Under 13:** in a party only when every member is a friend their parent approved, with quick lines only, and only into all-ages games. An invite that would break this isn't offered.
+* **Under 13:** in a party only when every member is a friend their parent approved, and only into all-ages games. Its chat is typed freely since 2027-01-02 (Kaden), looked at by the word list, and with no phone number or address in it. An invite that would break this isn't offered.
 * **Blocks:** you're told before joining if someone you blocked is in it.
 * **Invites** go through the shared limiter (section 6).
 * **On a pad:** Party is the first tab of Social, one press from Pause, and Invite is on every friend's line.

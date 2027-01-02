@@ -125,6 +125,22 @@ pub fn tidy(lines: &[String]) -> Vec<String> {
     v
 }
 
+/// A sign's lines with phone numbers and addresses starred out, also where
+/// one goes on from line to line.
+pub fn without_contacts(lines: &[String]) -> Vec<String> {
+    use potluck_catalog::contact::mask;
+    // starring keeps every letter's place
+    let mut whole = mask(&lines.join(" ")).chars().collect::<Vec<_>>().into_iter();
+    lines
+        .iter()
+        .map(|l| {
+            let at: String = whole.by_ref().take(l.chars().count()).collect();
+            whole.next();
+            mask(&at)
+        })
+        .collect()
+}
+
 /// Writes on the sign at `at` (lines already tidied and checked by the
 /// host); false if it isn't a sign.
 pub fn write(voxels: &mut Voxels, at: IVec3, lines: Vec<String>) -> bool {
