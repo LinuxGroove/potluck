@@ -17769,7 +17769,7 @@ fn the_host_refuses_every_ops_command_to_everyone_else() {
 fn a_creations_maker_has_these_commands_and_no_more() {
     let mut has: Vec<&str> = crate::commands::list().into_iter().filter(|c| c.maker).map(|c| c.name).collect();
     has.sort();
-    assert_eq!(has, ["clear", "clone", "fill", "function", "give", "kill", "playsound", "schedule", "setblock", "summon", "tellraw", "title", "undo"]);
+    assert_eq!(has, ["clear", "clone", "data", "fill", "function", "give", "kill", "playsound", "schedule", "scoreboard", "setblock", "summon", "tag", "team", "tellraw", "title", "undo"]);
 }
 
 /// A creation's maker, by the market's word, may bring, take away and give
@@ -17916,11 +17916,14 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     until(&mut app, &ada, "bo's elsewhere", toast("isn't in one of your creation's areas"));
     // no faster than anyone may
     // in the game's own time, which a busy machine lets pass more slowly
-    let t = app.world().resource::<Time>().elapsed_secs_f64();
-    while app.world().resource::<Time>().elapsed_secs_f64() < t + 10.1 {
-        app.update();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let rest = |app: &mut App| {
+        let t = app.world().resource::<Time>().elapsed_secs_f64();
+        while app.world().resource::<Time>().elapsed_secs_f64() < t + 10.1 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    rest(&mut app);
     for line in ["/time set noon", "/op ada", "/gamemode creative bo", "/tp bo 1 80 1", "/log", "/kick bo", "/say hi", "/execute as @a run fly"] {
         says(&ada, line);
         until(&mut app, &ada, line, toast("Only"));
@@ -17943,6 +17946,46 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     }
     says(&ada, "/function list");
     until(&mut app, &ada, "theirs alone", toast("Functions: woolly:go."));
+    rest(&mut app);
+    // what commands keep: two creations here are theirs, so each name says whose
+    {
+        use crate::commands::marks::{Mark, What};
+        let sh = app.world().resource::<Scripts>().shared.clone();
+        let mut sh = sh.lock().unwrap();
+        for (what, who, now) in [(What::Objective("gold".into()), "", ""), (What::Score("gold".into()), "p:ada", "7"), (What::Tag("vip".into()), "p:ada", ""), (What::Data("note".into()), "p:ada", "\"secret\""), (What::Open("gold".into()), "p:ada", "")] {
+            sh.put_mark(Mark { of: String::new(), what, who: who.into(), name: String::new(), was: None, now: Some(now.into()) }).unwrap();
+        }
+    }
+    for (line, says_so) in [
+        ("/scoreboard objectives add sheep", "yours are written creation:name"),
+        ("/scoreboard objectives add duck:sheep", "isn't your creation's"),
+        ("/scoreboard players set ada gold 9", "yours are written creation:name"),
+        ("/scoreboard players list ada", "More than one creation here is yours"),
+        ("/tag ada list", "More than one creation here is yours"),
+        ("/data merge entity ada {\"note\": 1}", "More than one creation here is yours"),
+        ("/scoreboard objectives add woolly:sheep", "Made the objective sheep"),
+        ("/scoreboard players set ada woolly:sheep 3", "ada's sheep is 3"),
+        ("/scoreboard players set bo woolly:sheep 3", "isn't in one of the creation's areas"),
+        ("/tag @e[type=!player,limit=1] add woolly:seen", "Tagged the Woolly"),
+        ("/data merge storage woolly:round {\"open\": true}", "ound"),
+        ("/data get storage woolly:round open", "true"),
+        ("/data get storage note", "yours are written creation:name"),
+        ("/data get block 199 101 201", "isn't inside one of the creation's areas"),
+    ] {
+        says(&ada, line);
+        until(&mut app, &ada, line, toast(says_so));
+    }
+    rest(&mut app);
+    // nothing of the world's is read on the way, but they answer it like anyone
+    says(&ada, "/data get entity ada");
+    let seen = until(&mut app, &ada, "what's said of them", toast("\"name\""));
+    assert!(!seen.contains("secret") && !seen.contains("vip") && !seen.contains("gold"), "{seen}");
+    says(&ada, "/give @a[tag=vip] Dispenser");
+    until(&mut app, &ada, "nor by a selector", toast("obody"));
+    says(&ada, "/trigger gold");
+    until(&mut app, &ada, "an answer", toast("Answered"));
+    says(&bo, "/scoreboard objectives add bo");
+    until(&mut app, &bo, "bo made nothing here", toast("Only ops"));
     // the log says how they came by it
     let log = app.world().resource::<crate::cmdlog::CommandLog>().clone();
     let found = log.look(crate::cmdlog::Find { command: Some("fill".into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines();
@@ -17951,6 +17994,20 @@ fn a_creations_maker_has_commands_for_whats_theirs_alone() {
     // a creation that stops running here isn't theirs here any more
     app.world_mut().resource_mut::<Library>().running.retain(|id| id != "storage");
     assert_eq!(until(&mut app, &ada, "only the Woolly now", makes), ["woolly"]);
+    rest(&mut app);
+    // one creation: a bare name is its own, never the world's
+    for (line, says_so) in [("/scoreboard objectives add gold", "Made the objective gold"), ("/scoreboard players set ada gold 2", "ada's gold is 2"), ("/scoreboard objectives list", "Objectives: gold, sheep."), ("/scoreboard objectives setdisplay sidebar gold", "Everyone in woolly's areas"), ("/team add flock red", "Made team flock"), ("/tag ada list", "ada's tags: none"), ("/data merge entity ada {\"fed\": 2}", "ada")] {
+        says(&ada, line);
+        until(&mut app, &ada, line, toast(says_so));
+    }
+    rest(&mut app);
+    {
+        use crate::commands::marks::Holder;
+        let all = app.world().resource::<Scripts>().shared.lock().unwrap().marks();
+        let who = Holder { key: "p:ada".into(), name: String::new() };
+        assert_eq!((all.score(&who, "gold"), all.at("woolly").score(&who, "gold")), (Some(8), Some(2)), "theirs, and the world's as it was but for the trigger");
+        assert!(all.data("p:ada").unwrap().get("fed").is_none() && all.at("woolly").data("p:ada").unwrap()["fed"] == 2);
+    }
     says(&ada, "/give ada Dispenser");
     until(&mut app, &ada, "not theirs now", toast("isn't your creation's"));
     // where another creation has a Woolly too, a bare name isn't theirs to

@@ -276,7 +276,6 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
     };
     // where a change goes: only what's kept here for it
     let to = |on: &On, p: &str| -> Result<(String, String, String, Vec<Into>), String> {
-        let home = ask.marks.home.clone();
         let p = read(p)?;
         match on {
             On::Storage(name) => {
@@ -286,8 +285,8 @@ pub fn decide(asked: Ask, run: &Run, ask: &Asked, chat: &crate::chat::Chat) -> R
             On::One(name) => {
                 let them = super::marks::holder(ask, name)?;
                 match p.split_first() {
-                    Some((Into::Key(k), rest)) if k == "data" => Ok((home, them.key, them.name, rest.to_vec())),
-                    None => Ok((home, them.key, them.name, p)),
+                    Some((Into::Key(k), rest)) if k == "data" => Ok((ask.home()?, them.key, them.name, rest.to_vec())),
+                    None => Ok((ask.home()?, them.key, them.name, p)),
                     _ => Err("That's the game's own to say: only what's under data can be changed, like data.quest.".into()),
                 }
             }

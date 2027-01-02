@@ -226,6 +226,16 @@ impl Marks {
         self.made.iter().map(|(c, m)| (c.as_str(), m))
     }
 
+    /// What these creations keep and nothing else, as the one's own where
+    /// there's just one.
+    pub fn only(&self, creations: &[String]) -> Marks {
+        if let [one] = creations {
+            return if self.keeps(one) { self.at(one).clone() } else { Marks::new(one, self.run) };
+        }
+        let made = self.made.iter().filter(|(c, _)| creations.contains(c)).map(|(c, m)| (c.clone(), m.clone())).collect();
+        Marks { run: self.run, made, ..Marks::default() }
+    }
+
     /// What this creation keeps ("" is these themselves).
     pub fn at(&self, creation: &str) -> &Marks {
         if creation.is_empty() || creation == self.home { self } else { self.made.get(creation).unwrap_or(&NONE) }
@@ -806,6 +816,14 @@ impl crate::script::GameShared {
 }
 
 impl Asked<'_> {
+    /// Whose it is where a command names nothing that's kept.
+    pub fn home(&self) -> Result<String, String> {
+        if self.marks.home.is_empty() && self.scope().is_some() {
+            return Err("More than one creation here is yours, so that could be any of theirs. Their functions can do it.".into());
+        }
+        Ok(self.marks.home.clone())
+    }
+
     /// Whose something commands keep is, and its name there: a creation's
     /// own in its functions, and anywhere with its id before it.
     pub fn whose<'n>(&self, name: &'n str) -> Result<(String, &'n str), String> {
@@ -845,7 +863,7 @@ impl How {
             *name = bare.to_string();
             of = Some(c);
         }
-        Ok(of.unwrap_or_else(|| ask.marks.home.clone()))
+        of.map_or_else(|| ask.home(), Ok)
     }
 }
 
