@@ -129,6 +129,21 @@ creation_developers = true
 # min = 4
 # max = 8
 
+# The world's own functions, files of commands in the functions folder beside
+# this file (functions/hello.txt), and its own commands, /here start. They run
+# as an op's would, so they need cheats. Write them last in this file, or in a
+# [[world]] as functions = { ... } and commands.start = { ... }.
+# [functions]
+# load = ["setup"]
+# tick = ["loop"]
+# [functions.on]
+# player_joined = "hello"
+# [commands.start]
+# about = "Starts a round"
+# args = ["rounds: whole 1..8 = 4"]
+# run = "start"
+# who = "operator"
+
 # Tell the local network about this world.
 beacon = true
 

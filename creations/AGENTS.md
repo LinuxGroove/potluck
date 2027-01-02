@@ -1076,6 +1076,7 @@ title @a The $color team goes first!
 
 - **Who:** `player` is everyone in the world, as a part of your game. `operator` is whoever runs the world, and you; it's what you get when you leave `who` out. `developer` is only you.
 - **Arguments** are `name: kind`, in order: `whole 1..8`, `word red|blue`, `player` (a name), `item`, `block`, and `text` (the rest of the line, so it comes last). Add ` = 4` for what it is when it's left out. Errors and Tab come from these, with nothing for you to do. 32 commands and 6 arguments each at most.
+- **A world has its own** in the same way: the same tables in its `world.toml`, with the files in its `functions/` folder, typed `/here start`. Those run as an op's commands, so they need cheats on, and they go along when the world is shared.
 - **`$rounds`** in the function, and in the functions it runs, is what was typed. It's always one finished value: by itself where an argument goes, inside a name (`#$color`, `@a[team=$color]`) when it's only letters and digits, or anywhere in words and JSON. It's never read as a command or a selector, so nobody can type one into yours.
 - **`@s`** is whoever typed it, and your function can answer them (`title @s ...`) wherever they are. Otherwise it reaches what your other functions do.
 - Younger players get your commands only once your creation is checked for all ages, and never a `text` argument.

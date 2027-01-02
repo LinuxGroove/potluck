@@ -363,6 +363,7 @@ fn main() {
     // a world from the market: its setup goes into these settings, its blocks
     // into a save that isn't there yet, and what it runs is fetched
     let mut cfg = cfg;
+    let mut own = potluck::commands::own::Own::default();
     if !cfg.from.trim().is_empty() {
         let from = cfg.from.clone();
         let (code, version) = match from.split_once('@') {
@@ -382,6 +383,7 @@ fn main() {
                         let _ = std::fs::write(store_file(), st);
                     }
                 }
+                (own.files, own.shared) = (a.functions, a.own);
                 for w in a.wants {
                     match market.load(&w.code, w.version) {
                         Ok(p) if cfg.all_ages && !p.all_ages => eprintln!("potluck-server: leaves out {} ({}): this server is for all ages, and the market hasn't checked it for every age", p.manifest.name, w.code),
@@ -475,6 +477,11 @@ fn main() {
         shared.rules = cfg.world_rules();
         shared.kit = cfg.kit.clone();
     }
+    (own.functions, own.commands) = (cfg.functions.clone(), cfg.commands.clone());
+    if let Some(f) = potluck::commands::own::missing(&own, Some(&settings::data_dir())) {
+        warn!("The world's own functions name {f}, which isn't in {}", settings::data_dir().display());
+    }
+    app.world_mut().resource_mut::<script::Scripts>().set_own(own);
     app.world_mut().resource_mut::<net::Net>().cheats = cfg.cheats;
     app.world_mut().resource_mut::<net::Net>().makers = cfg.creation_developers;
     // a held time stands still, and held weather never runs out

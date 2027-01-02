@@ -15,6 +15,8 @@ use potluck_commands::made::{self, lasting, Arg, Declared, Who};
 use potluck_commands::{word, Env, Gate, Kind, Node, Tree, Why};
 
 use super::execute::Run;
+use super::functions::WORLD;
+use super::own::Own;
 use super::{Asked, Command, Heard, Words, TREE};
 use crate::creations::{Creation, Library, Origin};
 
@@ -25,6 +27,9 @@ pub type Given = BTreeMap<String, String>;
 /// function's: none is called that.
 pub const CODE: &str = "code ";
 
+/// What a world's own are typed after: `/here start`.
+pub const HERE: &str = "here";
+
 /// No creation here has any.
 pub static NONE: LazyLock<Commands> = LazyLock::new(Commands::default);
 
@@ -34,7 +39,7 @@ pub fn check(c: &Creation) -> Result<(), String> {
 }
 
 /// One of them, here.
-#[derive(Debug)]
+#[derive(Clone, Debug, Default)]
 struct One {
     /// Whose it is.
     home: String,
@@ -63,6 +68,8 @@ pub struct Asker<'a> {
     pub staff: bool,
     /// They're this computer's own player.
     pub own: bool,
+    /// It's their world: its host's, or a server's console.
+    pub owner: bool,
     pub young: bool,
     /// The creations here that they made.
     pub makes: &'a [String],
@@ -71,7 +78,8 @@ pub struct Asker<'a> {
 impl One {
     /// Why this isn't theirs to run; "" is as if there were none.
     fn may(&self, a: &Asker) -> Result<(), String> {
-        let made = a.makes.contains(&self.home) || a.own && self.mine;
+        let world = self.home == WORLD;
+        let made = if world { a.owner } else { a.makes.contains(&self.home) || a.own && self.mine };
         if a.young && !self.checked && !(a.own && self.mine) {
             return Err(String::new());
         }
@@ -80,6 +88,7 @@ impl One {
             Who::Operator if a.op || a.staff || made => Ok(()),
             Who::Operator => Err("Only ops can do that here.".into()),
             Who::Developer if a.staff || made => Ok(()),
+            Who::Developer if world => Err("Only whoever's world it is can do that.".into()),
             Who::Developer => Err(format!("Only whoever made {} can do that.", self.called)),
         }
     }
@@ -191,7 +200,7 @@ fn first(text: &str) -> Option<String> {
 fn full_name(c: &Creation) -> Option<String> {
     let id = c.id.to_lowercase();
     let full = match &c.code {
-        _ if !TREE.has(&id) => id,
+        _ if !TREE.has(&id) && id != HERE => id,
         Some(code) => format!("{id}-{}", crate::share::clean_code(code).to_lowercase()),
         None => format!("{id}-creation"),
     };
@@ -199,26 +208,35 @@ fn full_name(c: &Creation) -> Option<String> {
 }
 
 impl Commands {
+    /// Adds all of one creation's, or the world's.
+    fn add(&mut self, of: One, all: &BTreeMap<String, Declared>, nodes: &mut Vec<(Node<usize>, Node<usize>)>) {
+        // one with a mistake in it is said where the creation starts
+        for (name, d) in all.iter().take(made::MOST) {
+            let (i, full) = (self.all.len(), &of.full);
+            let (Ok(args), Ok(node), Some(start), Some(both)) = (d.args(name), d.node(name, i), lasting(full), lasting(&format!("{full} {name}"))) else { continue };
+            let whole = word(start).then(node.clone());
+            let how = Tree::new([whole.clone()]).help(&named(&[], false)).first().map_or_else(|| format!("/{both}"), |h| h.how.clone());
+            let function = if d.run.is_empty() { format!("{}:{CODE}{name}", of.home) } else { format!("{}:{}", of.home, d.run) };
+            self.all.push(One { name: both, alias: d.alias.then(|| name.clone()), how, about: d.about.trim().to_string(), function, who: d.who, args, ..of.clone() });
+            nodes.push((whole, node));
+        }
+    }
+
     /// Those of the creations running here, or only the ones offered to
     /// someone.
-    pub fn of(lib: &Library, to: Option<&Asker>) -> Commands {
+    pub fn of(lib: &Library, own: &Own, to: Option<&Asker>) -> Commands {
         let mut out = Commands::default();
         let mut nodes: Vec<(Node<usize>, Node<usize>)> = vec![];
-        for c in lib.running.iter().filter_map(|id| lib.list.get(id)).filter(|c| !c.manifest.commands.is_empty()) {
+        // the world's first, so nothing that runs in it takes its place
+        let world = One { home: WORLD.into(), called: "this world".into(), full: HERE.into(), mine: true, ..One::default() };
+        out.add(world, &own.commands, &mut nodes);
+        for c in lib.running.iter().filter(|id| *id != WORLD).filter_map(|id| lib.list.get(id)).filter(|c| !c.manifest.commands.is_empty()) {
             let Some(full) = full_name(c) else { continue };
             if out.all.iter().any(|o| o.full == full) {
                 continue;
             }
-            // one with a mistake in it is said where the creation starts
-            for (name, d) in c.manifest.commands.iter().take(made::MOST) {
-                let i = out.all.len();
-                let (Ok(args), Ok(node), Some(start), Some(both)) = (d.args(name), d.node(name, i), lasting(&full), lasting(&format!("{full} {name}"))) else { continue };
-                let whole = word(start).then(node.clone());
-                let how = Tree::new([whole.clone()]).help(&named(&[], false)).first().map_or_else(|| format!("/{both}"), |h| h.how.clone());
-                let all_ages = c.all_ages || c.origin == Origin::Base;
-                out.all.push(One { home: c.id.clone(), called: c.manifest.name.clone(), name: both, full: full.clone(), alias: d.alias.then(|| name.clone()), how, about: d.about.trim().to_string(), function: if d.run.is_empty() { format!("{}:{CODE}{name}", c.id) } else { format!("{}:{}", c.id, d.run) }, who: d.who, args, checked: all_ages, mine: c.origin == Origin::Mine });
-                nodes.push((whole, node));
-            }
+            let checked = c.all_ages || c.origin == Origin::Base;
+            out.add(One { home: c.id.clone(), called: c.manifest.name.clone(), full, checked, mine: c.origin == Origin::Mine, ..One::default() }, &c.manifest.commands, &mut nodes);
         }
         // a short name is nobody's where two want it, and never ours or a
         // creation's whole one
@@ -303,13 +321,16 @@ impl Commands {
         }
         let who = ask.here.iter().find(|p| p.id == ask.who.id);
         let (op, staff, makes) = who.map_or((false, false, &[][..]), |p| (p.op, p.staff, &p.makes));
-        let asker = Asker { op, staff, own: ask.owner == Some(ask.who.id) && ask.who.id != crate::chat::CONSOLE, young: ask.who.young, makes };
+        let asker = Asker { op, staff, own: ask.owner == Some(ask.who.id) && ask.who.id != crate::chat::CONSOLE, owner: ask.owner == Some(ask.who.id), young: ask.who.young, makes };
         let players: Vec<String> = ask.here.iter().filter(|p| p.id != crate::chat::CONSOLE).map(|p| p.name.clone()).collect();
         let r = match self.tree.read(ask.text, &named(&players, true))? {
             Ok(r) => r,
             Err(f) => return no(None, false, if matches!(f.why, Why::NotAllowed(_)) { "That takes a player's name, not a selector.".into() } else { f.to_string() }),
         };
         let one = &self.all[r.run];
+        if one.home == WORLD && !ask.cheats {
+            return no(Some(one.name), one.who != Who::Player, "Cheats are off here, so the world's own commands are too.".into());
+        }
         if let Err(why) = one.may(&asker) {
             return no(Some(one.name), one.who != Who::Player, if why.is_empty() { format!("There's no /{start}. /help lists the commands.") } else { why });
         }
@@ -330,8 +351,8 @@ impl Commands {
     pub fn help(&self, ask: &Asked, name: Option<&str>) -> Vec<(String, String)> {
         let who = ask.here.iter().find(|p| p.id == ask.who.id);
         let (op, staff, makes) = who.map_or((false, false, &[][..]), |p| (p.op, p.staff, &p.makes));
-        let asker = Asker { op, staff, own: ask.owner == Some(ask.who.id) && ask.who.id != crate::chat::CONSOLE, young: ask.who.young, makes };
-        self.all.iter().filter(|o| o.may(&asker).is_ok() && name.is_none_or(|n| o.full == n || o.alias.as_deref() == Some(n))).map(|o| (o.how.clone(), o.alias.as_ref().map_or_else(|| o.about.clone(), |a| format!("{} (also /{a})", o.about)))).collect()
+        let asker = Asker { op, staff, own: ask.owner == Some(ask.who.id) && ask.who.id != crate::chat::CONSOLE, owner: ask.owner == Some(ask.who.id), young: ask.who.young, makes };
+        self.all.iter().filter(|o| o.may(&asker).is_ok() && (ask.cheats || o.home != WORLD) && name.is_none_or(|n| o.full == n || o.alias.as_deref() == Some(n))).map(|o| (o.how.clone(), o.alias.as_ref().map_or_else(|| o.about.clone(), |a| format!("{} (also /{a})", o.about)))).collect()
     }
 
     /// What could come at the end of a line being typed.

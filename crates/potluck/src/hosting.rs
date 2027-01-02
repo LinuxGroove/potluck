@@ -167,6 +167,13 @@ pub struct ServerConfig {
     /// `[knobs.bedwars]` with `min = 4` and `max = 8`. What a knob allows
     /// still holds, and ops can turn them in Tweak after.
     pub knobs: BTreeMap<String, BTreeMap<String, toml::Value>>,
+    /// The world's own functions that run by themselves, and its own
+    /// commands (`commands::own`), with the files in `functions/` in the
+    /// data folder.
+    #[serde(skip_serializing_if = "potluck_commands::functions::ByItself::is_empty")]
+    pub functions: potluck_commands::functions::ByItself,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, potluck_commands::made::Declared>,
     /// AI players (docs/ai-players-plan.md): off unless `players` is more than 0.
     pub ai: AiConfig,
     /// Many worlds: `[[world]]`, `[lobby]`, `[[portal]]`, `peers` and
@@ -249,6 +256,8 @@ impl Default for ServerConfig {
             base_only: vec![],
             base_off: vec![],
             knobs: BTreeMap::new(),
+            functions: Default::default(),
+            commands: BTreeMap::new(),
             pvp: false,
             keep_inventory: false,
             kit: vec![],
@@ -401,6 +410,7 @@ impl ServerConfig {
                 }
             }
         }
+        crate::commands::own::check_words(&self.functions, &self.commands, "server.toml")?;
         if self.max_players == 0 {
             return Err("max_players is 0, so nobody could join".into());
         }

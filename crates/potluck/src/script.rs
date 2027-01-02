@@ -1377,6 +1377,8 @@ pub struct Scripts {
     /// last looked, and what players did that those run on.
     pub started: Vec<String>,
     pub due: Vec<crate::commands::functions::Due>,
+    /// The functions and commands of the world itself.
+    pub own: Arc<crate::commands::own::Own>,
     /// How long functions' commands took since the last tick, which is out
     /// of what creations get (`ALL_TICK_BUDGET`).
     pub commands_took: Duration,
@@ -6405,6 +6407,13 @@ impl Scripts {
         r.map(|v| (printed, v))
     }
 
+    /// The world that's starting has these of its own.
+    pub fn set_own(&mut self, own: crate::commands::own::Own) {
+        self.own = Arc::new(own);
+        self.started.retain(|id| id != crate::commands::functions::WORLD);
+        self.started.push(crate::commands::functions::WORLD.into());
+    }
+
     /// A player did something: has the functions that run on it run, but for
     /// creations other than these, where it's only theirs to hear.
     fn happened(&mut self, event: &str, player: u32, at: Option<Vec3>, only: &[String]) {
@@ -6413,6 +6422,11 @@ impl Scripts {
             if self.due.len() < crate::commands::functions::MOST_DUE {
                 self.due.push(crate::commands::functions::Due { function: format!("{id}:{f}"), player, at });
             }
+        }
+        // what happens in a mini game's area stays the game's
+        if let Some(f) = self.own.functions.on.get(event).filter(|_| only.is_empty() && self.due.len() < crate::commands::functions::MOST_DUE) {
+            let function = format!("{}:{f}", crate::commands::functions::WORLD);
+            self.due.push(crate::commands::functions::Due { function, player, at });
         }
     }
 

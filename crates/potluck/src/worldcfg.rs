@@ -17,6 +17,8 @@
 //! - `[time]`: `cycle` (the day goes by) and `start` (a time to begin at,
 //!   or to hold still when there's no cycle)
 //! - `[start]`: `biome`, where new players begin
+//! - `[functions]` and `[commands.NAME]`: what the world has of its own
+//!   (`commands::own`), with its files in `functions/`
 //! - `[creations]`: `enable` (player creations that run here from the
 //!   start) and `disable` (creations that never run here)
 //!
@@ -162,11 +164,14 @@ pub struct WorldConfig {
     pub time: TimeSection,
     pub start: StartSection,
     pub creations: CreationSection,
+    /// Its functions that run by themselves, and commands of its own.
+    pub functions: potluck_commands::functions::ByItself,
+    pub commands: std::collections::BTreeMap<String, potluck_commands::made::Declared>,
 }
 
 impl Default for WorldConfig {
     fn default() -> Self {
-        Self { name: String::new(), seed: String::new(), game: GameSection::default(), rules: RuleSection::default(), time: TimeSection::default(), start: StartSection::default(), creations: CreationSection::default() }
+        Self { name: String::new(), seed: String::new(), game: GameSection::default(), rules: RuleSection::default(), time: TimeSection::default(), start: StartSection::default(), creations: CreationSection::default(), functions: Default::default(), commands: Default::default() }
     }
 }
 
@@ -298,7 +303,7 @@ impl WorldConfig {
         if let Some(c) = self.creations.enable.iter().find(|c| self.creations.disable.contains(c)) {
             return Err(format!("creations: \"{c}\" is in both enable and disable"));
         }
-        Ok(())
+        crate::commands::own::check_words(&self.functions, &self.commands, FILE)
     }
 
     /// Checks the creations named exist: `own` are the player's own
@@ -389,6 +394,7 @@ impl WorldConfig {
         t.push_str(&format!("enable = {}\n", list(&self.creations.enable)));
         t.push_str("# Creations that never run here, the base game's too, by name. They\n# stay off however the world is played.\n");
         t.push_str(&format!("disable = {}\n", list(&self.creations.disable)));
+        t.push_str(&crate::commands::own::render(&self.functions, &self.commands));
         t
     }
 }
@@ -431,6 +437,8 @@ impl crate::worlds::Kept {
             time: TimeSection { cycle: self.daylight, start: self.time_start.clone() },
             start: StartSection { biome: if self.start_biome.is_empty() { "green".into() } else { self.start_biome.clone() } },
             creations: CreationSection { enable: self.enable.clone(), disable: self.disable.clone() },
+            functions: self.functions.clone(),
+            commands: self.commands.clone(),
         }
     }
 
@@ -454,6 +462,8 @@ impl crate::worlds::Kept {
         self.start_biome = if cfg.start.biome == "green" { String::new() } else { cfg.start.biome.clone() };
         self.enable = cfg.creations.enable.clone();
         self.disable = cfg.creations.disable.clone();
+        self.functions = cfg.functions.clone();
+        self.commands = cfg.commands.clone();
     }
 }
 

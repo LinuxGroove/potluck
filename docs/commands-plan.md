@@ -342,7 +342,7 @@ Each run of `/execute as @a run ...` counts once per target. At a limit the trig
 - Whoever runs one is looked at before every line, so one goes no further once they leave or stop being an op.
 - A run that uses its 5 ms goes on the next frame, and one with a big `/fill` waits for it, so each line finds what the ones before it did. A run may change 262,144 blocks in all.
 - A test that doesn't pass and a selector that finds nobody aren't failures. What else goes wrong is told with its file and line: the first in full, the rest counted.
-- `/schedule` replaces a time that's waiting, is kept with the world, stands still while cheats are off, and goes by the function's own rights. 64 can wait at once. A world shared on the market takes neither its functions nor its schedule along yet.
+- `/schedule` replaces a time that's waiting, is kept with the world, stands still while cheats are off, and goes by the function's own rights. 64 can wait at once. A world shared on the market takes its functions along, and not what was waiting to run.
 - A creation's functions reach what its maker's commands do, and its own scores, tags, teams and data.
 - Still to come: `if function`, `/reload` (files are read again within a second as it is), and Tab for functions' names.
 
@@ -356,11 +356,11 @@ Each run of `/execute as @a run ...` counts once per target. At a limit the trig
 - A tick function runs at most once a frame, so a world that draws fewer than 20 frames a second skips some.
 - Commands' time comes out of the 25 ms creations share in a tick, up to half of it.
 - A score changed many times in a run is one change to undo.
-- The world's own functions don't run by themselves yet: `world.toml` learns that with its commands. Makers can't type `/scoreboard`, `/tag`, `/team` or `/data` for their creation yet, only use them in its functions.
+- Makers can't type `/scoreboard`, `/tag`, `/team` or `/data` for their creation yet, only use them in its functions.
 
 ### Creators' own commands
 
-A maker can give their creation, game or world commands of its own, with or without Luau. Without it, `potluck.toml` declares them, and a function does the work. A world or game package declares them in its `world.toml`, in the same way:
+A maker can give their creation, game or world commands of its own, with or without Luau. Without it, `potluck.toml` declares them, and a function does the work. A world or game declares them in its `world.toml`, in the same way:
 
 ```toml
 [commands.start]
@@ -399,6 +399,18 @@ The arguments use the types in section 4, so errors and Tab come for free. The f
 
 **Worlds and games.** A package's commands exist while that world or game is being played and go when it's left. Its functions reach the blocks, creatures, scores and rules of that world, but not the people running it: they can't kick, ban, change ops or send players to other worlds, because whoever shared the package is a stranger to the person hosting it. That also holds for a shared world's own `functions/`. A player's own kept world can have commands too. `worldcfg.rs` refuses tables it doesn't know and writes the file again when a setting changes, so it has to learn to read and keep them.
 
+**What came out of building a world's own:**
+
+- `[functions]` and `[commands.NAME]` in a kept world's `world.toml`, or a server's `server.toml` (a `[[world]]` can have its own), say the same as in `potluck.toml`. The files are in the world's `functions/` folder. There's no code to answer one, so each needs `run`.
+- They're typed after `here`: `/here start 4`, since `/world` is ours already. Aliases work as a creation's do.
+- **They need cheats**, as the world's other functions do: they run as an op's lines would. With cheats off they wait, and nothing that happened meanwhile is made up.
+- `who = "developer"` is whoever's world it is: its host, or a server's console.
+- A shared world or game has them in its `potluck.toml`, with the files in `functions/` (40 at most), so the market reads them exactly as it does a creation's. Loading it puts them in the new world's `world.toml` and folder. A server that runs it takes them too, unless it has some of its own.
+- A shared one's functions can't send players to another world. Kicking, banning and making ops were never for functions.
+- The market's check for all ages isn't known of a world that's being played, so a younger guest has none of its commands. Younger hosts have their own world's.
+- A function of the world's that goes wrong by itself tells its host, or is in the server's log.
+- Friends' games don't know the world's commands, so Tab doesn't offer them there. `/help` and `/help here` list them, as the host answers those.
+
 **Seen and safe.** `/help` lists them under the creation's name with the maker's `about` line, and `/help bedwars` shows only those. Look inside shows each command, who may run it and its function. Names and `about` lines go through the market's word checks. Younger players see and run only commands from creations checked for all ages, even where a parent has let them into other worlds. All of them use the same log, limits and undo as ours. A `player` one keeps the shorter log entry of section 10, plus its undo data if it changed anything.
 
 **What came out of building it:**
@@ -412,7 +424,6 @@ The arguments use the types in section 4, so errors and Tab come for free. The f
 - Look inside lists them, and a mistake in one stops the creation from starting, with the reason.
 - `/trigger OBJECTIVE`, with `add N` or `set N`, works once after `/scoreboard players enable NAME OBJECTIVE`. An answer isn't undone; being let to answer is.
 - `/execute ... run bedwars ready` runs one for each player it finds, as them. Nobody did that themselves, so there it isn't part of playing: it stops a round counting for boards.
-- Still to come: `world.toml`'s.
 
 ### With Luau
 

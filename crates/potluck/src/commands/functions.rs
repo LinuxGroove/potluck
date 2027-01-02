@@ -14,7 +14,8 @@
 //!
 //! A creation's `[functions]` in potluck.toml has some run by themselves: as
 //! it starts (`load`), 20 times a second (`tick`) and on what players do
-//! (`on`). They do no more than its code could, so they need no cheats.
+//! (`on`). They do no more than its code could, so they need no cheats. A
+//! world's own can too (`own`), and those do.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -35,7 +36,7 @@ use crate::cmdlog::{CommandLog, Person, Ran, Sent};
 use crate::creations::Library;
 
 /// Whose functions are the world's own.
-const WORLD: &str = "world";
+pub const WORLD: &str = "world";
 /// The most commands one run comes to.
 const MOST: u32 = 1000;
 /// Functions inside functions.
@@ -49,7 +50,7 @@ const MOST_RUNNING: usize = 16;
 const MOST_TIMERS: usize = 64;
 /// A world's own files.
 const MOST_FILES: usize = 256;
-const MOST_LETTERS: u64 = 128 * 1024;
+use super::own::{Own, MOST_LETTERS};
 /// How long runs nobody typed share an entry, in seconds, and how many
 /// changes end it sooner.
 const SHARED: f64 = 60.0;
@@ -67,6 +68,7 @@ pub const MOST_DUE: usize = 256;
 /// What a function that ran by itself was started by, as the log says it.
 const TIMER: &str = "a timer";
 const START: &str = "its creation starting";
+const WORLD_START: &str = "the world starting";
 const TICK: &str = "a tick";
 const EVENT: &str = "something a player did";
 const FROM_CODE: &str = "its creation's code";
@@ -285,21 +287,24 @@ pub struct Functions {
     runaway: HashMap<String, u32>,
     /// Nothing new starts till then: the log couldn't be written.
     held_till: f64,
+    /// What went wrong in the world's own that ran by themselves, for
+    /// whoever's world it is.
+    notes: Vec<String>,
     /// What a command just asked to run, for `begin` or the run it's in.
     pub calls: Vec<Call>,
 }
 
 impl Functions {
     /// Reads the files again, when it's been a moment.
-    pub fn look(&mut self, lib: &Library, log: &CommandLog, now: f64) {
+    pub fn look(&mut self, lib: &Library, own: &Own, log: &CommandLog, now: f64) {
         if now < self.looked + 1.0 && self.looked > 0.0 {
             return;
         }
         self.looked = now.max(f64::MIN_POSITIVE);
-        self.read(lib, log);
+        self.read(lib, own, log);
     }
 
-    fn read(&mut self, lib: &Library, log: &CommandLog) {
+    fn read(&mut self, lib: &Library, own: &Own, log: &CommandLog) {
         let mut old = std::mem::take(&mut self.all);
         let mut stamps = HashMap::new();
         let mut put = |name: String, text: Option<&str>| {
@@ -328,6 +333,12 @@ impl Functions {
             let text = if self.stamps.get(&n) == Some(&stamp) { None } else { std::fs::read_to_string(f.path()).ok() };
             stamps.insert(n.clone(), stamp);
             put(n, text.as_deref());
+        }
+        // what it came with, where its folder has nothing by that name
+        for (file, text) in &own.files {
+            if let Some(n) = named(WORLD, &file[FOLDER.len().min(file.len())..]).filter(|n| !stamps.contains_key(n)) {
+                put(n, Some(text));
+            }
         }
         self.stamps = stamps;
     }
@@ -614,19 +625,27 @@ pub fn run(
         }
         due
     };
+    let own = scripts.own.clone();
+    let shared = own.shared;
     for id in std::mem::take(&mut scripts.started) {
-        if let Some(vm) = scripts.vms.get(&id) {
+        if id == WORLD {
+            chat.functions.started(WORLD, &own.functions);
+        } else if let Some(vm) = scripts.vms.get(&id) {
             chat.functions.started(&id, &vm.functions);
         }
     }
-    let happened = std::mem::take(&mut scripts.due);
+    let mut happened = std::mem::take(&mut scripts.due);
+    // the world's own wait for cheats, and miss what happens till then
+    happened.retain(|d| cheats || home_of(&d.function) != WORLD);
     let ticks = chat.functions.ticks(time.delta_secs());
-    let tick: Vec<String> = scripts.vms.iter().filter(|(_, vm)| ticks > 0 && !vm.paused).flat_map(|(id, vm)| vm.functions.tick.iter().map(move |n| format!("{id}:{n}"))).collect();
+    let mut tick: Vec<String> = scripts.vms.iter().filter(|(_, vm)| ticks > 0 && !vm.paused).flat_map(|(id, vm)| vm.functions.tick.iter().map(move |n| format!("{id}:{n}"))).collect();
+    tick.extend(own.functions.tick.iter().filter(|_| ticks > 0 && cheats).map(|n| format!("{WORLD}:{n}")));
     if !(due.is_empty() && happened.is_empty() && tick.is_empty() && chat.functions.loads.is_empty()) {
-        chat.functions.look(&lib, &log, now);
+        chat.functions.look(&lib, &own, &log, now);
     }
     for name in std::mem::take(&mut chat.functions.loads) {
-        if !chat.functions.alone(&name, Run::nowhere(), START, &log, now) {
+        let world = home_of(&name) == WORLD;
+        if world && !cheats || !chat.functions.alone(&name, Run::nowhere(), if world { WORLD_START } else { START }, &log, now) {
             chat.functions.loads.push(name);
         }
     }
@@ -782,7 +801,7 @@ pub fn run(
             };
             // what's an answer, and not something gone wrong
             let fine = |why: &str| matches!(why, super::execute::NOT_SO | super::execute::NOBODY);
-            let what = decided(&mut chat, ask);
+            let what = decided(&mut chat, ask, shared);
             drop(world);
             let (lines, refused) = match what {
                 Ok((about, lines, refused)) => {
@@ -893,6 +912,13 @@ pub fn run(
             None => net.tell(by, &text),
         }
     }
+    for text in std::mem::take(&mut chat.functions.notes) {
+        if me.is_some() {
+            toasts.push(format!("Something went wrong in {text}."));
+        } else {
+            warn!("Something went wrong in {text}");
+        }
+    }
     scripts.commands_took += start.elapsed();
 }
 
@@ -900,8 +926,11 @@ impl Functions {
     /// One that ran by itself is done for now.
     fn rest(&mut self, mut r: Running, scripts: &mut crate::script::Scripts, log: &CommandLog, voxels: &crate::world::Voxels, now: f64) {
         let home = home_of(&r.name);
+        let notes = &mut self.notes;
         let mut tell = |text: String| {
-            if let Some(vm) = scripts.vms.get_mut(home) {
+            if home == WORLD {
+                notes.push(text.replace("world:", ""));
+            } else if let Some(vm) = scripts.vms.get_mut(home) {
                 vm.log.push(text);
             }
         };
@@ -914,7 +943,7 @@ impl Functions {
             let n = self.runaway.entry(r.name.clone()).or_default();
             *n = if r.limited { *n + 1 } else { 0 };
             if *n == RUNAWAY {
-                tell(format!("function {} stopped at a limit {RUNAWAY} times in a row, so it's off until the creation starts again", r.name));
+                tell(format!("function {} stopped at a limit {RUNAWAY} times in a row, so it's off until {} starts again", r.name, if home == WORLD { "the world" } else { "the creation" }));
             }
         }
         let (name, via) = (r.name.clone(), r.via);
@@ -939,7 +968,7 @@ type Decided = (Vec<u32>, Vec<Vec<Answer>>, Vec<String>);
 
 /// Reads and decides one line of a function: whom it's about, what to do,
 /// and why some of it was refused.
-fn decided(chat: &mut Chat, ask: Asked) -> Result<Decided, String> {
+fn decided(chat: &mut Chat, ask: Asked, shared: bool) -> Result<Decided, String> {
     if ask.text.chars().count() > MAX_COMMAND {
         return Err(format!("a command has at most {MAX_COMMAND} letters"));
     }
@@ -950,6 +979,8 @@ fn decided(chat: &mut Chat, ask: Asked) -> Result<Decided, String> {
     let (mut lines, mut refused) = (vec![], vec![]);
     for (run, cmd) in heard.what? {
         match super::decide(chat, ask, &run, cmd) {
+            // whoever shared the world is a stranger to those who play it
+            Ok(answers) if shared && ask.inside.is_some_and(|i| i.home == WORLD) && answers.iter().any(|a| matches!(a, Answer::Portal { .. })) => refused.push("a shared world's functions can't send players to another world".into()),
             Ok(answers) => lines.push(answers),
             Err(why) => refused.push(why),
         }

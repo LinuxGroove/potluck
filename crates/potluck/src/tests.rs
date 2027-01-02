@@ -8595,6 +8595,142 @@ fn functions_run_their_lines_in_turn_and_are_undone_as_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A world's own functions run by themselves and its own commands run them,
+/// where cheats are on; what `world.toml` says of them is kept, goes along
+/// when the world's shared, and a shared one's can't send anyone away.
+#[test]
+fn a_world_has_functions_and_commands_of_its_own() {
+    use crate::chat::Chat;
+    use crate::cmdlog::CommandLog;
+    use crate::commands::marks::Holder;
+    use crate::commands::{made, own};
+    use crate::creations::{Creation, Library, Origin};
+    use crate::script::Scripts;
+    use crate::worldcfg::WorldConfig;
+    use crate::worlds;
+    home();
+    let tables = "[functions]\nload = [\"setup\"]\ntick = [\"loop\"]\n[functions.on]\nplayer_fell = \"fell\"\n\
+        [commands.start]\nabout = \"Starts a round\"\nargs = [\"count: whole 1..8 = 4\"]\nrun = \"start\"\nalias = true\n\
+        [commands.ready]\nabout = \"Says you're ready\"\nrun = \"ready\"\nwho = \"player\"\n\
+        [commands.mine]\nabout = \"For whoever's world it is\"\nrun = \"ready\"\nwho = \"developer\"\n";
+    let files = [
+        ("setup", "scoreboard objectives add n\nscoreboard players set #n n 0\nscoreboard players set #t n 0"),
+        ("loop", "scoreboard players add #t n 1"),
+        ("fell", "scoreboard players add @s n 5"),
+        ("start", "scoreboard players set #n n $count"),
+        ("ready", "scoreboard players add #n n 10"),
+        ("away", "send @a elsewhere\nexecute as @a run world elsewhere"),
+    ];
+    // the settings file reads them, says what's wrong, and keeps them
+    let text = format!("name = \"Mine\"\nseed = 77\n{tables}");
+    let cfg = WorldConfig::parse(&text).unwrap();
+    let again = cfg.render();
+    assert_eq!(WorldConfig::parse(&again).unwrap(), cfg, "{again}");
+    let plain = WorldConfig { name: "Plain".into(), ..Default::default() };
+    assert_eq!(WorldConfig::parse(&plain.render()).unwrap(), plain);
+    let wrong = |a: &str, b: &str| WorldConfig::parse(&text.replace(a, b)).unwrap_err();
+    assert!(wrong("run = \"start\"\n", "").contains("[commands.start] in world.toml should say which function it runs"));
+    assert!(wrong("player_fell", "player_flew").contains("[functions.on] in world.toml doesn't know \"player_flew\""));
+    assert!(wrong("whole 1..8", "whole").contains("[commands.start] in world.toml"));
+
+    // a kept world keeps them when a setting changes, and shares them
+    let kept = worlds::make(Some(77)).unwrap();
+    let dir = worlds::folder(&kept.id).unwrap();
+    std::fs::write(dir.join("world.toml"), &text).unwrap();
+    let lib = Library::load();
+    assert!(worlds::package(&kept.id, &lib, true, "Ada").unwrap_err().contains("there's no functions/setup.txt"));
+    std::fs::create_dir_all(dir.join("functions")).unwrap();
+    for (n, t) in files {
+        std::fs::write(dir.join(format!("functions/{n}.txt")), t).unwrap();
+    }
+    std::fs::write(dir.join("functions/notes.md"), "not one").unwrap();
+    worlds::set_danger(&kept.id, crate::script::Danger::Hard).unwrap();
+    let back = worlds::reread(&kept.id).unwrap();
+    assert_eq!((back.functions.clone(), back.commands.clone()), (cfg.functions.clone(), cfg.commands.clone()));
+    let p = worlds::package(&kept.id, &lib, true, "Ada").unwrap();
+    assert_eq!(p.files.keys().filter(|f| f.starts_with("functions/")).count(), files.len(), "{:?}", p.files.keys());
+    let p = Creation::from_payload(p, Origin::Code("WRLD2346".into())).map(|c| c.payload()).unwrap();
+    let got = worlds::unpack(&p, "WRLD2346").unwrap();
+    assert_eq!((&got.functions, &got.commands), (&cfg.functions, &cfg.commands));
+    assert_eq!(std::fs::read_to_string(worlds::folder(&got.id).unwrap().join("functions/loop.txt")).unwrap(), files[1].1);
+    // one that names what it hasn't got never becomes a world
+    let mut bad = p.clone();
+    bad.files.remove("functions/loop.txt");
+    assert!(worlds::unpack(&bad, "WRLD2347").unwrap_err().contains("functions/loop.txt"));
+    // a server takes them too, unless it has its own
+    let mut server = crate::hosting::ServerConfig::default();
+    let a = worlds::apply_to_server(&mut server, &p).unwrap();
+    assert!(a.own && a.functions.len() == files.len() && server.commands == cfg.commands);
+    let mut server: crate::hosting::ServerConfig = toml::from_str("[commands.go]\nabout = \"Goes\"\nrun = \"go\"").unwrap();
+    let a = worlds::apply_to_server(&mut server, &p).unwrap();
+    assert!(!a.own && a.functions.is_empty() && server.commands.contains_key("go") && server.functions.is_empty());
+
+    // playing it
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    let logs = dir.join("played");
+    std::fs::create_dir_all(&logs).unwrap();
+    app.insert_resource(CommandLog::server(logs));
+    app.world_mut().resource_mut::<crate::net::Net>().cheats = false;
+    app.update();
+    let mine = own::Own { functions: cfg.functions.clone(), commands: cfg.commands.clone(), files: p.files.iter().filter(|(n, _)| own::is_file(n)).map(|(n, t)| (n.clone(), t.clone())).collect(), shared: true };
+    assert_eq!(own::missing(&mine, None), None);
+    app.world_mut().resource_mut::<Scripts>().set_own(mine);
+    let score = |app: &App, who: &str| app.world().resource::<Scripts>().shared.lock().unwrap().store.marks.score(&Holder { key: who.into(), name: who.into() }, "n");
+    let wait = |app: &mut App| {
+        for _ in 0..6 {
+            std::thread::sleep(Duration::from_millis(60));
+            app.update();
+        }
+    };
+    let run = |app: &mut App, line: &str| type_command(app, line).join(" | ");
+    // they wait for cheats, and say so
+    wait(&mut app);
+    assert_eq!(score(&app, "#n"), None);
+    assert!(run(&mut app, "/here start").contains("Cheats are off here"));
+    app.world_mut().resource_mut::<crate::net::Net>().cheats = true;
+    wait(&mut app);
+    assert_eq!(score(&app, "#n"), Some(0));
+    assert!(score(&app, "#t").is_some_and(|n| n >= 3), "{:?}", score(&app, "#t"));
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    app.world_mut().resource_mut::<Scripts>().due.push(crate::commands::functions::Due { function: "world:fell".into(), player: me, at: None });
+    wait(&mut app);
+    assert_eq!(score(&app, "p:Ken"), Some(5));
+    // typed whole, or by its short name
+    let said = run(&mut app, "/here start 3");
+    assert!(said.starts_with("Ran /here start: 1 command."), "{said}");
+    assert_eq!(score(&app, "#n"), Some(3));
+    run(&mut app, "/start");
+    assert_eq!(score(&app, "#n"), Some(4));
+    run(&mut app, "/here ready");
+    run(&mut app, "/here mine");
+    assert_eq!(score(&app, "#n"), Some(24));
+    assert!(run(&mut app, "/here start 9").contains("expected a whole number from 1 to 8"));
+    // who may
+    let all = made::Commands::of(app.world().resource::<Library>(), &app.world().resource::<Scripts>().own, None);
+    let hear = |op: bool, young: bool, text: &str| {
+        let here = [crate::commands::Player { id: 9, name: "Sam".into(), op, young, ..Default::default() }];
+        let ask = crate::commands::Asked { who: crate::chat::Speaker { id: 9, name: "Sam", young }, text, here: &here, creatures: &[], kinds: &[], marks: &crate::commands::marks::NONE, note: &|_| None, owner: Some(1), cheats: true, block: &|_| None, chat: true, now: 0.0, inside: None, made: &all };
+        all.hear(&ask).unwrap().what.map(|_| ()).err().unwrap_or_default()
+    };
+    assert_eq!((hear(false, false, "/here ready"), hear(true, false, "/here start")), (String::new(), String::new()));
+    assert_eq!(hear(false, false, "/here start"), "Only ops can do that here.");
+    assert_eq!(hear(true, false, "/here mine"), "Only whoever's world it is can do that.");
+    assert!(hear(false, true, "/here ready").contains("There's no /here"), "nobody checked it for all ages");
+    // a stranger's world sends nobody off, and another of one's own may
+    let said = run(&mut app, "/function away");
+    assert!(said.contains("2 didn't work") && said.contains("can't send players to another world"), "{said}");
+    // and they go with the world
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
+        w.resource_scope(|w, mut lib: Mut<Library>| w.resource_scope(|w, mut herd: Mut<crate::creatures::Herd>| w.resource_scope(|w, mut net: Mut<crate::net::Net>| crate::game::start_world_without(&mut lib, &mut s, &mut herd, &mut net, &mut w.resource_mut::<crate::ui::Toasts>(), &[], &[]))));
+    });
+    app.update();
+    assert!(!run(&mut app, "/here start").contains("Ran"));
+    let _ = app.world().resource::<Chat>();
+}
+
 /// A creation's own commands: who may run which, what they take, that what's
 /// typed is only ever a value, and that they do no more than their creation.
 #[test]
@@ -8688,7 +8824,7 @@ fn a_creation_has_commands_of_its_own() {
     use crate::commands::{candidates_with, Words};
     let names = ["Ken".to_string()];
     let w = Words { players: &names, op: true, owner: true, staff: false, maker: false, cheats: false, creatures: &[], everyone: true, given: None };
-    let all = made::Commands::of(app.world().resource::<Library>(), None);
+    let all = made::Commands::of(app.world().resource::<Library>(), &Default::default(), None);
     assert!(candidates_with("/st", &w, &all).1.contains(&"/start".to_string()));
     assert_eq!(candidates_with("/games ", &w, &all).1, ["fix", "note", "ready", "start"]);
     assert_eq!(candidates_with("/games start 3 ", &w, &all), (15, vec!["red".to_string(), "blue".to_string()]));
@@ -8725,7 +8861,7 @@ fn a_creation_has_commands_of_its_own() {
     guest = crate::commands::Player { young: true, makes: vec![], ..guest };
     assert!(hear(&guest, &all, "/games ready").unwrap_err().starts_with("There's no /games"));
     app.world_mut().resource_mut::<Library>().list.get_mut("games").unwrap().all_ages = true;
-    let checked = made::Commands::of(app.world().resource::<Library>(), None);
+    let checked = made::Commands::of(app.world().resource::<Library>(), &Default::default(), None);
     assert!(hear(&guest, &checked, "/games ready").is_ok());
     assert!(hear(&guest, &checked, "/games note Bo hello").unwrap_err().contains("write in chat only"));
 

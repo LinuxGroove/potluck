@@ -3112,6 +3112,7 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
     lib.running.clear();
     lib.world += 1;
     scripts.vms.clear();
+    scripts.set_own(Default::default());
     {
         // what creations held of players' controls and screens goes with them
         let mut sh = scripts.shared.lock().unwrap();
