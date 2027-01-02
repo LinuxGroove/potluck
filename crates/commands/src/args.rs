@@ -16,6 +16,8 @@ pub enum Kind {
     Named { all: &'static [&'static str], what: &'static str },
     /// The rest of the line.
     Text,
+    /// The same, as JSON.
+    Json,
     /// Someone here: a name, or for ops a selector that picks one.
     Player,
     /// Someone here, or for ops as many as a selector finds.
@@ -255,7 +257,7 @@ impl Kind {
                 all.iter().find(|(n, others)| *n == t || others.contains(&t.as_str())).map_or(Err(Why::Wrong), |(n, _)| one(Value::Choice(n)))
             }
             Kind::Named { all, .. } => all.iter().find(|n| n.eq_ignore_ascii_case(w)).map_or(Err(Why::Wrong), |n| one(Value::Choice(n))),
-            Kind::Text => Ok(vec![(Value::Text(rest.trim_end().to_string()), rest.len())]),
+            Kind::Text | Kind::Json => Ok(vec![(Value::Text(rest.trim_end().to_string()), rest.len())]),
             Kind::Span { min, max } => ticks(w).filter(|t| (*min..=*max).contains(t)).map_or(Err(Why::Wrong), |t| one(Value::Ticks(t))),
             Kind::Filters(all) => {
                 let mut found: Vec<(&'static str, String)> = vec![];
@@ -391,6 +393,7 @@ impl Kind {
             Kind::Choice(all) => either(&all.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>()),
             Kind::Named { what, .. } => what.to_string(),
             Kind::Text => "some words".into(),
+            Kind::Json => "a value, as JSON".into(),
             Kind::Filters(all) => either(&all.iter().map(|(w, takes)| if *takes { format!("{w}=...") } else { w.to_string() }).collect::<Vec<_>>()),
             Kind::Player | Kind::Players | Kind::Entities => "someone here".into(),
             Kind::Holders | Kind::Holder => "someone here, or a name of your own after a #".into(),

@@ -5184,8 +5184,9 @@ impl Scripts {
         }
         let saved = creation.knobs.clone();
         crate::commands::functions::ByItself::check(creation)?;
+        crate::commands::made::check(creation)?;
         let mut vm = Vm::load(creation, &saved, self.shared.clone())?;
-        if !vm.functions.is_empty() {
+        if !vm.functions.is_empty() || !creation.manifest.commands.is_empty() {
             self.started.push(creation.id.clone());
         }
         vm.built_in = creation.origin == crate::creations::Origin::Base;

@@ -9,6 +9,7 @@
 //! can read creations' command lines with the same code.
 
 mod args;
+pub mod made;
 mod read;
 mod select;
 mod suggest;
@@ -17,7 +18,7 @@ pub mod path;
 pub use args::{Args, Coord, Kind, Value, ticks};
 pub use read::{Failure, Read, Why};
 pub use select::{Base, Is, PLAYER, Range, Selector, Sort, Whole, plain};
-pub use suggest::{Tab, candidates, picked, tab};
+pub use suggest::{Tab, candidates, picked, picked_from, tab, tab_from};
 
 /// Who may use a part of the tree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +68,12 @@ pub trait Env {
     /// Every kind of creature, as it's typed.
     fn creatures(&self) -> Vec<String> {
         vec![]
+    }
+    /// What `$name` stands for in this line, in a function a declared
+    /// command runs (`made`). It's only ever read as one argument, or put in
+    /// words, never as a command, a selector or anything else of the line.
+    fn given(&self, _name: &str) -> Option<&str> {
+        None
     }
 }
 
@@ -322,6 +329,11 @@ impl<R> Tree<R> {
         let mut t = Tree::default();
         t.root.next.extend(commands);
         t
+    }
+
+    /// Whether this word is one of the commands, by any of its names.
+    pub fn has(&self, name: &str) -> bool {
+        self.root.next.iter().any(|n| matches!(&n.what, What::Word(w, o) if *w == name || o.contains(&name)))
     }
 
     /// The commands' names, in the tree's order.

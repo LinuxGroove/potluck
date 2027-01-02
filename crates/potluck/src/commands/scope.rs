@@ -90,12 +90,15 @@ impl Scope {
             Answer::Private(_) => Ok(()),
             Answer::Tell { who, .. } | Answer::Own { who, .. } | Answer::Home { who } | Answer::Find { who } | Answer::Worlds { who } | Answer::Portal { who, .. } | Answer::Staff { who, .. } if *who == me => Ok(()),
             Answer::Go { who, going } if *who == me && going.by.is_none() => Ok(()),
-            Answer::Functions { .. } | Answer::Timers { .. } => Ok(()),
+            // and a creation's own command says itself who it's for
+            Answer::Functions { .. } | Answer::Timers { .. } | Answer::Made { .. } => Ok(()),
             // their creation's
             Answer::Function { name, .. } | Answer::Schedule { name, .. } => {
                 let c = super::functions::home_of(name);
                 if self.made(c) { Ok(()) } else { Err(format!("{name} isn't your creation's.")) }
             }
+            // only where they've been asked, whoever asked
+            Answer::Marks { how: super::marks::How::Answer { .. }, .. } => Ok(()),
             // kept apart from the world's and every other creation's
             Answer::Marks { of, .. } | Answer::Data { change: super::data::Change { of, .. }, .. } if self.made(of) => Ok(()),
             Answer::Summon { name, .. } => {

@@ -109,6 +109,10 @@ pub struct Manifest {
     /// `functions/` folder: `[functions]`.
     #[serde(skip_serializing_if = "crate::commands::functions::ByItself::is_empty")]
     pub functions: crate::commands::functions::ByItself,
+    /// Commands of its own, `/bedwars start`, that functions do the work of:
+    /// `[commands.start]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, potluck_commands::made::Declared>,
 }
 
 impl Manifest {
@@ -200,6 +204,7 @@ impl Default for Manifest {
             themes: vec![],
             uses: BTreeMap::new(),
             functions: Default::default(),
+            commands: BTreeMap::new(),
             products: BTreeMap::new(),
         }
     }

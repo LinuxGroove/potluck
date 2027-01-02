@@ -963,7 +963,7 @@ impl Look {
         self.id.is_none_or(|id| e.id == id)
             && self.before.is_none_or(|n| e.id > 0 && e.id < n)
             && by.is_none_or(|by| e.by.is_some_and(|n| by.contains(&n)))
-            && self.command.as_deref().is_none_or(|c| e.command.as_deref() == Some(c))
+            && self.command.as_deref().is_none_or(|c| e.command.as_deref().is_some_and(|n| n == c || n.strip_prefix(c).is_some_and(|n| n.starts_with(' '))))
             && self.since.is_none_or(|t| e.at >= t)
             && (!self.failed || e.ok == Some(false))
             && self.near.is_none_or(|(at, r)| e.pos.is_some_and(|p| Vec3::from_array(p).distance(at) <= r))

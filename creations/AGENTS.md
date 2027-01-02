@@ -1022,7 +1022,7 @@ end)
 - The rest of the API works in a case as in `main.luau`: `world.block`, `world.pockets`, `store.get` and so on. `main.luau`'s locals aren't reachable: use `test.kind` and `test.creature`.
 - `wait`, `player`, `move` and what players do hand over to the game, so give each a line of its own rather than putting one inside a call to `world` or a creature: `local p = test.player()` and then `world.spawn(kind, p.position)`, not `world.spawn(kind, test.player().position)`.
 
-<!-- page: functions | Files of commands that run by themselves: scores, tags and rules with no code -->
+<!-- page: functions | Files of commands, run by themselves or by a command of your own: scores, tags and rules with no code -->
 
 ## Functions: files of commands
 
@@ -1048,11 +1048,40 @@ execute if score @s points matches 10.. run title @a We have a winner!
 ```
 
 - **What sets one off:** `player_joined`, `player_left`, `player_fell`, `player_hit`, `block_placed`, `block_broken`, `block_used`, `item_placed` and `item_used`. The function runs as the player (`@s`), where the block was or where they fell. For `player_hit` it's as whoever hit, at whoever was hit, so `@p` is the one who was hit. A function can also run another (`function count`), or itself later (`schedule function count 5s`).
-- **What they can use:** `scoreboard`, `tag`, `team` and `data` for what the game remembers; `execute` for who, where and if; `summon` and `kill` for your own creatures; `give` and `clear` for your own blocks and items; `setblock`, `fill` and `clone` inside your areas (`@potluck/arena`); `title`, `tellraw` and `playsound`. The field guide on the website has every command. No function can use `op`, `deop`, `staff`, `kick`, `ban`, `pardon`, `allow`, `log`, `undo`, `msg`, `r`, `p`, `help`, `find`, `home`, `worlds`, `spectate` or `ai`.
+- **What they can use:** `scoreboard`, `tag`, `team` and `data` for what the game remembers; `execute` for who, where and if; `summon` and `kill` for your own creatures; `give` and `clear` for your own blocks and items; `setblock`, `fill` and `clone` inside your areas (`@potluck/arena`); `title`, `tellraw` and `playsound`. The field guide on the website has every command. No function can use `op`, `deop`, `staff`, `kick`, `ban`, `pardon`, `allow`, `log`, `undo`, `msg`, `r`, `p`, `help`, `find`, `home`, `worlds`, `spectate`, `ai` or `trigger`.
 - **Whom they reach:** players standing in one of your creation's areas, and your own creatures. Anyone else isn't found.
 - **Names are your own.** Your scores, tags, teams and data are kept apart from every other creation's, with the world, so `points` is only ever yours. Someone who runs the world writes it `yourcreation:points`. A creation keeps 64 KB of data at most.
 - **Limits:** one run stops at 1,000 commands, 32 functions deep or 262,144 blocks. When the world falls behind, tick functions miss runs and don't make them up. One that stops at a limit 20 times in a row is turned off until the creation starts again. What goes wrong is in the log in Look inside, with its file and line.
 - They work in worlds with cheats off too: a function can do no more than your code.
+
+## Commands of your own
+
+A table in `potluck.toml` gives your creation a command, and a function does the work:
+
+```toml
+[commands.start]                       # /yourcreation start 4 red
+about = "Starts a round"               # for /help
+args = ["rounds: whole 1..8 = 4", "color: word red|blue = red"]
+run = "start"                          # functions/start.txt
+who = "operator"                       # player, operator or developer
+alias = true                           # also /start, if nothing else wants it
+```
+
+```text
+# functions/start.txt
+scoreboard players set #rounds points $rounds
+team join $color @s
+title @a The $color team goes first!
+```
+
+- **Who:** `player` is everyone in the world, as a part of your game. `operator` is whoever runs the world, and you; it's what you get when you leave `who` out. `developer` is only you.
+- **Arguments** are `name: kind`, in order: `whole 1..8`, `word red|blue`, `player` (a name), `item`, `block`, and `text` (the rest of the line, so it comes last). Add ` = 4` for what it is when it's left out. Errors and Tab come from these, with nothing for you to do. 32 commands and 6 arguments each at most.
+- **`$rounds`** in the function, and in the functions it runs, is what was typed. It's always one finished value: by itself where an argument goes, inside a name (`#$color`, `@a[team=$color]`) when it's only letters and digits, or anywhere in words and JSON. It's never read as a command or a selector, so nobody can type one into yours.
+- **`@s`** is whoever typed it, and your function can answer them (`title @s ...`) wherever they are. Otherwise it reaches what your other functions do.
+- Younger players get your commands only once your creation is checked for all ages, and never a `text` argument.
+- If your creation's id is one of Potluck's own commands (`weather`), its commands start with the id and your market code, as `/help` shows.
+
+To ask players something and let each answer once: `scoreboard players enable @a choice`, then `/trigger yourcreation:choice set 2` sets their own score in your objective `choice`.
 
 <!-- page: found | Genres, themes and how players find it -->
 

@@ -7,3 +7,4 @@ repository.workspace = true
 description = "Potluck's commands: the tree they're read by, what goes wrong and where, and what could come next"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }

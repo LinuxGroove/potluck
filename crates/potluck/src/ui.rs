@@ -2146,6 +2146,9 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 }
             }
             v.push(button("Back", Act::Back));
+            for line in crate::commands::made::Commands::page(c) {
+                v.push(note(line));
+            }
             let lic = format!("License {} · {} files · {:.1} KB", m.license, c.files.len(), c.size() as f32 / 1024.0);
             v.push(note(lic));
             if let Some(code) = &c.code {
