@@ -25,6 +25,7 @@ The market is a separate service, and its code is private (`LinuxGroove/potluck-
 | Worlds shared from home | `/api/worlds`, `/api/worlds/share`, `/api/worlds/join`, `/api/worlds/invite`, `/api/worlds/stop`, `/api/relay/allow` | The game, the relay |
 | Servers | `/api/pass`, `/api/servers`, `/api/servers/heartbeat`, `/api/servers/boards`, `/api/servers/saves`, `/api/games/hosted`, `/api/official` | The game, `potluck-server` |
 | The fleet | `/api/fleet/heartbeat`, `/api/fleet/worlds`, `/api/fleet/wait`, `/api/fleet/manifest`, `/api/fleet/files/*` | `potluck-server` on fleet nodes |
+| The command log | `/api/fleet/commands` (POST), `/api/fleet/commands/{world}` (GET) | `potluck-server` on fleet nodes |
 | Web maps | `/api/fleet/map` (POST), `/api/fleet/map/{world}` (GET) | `potluck-server` on fleet nodes |
 | Saves, shop, video, arcade | `/api/c/{code}/owned`, `/api/arcade/*`, `/api/video`, `/api/video/*`, `/api/rights` | The game |
 | Play test feedback | `/api/playtest/feedback` | The game's play test recorder |
@@ -50,6 +51,16 @@ A creation's own maker has commands for what belongs to it, wherever it runs (do
 - **The answer is empty** for a younger player, a banned account and someone playing incognito, and leaves out what a moderator hid or took down. A creation its maker took off the market or kept to a code still counts, since it still runs by its code. It never says which of those it was.
 - **It's limited** like other asks: a few at once and a few hundred a day for an account, over which it answers 429. A world asks once as someone joins.
 - **An error, or an older market without the call, means nobody made anything here**, and the world goes on as before.
+
+## The command log
+
+A fleet node copies each of its worlds' command log (`cmdlog.rs`, docs/commands-plan.md, section 10) to the market with every heartbeat. The market only ever adds to its copy: no call changes a line or takes one out.
+
+- **`GET /api/fleet/commands/{world}`** (fleet node token): `{ "last": ["<sha256>", ...] }`, the hash of the last line of each log the market has of that world, the newest first. A world has a log a node, since one that moves starts afresh there. The node carries on after the first of them it finds in its own, or starts a new log when it has none.
+- **`POST /api/fleet/commands`** (fleet node token), JSON: `world`, `after` (the hash of the line these come after; empty starts a new log), `lines` (as they stand in the file, in order, without their line ends), `people` (`[{ "n", "key", "name" }]`, those who are new or renamed: the lines have only their numbers, and `key` is a handle with an @ or the name they play by) and `texts` (a function's SHA-256 to what it said). All but `world` may be left out, and a call with no lines only adds people and texts to the log that ends at `after`. At most 20,000 lines, 1,000 people and 8 MB. It answers `{ "last", "texts" }`: where the copy ends now, and the hashes of functions the lines name and the market hasn't the text of. A call counts whole or not at all.
+- **Errors:** 403 for a world that isn't the node's (it may still end a log it began), 409 when the market's copy doesn't end at `after`: the node asks again where it was.
+- **A line that doesn't follow the one before it is taken and marked**, so a log changed on its server shows. A line's fields may grow; the market keeps every line whole and reads what it knows.
+- **Older markets** answer 404, and the node tries again every five minutes.
 
 ## Web maps
 

@@ -365,7 +365,7 @@ impl Hands<'_> {
                 } else if !self.jobs.is_empty() {
                     Err("Once is enough.".into())
                 } else {
-                    confirm(self.log, self.chat.undoing.remove(&by).filter(|s| s.mine == mine), self.set(), self.now).and_then(|back| {
+                    confirm(self.log, self.chat.undoing.remove(&by).filter(|s| s.mine == mine), self.set(), self.now, by == CONSOLE).and_then(|back| {
                         self.put_settings(back.set)?;
                         self.put_moved(by, &back.moved);
                         self.beside.stayed = back.stayed;

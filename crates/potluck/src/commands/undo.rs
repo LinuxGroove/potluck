@@ -42,6 +42,8 @@ pub const MAX_WORK: usize = 4;
 const MAX_UNDONE: usize = 50;
 /// How long `/undo confirm` waits for, in seconds.
 const ASKED_FOR: f64 = 60.0;
+/// And from the console, whose answers go round by the market.
+const ASKED_FOR_CONSOLE: f64 = 600.0;
 
 // ---------- what was there ----------
 
@@ -729,8 +731,8 @@ pub struct Back {
 }
 
 /// What doing what someone was shown comes to, with the world set as it is.
-pub fn confirm(log: &CommandLog, shown: Option<Shown>, mut set: Set, now: f64) -> Result<Back, String> {
-    let shown = shown.filter(|s| now - s.at <= ASKED_FOR).ok_or("There's nothing to confirm: /undo last, or /undo and a command's number, first.")?;
+pub fn confirm(log: &CommandLog, shown: Option<Shown>, mut set: Set, now: f64, console: bool) -> Result<Back, String> {
+    let shown = shown.filter(|s| now - s.at <= if console { ASKED_FOR_CONSOLE } else { ASKED_FOR }).ok_or("There's nothing to confirm: /undo last, or /undo and a command's number, first.")?;
     // someone else may have undone it meanwhile
     let all = log.undos();
     if let Some(id) = shown.ids.iter().find(|id| !all.iter().any(|u| u.id == **id && !u.undone)) {

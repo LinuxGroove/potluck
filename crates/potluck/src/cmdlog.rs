@@ -16,7 +16,7 @@
 //! People are numbers in it (`#3`), their names in `people.json` beside it,
 //! so a name can go without breaking the chain.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -97,6 +97,9 @@ struct Entry {
     /// The command that undid it, as `search` finds it: never written.
     #[serde(skip)]
     undone: u64,
+    /// What it changed was kept, so `/undo` can reach it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    undo: bool,
     /// The first command since the last save, for `lost`: `id` is the last.
     #[serde(default, skip_serializing_if = "is_zero")]
     from: u64,
@@ -288,6 +291,8 @@ struct Book {
     undos: VecDeque<(Undoes, Vec<u8>)>,
     /// Commands refused for coming too fast, by whom, not written yet.
     floods: HashMap<u32, u64>,
+    /// Commands whose changes are kept, and that aren't over yet.
+    kept: HashSet<u64>,
     /// The functions' texts kept already, and the day.
     texts: HashMap<String, i64>,
 }
@@ -557,7 +562,8 @@ impl CommandLog {
         }
         let mut b = self.book.lock().unwrap();
         let why = went.why.map(|w| b.people.hide(&w));
-        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, ran: went.ran, ..Default::default() }) {
+        let undo = b.kept.remove(&id);
+        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, undo, ran: went.ran, ..Default::default() }) {
             warn!("The command log couldn't say how command {id} went: {e}");
         }
     }
@@ -653,6 +659,7 @@ impl CommandLog {
                 }
             }
         }
+        b.kept.insert(id);
         Ok(())
     }
 
@@ -1236,5 +1243,6 @@ pub fn cli(data: &Path, args: &[String]) -> i32 {
     code
 }
 
+pub mod copy;
 #[cfg(test)]
 mod tests;
