@@ -94,6 +94,9 @@ struct Entry {
     /// The commands it undid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     undid: Vec<u64>,
+    /// The creations whose round it stopped counting for the boards.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    spoiled: Vec<String>,
     /// The command that undid it, as `search` finds it: never written.
     #[serde(skip)]
     undone: u64,
@@ -293,6 +296,8 @@ struct Book {
     floods: HashMap<u32, u64>,
     /// Commands whose changes are kept, and that aren't over yet.
     kept: HashSet<u64>,
+    /// The rounds those stopped from counting.
+    spoiled: HashMap<u64, Vec<String>>,
     /// The functions' texts kept already, and the day.
     texts: HashMap<String, i64>,
 }
@@ -563,7 +568,8 @@ impl CommandLog {
         let mut b = self.book.lock().unwrap();
         let why = went.why.map(|w| b.people.hide(&w));
         let undo = b.kept.remove(&id);
-        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, undo, ran: went.ran, ..Default::default() }) {
+        let spoiled = b.spoiled.remove(&id).unwrap_or_default();
+        if let Err(e) = b.put(Entry { id, state: "done".into(), ok: Some(went.ok), count: went.count.into(), why, undid, undo, spoiled, ran: went.ran, ..Default::default() }) {
             warn!("The command log couldn't say how command {id} went: {e}");
         }
     }
@@ -661,6 +667,12 @@ impl CommandLog {
         }
         b.kept.insert(id);
         Ok(())
+    }
+
+    /// A command that isn't over yet changed these creations' rounds, which
+    /// don't count for the boards now.
+    pub fn spoils(&self, id: u64, creations: Vec<String>) {
+        self.book.lock().unwrap().spoiled.entry(id).or_default().extend(creations);
     }
 
     /// Every command whose changes are kept, newest first.
@@ -1007,7 +1019,7 @@ fn search(days: impl Iterator<Item = (i64, String)>, people: &People, look: &Loo
                 }
                 "started" => {
                     if let Some(d) = done.remove(&e.id) {
-                        (e.ok, e.count, e.why, e.state, e.undid, e.ran) = (d.ok, d.count, d.why, d.state, d.undid, d.ran);
+                        (e.ok, e.count, e.why, e.state, e.undid, e.spoiled, e.ran) = (d.ok, d.count, d.why, d.state, d.undid, d.spoiled, d.ran);
                     }
                 }
                 "done" => {}
@@ -1083,6 +1095,9 @@ fn told(e: &Entry, gone: bool, people: &People) -> (String, String) {
         [] => {}
         [one] => how.push(format!("undid #{one}")),
         many => how.push(format!("undid {} commands", many.len())),
+    }
+    if !e.spoiled.is_empty() {
+        how.push(format!("stopped a round of {} counting for the boards", e.spoiled.join(" and ")));
     }
     if e.undone > 0 {
         how.push(format!("undone by #{}", e.undone));

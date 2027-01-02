@@ -29,6 +29,7 @@ mod carry;
 pub mod creatures;
 pub mod data;
 pub mod execute;
+pub mod fair;
 pub mod functions;
 pub mod made;
 pub mod marks;

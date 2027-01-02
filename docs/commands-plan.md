@@ -148,7 +148,7 @@ In a world the developer hosts themselves they're also its operator, so they hav
 
 **Built so far:** `/summon`, `/kill` for creatures, `/give`, `/clear` of a thing, `/setblock`, `/fill`, `/clone`, `/undo` (never with `force`), `/tellraw`, `/title` and `/playsound`. The market is asked as someone joins (`/api/pass/owns`), about every creation the world has with a code, so one added while they're there counts from their next visit. Someone who came through a portal on a ticket alone has no pass to ask with, so they get this only where they joined straight. A younger player gets it only in worlds of their own. `/undo` reaches only their own commands, and only while all of what one did is still their creation's. A creation's own things can be given without limit, in survival too, so a world where that would spoil the balance can turn it off (`creation_developers`); all of it is logged and can be undone. Whoever runs the world is told once a visit when someone has commands there this way. What they do is in the log as "the maker of a creation here". Still to come: `/tp`, `/execute`, `/log` and `/say` within their creation, its knobs, and what phases 4 and 5 bring.
 
-**Fair play:** once a gated command from any tier touches a round or a player in it, that round no longer counts for market boards, and the log says why. No command reads or changes `@potluck/saves` or `@potluck/shop`.
+**Fair play:** once a gated command from any tier touches a round or a player in it, that round no longer counts for market boards, and the log says why. (Built, in `commands/fair.rs`: it goes by what a command changed, its undo too. That's what a player in the game's area has, can do or where they are, the blocks and creatures in the area, the creation's own scores and data, its functions and commands, and the world's rules. Someone watching doesn't count. What's changed while a round waits counts for the one that comes of it. The boards take nothing more from that round, in the world and on the market alike, everyone in it is told once, and the next round counts again.) No command reads or changes `@potluck/saves` or `@potluck/shop`.
 
 ### Potluck developers
 
@@ -411,7 +411,7 @@ The arguments use the types in section 4, so errors and Tab come for free. The f
 - A creation whose id is one of our commands has its market code after it (`/weather-abcd2345`), or `-creation` while it isn't shared.
 - Look inside lists them, and a mistake in one stops the creation from starting, with the reason.
 - `/trigger OBJECTIVE`, with `add N` or `set N`, works once after `/scoreboard players enable NAME OBJECTIVE`. An answer isn't undone; being let to answer is.
-- Still to come: `world.toml`'s, `@potluck/command`, using one inside `/execute`, and rounds that stop counting for boards after an `operator` one.
+- Still to come: `world.toml`'s, `@potluck/command`, and using one inside `/execute`.
 
 ### With Luau
 

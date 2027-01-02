@@ -742,6 +742,7 @@ pub fn run(
             r.ran().commands += n;
             refused.iter().filter(|w| !fine(w)).for_each(|w| r.failed(&at, w));
             let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here, owner, quiet: Some(pid), unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
+            let games = super::fair::about(lines.iter().flatten(), here, &hands.voxels.arena);
             let mut changed = false;
             for answers in lines {
                 hands.unsaid.clear();
@@ -752,6 +753,10 @@ pub fn run(
                 }
             }
             let (jobs, beside) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.beside));
+            // a game's own, by itself or for anyone who plays it, is the game
+            if home == WORLD || r.by.is_some() && !r.lent.as_ref().is_some_and(|l| l.playing) {
+                hands.fair(r.work.id, games, &jobs, &beside);
+            }
             r.blocks += jobs.iter().map(|j| j.size()).sum::<i64>();
             r.work.jobs.extend(jobs);
             r.work.beside.add(beside);
