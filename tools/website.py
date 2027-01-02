@@ -183,7 +183,7 @@ class Site:
   <div><b>Play</b><a href="{r('get.html')}">Get Potluck</a><a href="{r('guide.html')}">How to play</a><a href="{r('field-guide/index.html')}">Field guide</a><a href="{r('minigames.html')}">Mini games</a><a href="{r('play/index.html')}">Player guides</a></div>
   <div><b>Make</b><a href="{r('make/index.html')}">Make with a coding helper</a><a href="{r('make/tutorials/index.html')}">Make, step by step</a><a href="{r('make/api.html')}">The creation API</a><a href="{r('make/promise.html')}">The API's promise</a><a href="{r('share.html')}">Share</a></div>
   <div><b>Docs</b><a href="{r('docs/index.html')}">All docs</a><a href="{r('docs/hosting.html')}">Hosting</a><a href="{r('docs/parents.html')}">Parents</a><a href="{r('docs/contributing.html')}">Contributing</a><a href="{r('community.html')}">Community</a></div>
-  <div><b>LinuxGroove</b><a href="https://linuxgroove.com/">LinuxGroove Games</a><a href="{REPO}">Source on GitHub</a><a href="{REPO}/issues">Report a problem</a></div>
+  <div><b>LinuxGroove</b><a href="https://linuxgroove.com/">LinuxGroove Games</a><a href="{REPO}">Source on GitHub</a><a href="{REPO}/issues">Report a problem</a><a href="{r('terms.html')}">Terms of service</a></div>
   <div><b>Market</b><a href="{r('market/index.html')}">Browse the market</a>{self.market_link()}</div>
 </div></footer>
 <script src="{r('static/site.js')}" defer></script>

@@ -4,5 +4,13 @@
   "releases": false,
   "market_live": false,
   "market": "https://market.potluck.linuxgroove.com",
-  "deep_links": false
+  "deep_links": false,
+  "terms": {
+    "draft": true,
+    "date": "",
+    "company": "",
+    "address": "",
+    "contact": "",
+    "law": ""
+  }
 }

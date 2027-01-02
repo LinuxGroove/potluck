@@ -22,13 +22,17 @@ python3 -m http.server -d build/site                             # look at it on
 | `tools/linkcheck.py` | After a build, finds dead links and anchors |
 | `site/static/` | `site.css`, `site.js` (the field guide's filters and the front page's Tweak), the fonts (Bungee and Barlow, OFL) |
 | `site/img/shots/` | Screenshots from the game, at 1600 and 800 pixels wide |
-| `site/site.json` | What's live: `url` (for link previews), `snap_published`, `releases`, `market_live`. Change these as each goes live, and the Get and Share pages follow |
+| `site/site.json` | What's live: `url` (for link previews), `snap_published`, `releases`, `market_live`. Change these as each goes live, and the Get and Share pages follow. `terms` holds the facts the terms of service need (who runs Potluck, where to write, whose law, from when); while `draft` is on, a gap shows in [brackets], and turned off, a gap stops the build |
 
-A hand-written page starts with a comment giving its `title`, `description` and `section` (which item of the bar it lights). Slots are `{{ name args }}`: `shot`, `count`, `link`, `creation`, `thing`, `module`, `modules`, `bridge-tools`, `tile`, `parade`, `tweak`, `tool-levels`, `ores`, `foods`, `armor`, `weapons`, `charms`, `fuels`, `crops`, `relics`, `seasons`, `sea`, `bottom`, `lines`, `code`, `status` and `get` (see `Pages.slot_*`). Links between pages stay relative, so the site works from any folder.
+A hand-written page starts with a comment giving its `title`, `description` and `section` (which item of the bar it lights). Slots are `{{ name args }}`: `shot`, `count`, `link`, `creation`, `thing`, `module`, `modules`, `bridge-tools`, `tile`, `parade`, `tweak`, `tool-levels`, `ores`, `foods`, `armor`, `weapons`, `charms`, `fuels`, `crops`, `relics`, `seasons`, `sea`, `bottom`, `lines`, `code`, `status`, `terms` and `get` (see `Pages.slot_*`). Links between pages stay relative, so the site works from any folder.
 
 ## The market's pages
 
 `/market/` is a copy of the market's public, all-ages content, so visitors can browse it without leaving the site. `python3 tools/market_snapshot.py` reads the market's `/api/public/*` one request at a time (`--delay`, a second by default) and writes `build/market-data`; `tools/website.py` turns it into a page for every creation, a page for each kind, the boards, the servers, a search that loads one small file per two letters, a `sitemap.xml` and a `robots.txt`. The Website workflow takes a fresh copy twice a day, and when the market doesn't answer the last copy stays (the tool exits 3 and leaves it alone). Pull requests and pushes use the last copy, never the market. Without any copy the pages say the market is on its way. `static/market.js` copies a creation's code, searches, hides what the market has taken down since the copy (`/api/public/removed`) and refreshes the servers page. `deep_links` in `site.json` turns on the Open in Potluck button (`potluck://c/CODE`) once the game handles it.
+
+## The terms of service
+
+`site/pages/terms.html` is what players agree to for playing online, and what a parent agrees to for a child. Its section 2 says which messages are saved and for how long, so **a change to what's logged, or for how long, changes that page too**. It's a draft until a lawyer has read it: then fill in `terms` in `site.json` and turn `draft` off.
 
 ## Screenshots
 
