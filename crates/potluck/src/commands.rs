@@ -463,7 +463,7 @@ fn scoreboard() -> Node<Does> {
     let show: Does = |a| Command::Marks(How::Show { objective: Some(a.text("OBJECTIVE")).filter(|o| !o.is_empty()) });
     let reset: Does = |a| Command::Marks(How::Reset { who: a.text("HOLDER"), objective: Some(a.text("OBJECTIVE")).filter(|o| !o.is_empty()) });
     word("scoreboard")
-        .needs(Gate::World)
+        .needs(Gate::Maker)
         .cheat()
         .then(
             word("objectives")
@@ -544,7 +544,7 @@ fn data() -> Node<Does> {
     };
     word("data")
         .about("keeps anything else a world should remember: numbers, words, lists and maps, under names of your own or on players and creatures")
-        .needs(Gate::World)
+        .needs(Gate::Maker)
         .cheat()
         .then(word("list").runs(list))
         .then(
@@ -562,7 +562,7 @@ fn data() -> Node<Does> {
 fn tag() -> Node<Does> {
     use marks::How;
     const TAG: Kind = Kind::Label(marks::TAG);
-    word("tag").about("short labels on players and creatures, for selectors to find them by").needs(Gate::World).cheat().then(
+    word("tag").about("short labels on players and creatures, for selectors to find them by").needs(Gate::Maker).cheat().then(
         arg("NAME", Kind::Entities)
             .then(word("add").then(end("TAG", TAG, |a| Command::Marks(How::Tag { who: a.text("NAME"), tag: a.text("TAG"), on: true }))))
             .then(word("remove").then(end("TAG", TAG, |a| Command::Marks(How::Tag { who: a.text("NAME"), tag: a.text("TAG"), on: false }))))
@@ -581,7 +581,7 @@ fn team() -> Node<Does> {
     let leave: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: None });
     word("team")
         .about("puts players and creatures (or you) in teams, one each, for selectors to find them by; a team's color is the color of its players' names")
-        .needs(Gate::World)
+        .needs(Gate::Maker)
         .cheat()
         .then(word("add").then(end("TEAM", Kind::Label("a new team"), make).then(end("COLOR", COLOR, make))))
         .then(word("color").then(arg("TEAM", TEAM).then(end("COLOR", COLOR, |a| Command::Marks(How::Color { name: a.text("TEAM"), color: a.choice("COLOR").unwrap_or("white") })))))
@@ -1099,6 +1099,13 @@ impl<'a> Asked<'a> {
     pub fn scope(&self) -> Option<&'a scope::Scope> {
         self.here.iter().find(|p| p.id == self.who.id && !p.may_run())?.scope.as_ref()
     }
+
+    /// What commands keep as far as a creation's maker goes, who types them
+    /// by hand: their creations' own and nothing of the world's. None for
+    /// anyone else, and in functions, which have their creation's already.
+    fn theirs(&self) -> Option<marks::Marks> {
+        self.scope().filter(|_| self.inside.is_none()).map(|s| self.marks.only(&s.creations))
+    }
 }
 
 /// What the host does with a command a player sent.
@@ -1293,6 +1300,8 @@ pub struct Heard {
 
 /// Reads a line someone sent.
 pub fn hear(ask: &Asked) -> Option<Heard> {
+    let theirs = ask.theirs();
+    let ask = &Asked { marks: theirs.as_ref().unwrap_or(ask.marks), ..*ask };
     if let Some(heard) = ask.made.hear(ask) {
         return Some(heard);
     }
@@ -1330,6 +1339,9 @@ pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
 
 /// What the host does about a command it has read, or why not.
 pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<Answer>, String> {
+    // whoever asks for a trigger, it's answered like anyone does
+    let theirs = if let Command::Marks(marks::How::Answer { .. }) = cmd { None } else { ask.theirs() };
+    let ask = Asked { marks: theirs.as_ref().unwrap_or(ask.marks), ..ask };
     let out = if run.store.is_empty() {
         decided(chat, ask, run, cmd)?
     } else {
