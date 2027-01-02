@@ -54,6 +54,7 @@ use creatures::Creature;
 use execute::{Run, Step, Test, Who};
 use pockets::XpHow;
 
+use crate::settings::Inbox;
 use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
 
@@ -1020,7 +1021,10 @@ pub struct Player {
     pub young: bool,
     /// Incognito: no private messages either way, and nobody goes to them.
     pub quiet: bool,
-    /// A younger player's friends here, by their own game's word (`pals`).
+    /// Who they take private messages from: friends only when younger.
+    pub inbox: crate::settings::Inbox,
+    /// Which players here those are (friends, or their party), by their own
+    /// game's word (`pals`). Empty and unused for `Inbox::Anyone`.
     pub friends: Vec<u32>,
     pub pos: Vec3,
     /// Round and up. Only who typed the command has said how far up or down
@@ -1388,6 +1392,11 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             Err(format!("You can write only to your friends, and {} isn't one the market knows of.", to.name))
         } else if to.young && !to.friends.contains(&who.id) {
             Err(format!("Only {}'s friends can write to them.", to.name))
+        } else if to.inbox != Inbox::Anyone && !to.friends.contains(&who.id) {
+            Err(match to.inbox {
+                Inbox::Party => format!("{} gets private messages only from their party.", to.name),
+                _ => format!("Only {}'s friends can write to them.", to.name),
+            })
         } else {
             Ok(())
         }

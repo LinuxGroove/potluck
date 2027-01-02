@@ -517,7 +517,7 @@ fn main() {
     {
         // every line of chat, for the operator; their own word list, if they keep one
         let mut chat = app.world_mut().resource_mut::<chat::Chat>();
-        chat.log = Some(settings::data_dir().join("chat.jsonl"));
+        chat.log = Some(potluck::chatlog::ChatLog::new(settings::data_dir()));
         if let Ok(words) = std::fs::read_to_string(settings::data_dir().join("chat_words.txt")) {
             chat.use_words(&words);
             info!("Chat hides the words in {}", settings::data_dir().join("chat_words.txt").display());

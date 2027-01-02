@@ -2397,7 +2397,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 v.push(Item { label: "Can join servers from the market's list".into(), kind: Kind::Toggle { key: "servers".into(), value: settings.servers } });
                 v.push(toggle("Can chat in a world", "chat", settings.chat));
                 if settings.young {
-                    v.push(toggle("Can type chat (off: quick lines)", "young_free_chat", settings.young_free_chat));
+                    v.push(toggle("Can type chat (off: quick lines)", "young_typing", !settings.young_quick_lines));
                 }
                 v.push(toggle("Can share worlds with friends", "share_worlds", settings.share_worlds));
                 v.push(toggle("Can join friends' worlds", "join_worlds", settings.join_worlds));
@@ -3696,7 +3696,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                             on(settings.share_worlds),
                             on(settings.join_worlds)
                         )),
-                        if settings.young { note("Bad language in chat is always hidden.") } else { toggle("Hide bad language in chat", "chat_filter", settings.chat_filter) },
+                        if settings.young { note("Bad language, phone numbers and addresses are always hidden in chat.") } else { toggle("Hide bad language in chat", "chat_filter", settings.chat_filter) },
+                        if settings.young { note("Only your friends can send you private messages.") } else { crate::party::inbox(settings) },
                         button("Family", Act::OpenParents),
                         note(if settings.parent_pin.is_empty() { "A parent can set a PIN there, so only they can change these." } else { "Locked with a parent's PIN." }),
                     ]
@@ -4572,7 +4573,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         // younger players' chat is always filtered
         ("chat_filter", KnobValue::Toggle(b)) if !settings.young => settings.chat_filter = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,
-        ("young_free_chat", KnobValue::Toggle(b)) if focus.parents_open => settings.young_free_chat = b,
+        ("young_typing", KnobValue::Toggle(b)) if focus.parents_open => settings.young_quick_lines = !b,
         // a parent's, once unlocked
         ("young", KnobValue::Toggle(b)) if focus.parents_open => {
             settings.young = b;

@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 102;
+pub const PROTOCOL: u32 = 103;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -80,7 +80,7 @@ pub struct PlayerSnap {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
     /// The color of their team (`commands::marks::COLORS`, from 1, or 0 for
-    /// none, PROTOCOL 102), sent when it changes.
+    /// none, PROTOCOL 103), sent when it changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<u8>,
 }
@@ -349,12 +349,15 @@ pub enum Msg {
     /// The market's word that this player is a Potluck developer, before
     /// their `/staff on` and now and then after (to the host, PROTOCOL 95).
     Vouch { pass: String },
-    /// Who's here with a market account, for a younger player's game to know
-    /// its friends by: their id, and a print only a friend's handle gives
+    /// Who this player takes private messages from (to the host, PROTOCOL
+    /// 102): said when it isn't anyone, and when it changes.
+    Inbox(crate::settings::Inbox),
+    /// Who's here with a market account, for the game of someone who takes
+    /// private messages only from some to know those by: their id, and a print only a friend's handle gives
     /// with `salt`, which is this connection's own (`pals::print`; from the
     /// host, PROTOCOL 98).
     Near { salt: String, here: Vec<(u32, String)> },
-    /// Which of them are this younger player's friends (to the host).
+    /// Which of them this player takes private messages from (to the host).
     Friends(Vec<u32>),
     /// A command a player typed, slash and all, and how far up they were
     /// looking (to the host, PROTOCOL 91; the look since 96).
@@ -499,6 +502,9 @@ pub struct Remote {
     /// game says, who it was last asked about, and what salts their prints
     /// (`pals`).
     pub friends: HashSet<u32>,
+    /// Who they take private messages from; friends only when younger,
+    /// whatever this says.
+    pub inbox: crate::settings::Inbox,
     pub asked_of: Vec<(u32, String)>,
     pub salt: String,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -572,6 +578,12 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// Whether they take private messages only from some, so the host asks
+    /// their game who here that is.
+    pub fn picks(&self) -> bool {
+        self.young || self.inbox != crate::settings::Inbox::Anyone
+    }
+
     /// An op here, or a Potluck developer whose powers are on.
     pub fn powers(&self) -> bool {
         self.op || self.staff.is_some()
@@ -631,7 +643,7 @@ impl Remote {
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
     let visit = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos() as u64);
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, team: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], makes_known: false, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, team: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), inbox: Default::default(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], makes_known: false, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -810,7 +822,7 @@ pub struct Net {
     pub portal_asks: Vec<(u32, String)>,
     /// Who the world's ops keep out and let in (`/ban`, `/allow`).
     pub door: crate::door::Door,
-    /// Which players here are friends of this game's younger player.
+    /// Which players here this game's player takes private messages from.
     pub pals: crate::pals::Pals,
 }
 
@@ -1847,9 +1859,19 @@ pub fn host_net(
                         }
                     }
                 }
+                Msg::Inbox(from) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| !p.young && p.inbox != from) {
+                            // who that is comes next, and until then it's nobody
+                            p.inbox = from;
+                            p.friends.clear();
+                            p.asked_of.clear();
+                        }
+                    }
+                }
                 Msg::Friends(ids) => {
                     if let Role::Host(h) = &mut net.role {
-                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.young) {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.picks()) {
                             p.friends = ids.into_iter().take(crate::pals::MOST).collect();
                         }
                     }
@@ -2329,16 +2351,16 @@ impl Net {
         }
     }
 
-    /// Asks each younger player's game which players here are its friends,
-    /// whenever who's here changes (`own`: the host's own player's handle).
+    /// Asks the game of each player who takes private messages only from some
+    /// (every younger one) which players here those are, whenever who's here changes (`own`: the host's own player's handle).
     pub fn ask_friends(&mut self, own: Option<&str>) {
         let me = self.my_id;
         let Role::Host(h) = &mut self.role else { return };
-        if !h.players.values().any(|p| p.young) {
+        if !h.players.values().any(Remote::picks) {
             return;
         }
         let here: Vec<(u32, String)> = own.map(|o| (me, o.to_string())).into_iter().chain(h.players.values().filter(|p| p.welcomed).filter_map(|p| Some((p.id, p.handle.clone()?)))).collect();
-        for p in h.players.values_mut().filter(|p| p.young && p.welcomed) {
+        for p in h.players.values_mut().filter(|p| p.picks() && p.welcomed) {
             let others: Vec<(u32, String)> = here.iter().filter(|(id, _)| *id != p.id).cloned().collect();
             if others == p.asked_of {
                 continue;
@@ -2364,7 +2386,12 @@ impl Net {
         }
     }
 
-    /// Tells the host which players here are this one's friends (a guest).
+    /// Tells the host who this player takes private messages from (a guest).
+    pub fn tell_inbox(&self, from: crate::settings::Inbox) {
+        self.send_host(&Msg::Inbox(from));
+    }
+
+    /// Tells the host which players here those are (a guest).
     pub fn tell_friends(&self, ids: Vec<u32>) {
         self.send_host(&Msg::Friends(ids));
     }

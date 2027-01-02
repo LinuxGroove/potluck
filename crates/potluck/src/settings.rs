@@ -126,9 +126,12 @@ pub struct Settings {
     /// Bad language in chat is starred out. On unless a player who isn't
     /// younger turns it off; ask `hides_words`, which knows younger players.
     pub chat_filter: bool,
-    /// A parent can let a younger player type their own chat lines. Off, they
-    /// send quick lines (and commands) only.
-    pub young_free_chat: bool,
+    /// A parent can keep a younger player's chat to quick lines (and
+    /// commands). Off, as it starts, they type their own.
+    pub young_quick_lines: bool,
+    /// Who may send this player private messages, once they're 13
+    /// (`Settings::inbox`).
+    pub inbox: Inbox,
     /// Who may join this player's world when they share it from home:
     /// "friends" or "code" (anyone with the code).
     pub world_who: String,
@@ -230,7 +233,8 @@ impl Default for Settings {
             story_arrows: "main".into(),
             chat: true,
             chat_filter: true,
-            young_free_chat: false,
+            young_quick_lines: false,
+            inbox: Inbox::Anyone,
             world_who: "friends".into(),
             has_friends: false,
             through_relay: false,
@@ -272,7 +276,49 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+/// Who a player takes private messages from.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Inbox {
+    #[default]
+    Anyone,
+    Party,
+    /// And whatever a newer game calls a choice this one hasn't got.
+    #[serde(other)]
+    Friends,
+}
+
+impl Inbox {
+    /// The next choice, as the privacy page turns them.
+    pub fn next(self) -> Inbox {
+        match self {
+            Inbox::Anyone => Inbox::Friends,
+            Inbox::Friends => Inbox::Party,
+            Inbox::Party => Inbox::Anyone,
+        }
+    }
+
+    pub fn says(self) -> &'static str {
+        match self {
+            Inbox::Anyone => "Anyone",
+            Inbox::Friends => "Friends",
+            Inbox::Party => "People in my party",
+        }
+    }
+}
+
 impl Settings {
+    /// Who may send this player private messages: for a younger player their
+    /// friends and nobody else, which nothing changes.
+    pub fn inbox(&self) -> Inbox {
+        if self.young { Inbox::Friends } else { self.inbox }
+    }
+
+    /// Whether a parent keeps this younger player's chat to quick lines.
+    pub fn quick_lines_only(&self) -> bool {
+        self.young && self.young_quick_lines
+    }
+
     /// Whether chat hides bad language: always for a younger player.
     pub fn hides_words(&self) -> bool {
         self.young || self.chat_filter
