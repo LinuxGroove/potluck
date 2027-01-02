@@ -392,6 +392,11 @@ impl Functions {
         self.loads.extend(by_itself.load.iter().map(|n| format!("{id}:{n}")));
     }
 
+    /// Every function there is, by the name it's typed by.
+    pub fn names(&self) -> Vec<String> {
+        self.all.keys().map(|n| n.strip_prefix("world:").unwrap_or(n).to_string()).collect()
+    }
+
     /// How many ticks have gone by since the last frame.
     fn ticks(&mut self, dt: f32) -> u32 {
         self.ticked += dt * TICKS;
@@ -512,6 +517,36 @@ impl Hands<'_> {
         Done::all(0)
     }
 
+    /// `/reload`: the world's own as its files have them now.
+    pub(super) fn reload(&mut self, by: u32) -> Done {
+        let mut own = (*self.scripts.own).clone();
+        // a server's are in its server.toml, which it reads as it starts
+        if let Some(id) = self.world.filter(|_| !self.server) {
+            let kept = match crate::worlds::reread(id) {
+                Ok(k) => k,
+                Err(why) => {
+                    self.tell(by, format!("Nothing was read: {why}"));
+                    return Done::not();
+                }
+            };
+            // a story's world has none
+            if !kept.story {
+                (own.functions, own.commands) = (kept.functions, kept.commands);
+            }
+        }
+        let missing = super::own::missing(&own, self.log.world().as_deref());
+        let load = own.functions.load.len() as u32;
+        self.scripts.set_own(own);
+        self.chat.functions.runaway.clear();
+        self.chat.functions.looked = 0.0;
+        self.tell(by, match missing {
+            Some(f) => format!("Read the world's functions again, but there's no {f}."),
+            None if load > 0 => format!("Read the world's functions again: {load} that run{} as it starts will now.", if load == 1 { "s" } else { "" }),
+            None => "Read the world's functions again.".to_string(),
+        });
+        Done::all(1)
+    }
+
     /// `/schedule function` and `/schedule clear`.
     pub(super) fn schedule(&mut self, by: u32, name: String, after: Option<f32>) -> Done {
         let short = name.strip_prefix("world:").unwrap_or(&name).to_string();
@@ -582,7 +617,7 @@ struct Seen {
 fn changes(a: &Answer) -> bool {
     !matches!(
         a,
-        Answer::Marks { .. } | Answer::Data { .. } | Answer::Tell { .. } | Answer::Own { .. } | Answer::Sound { .. } | Answer::Say { .. } | Answer::Blocks { .. } | Answer::Function { .. } | Answer::Made { .. } | Answer::Functions { .. } | Answer::Schedule { .. } | Answer::Timers { .. }
+        Answer::Marks { .. } | Answer::Data { .. } | Answer::Tell { .. } | Answer::Own { .. } | Answer::Sound { .. } | Answer::Say { .. } | Answer::Blocks { .. } | Answer::Function { .. } | Answer::Made { .. } | Answer::Functions { .. } | Answer::Schedule { .. } | Answer::Timers { .. } | Answer::Value(_) | Answer::Keep { .. } | Answer::Refused { .. }
     )
 }
 
@@ -843,7 +878,7 @@ pub fn run(
             r.left -= n;
             r.ran().commands += n;
             refused.iter().filter(|w| !fine(w)).for_each(|w| r.failed(&at, w));
-            let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here, owner, quiet: Some(pid), unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
+            let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here, owner, quiet: Some(pid), unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: default(), world: current.as_ref().and_then(|c| c.id.as_deref()), value: None, server: me.is_none() };
             let games = super::fair::about(lines.iter().flatten(), here, &hands.voxels.arena);
             let mut changed = false;
             for answers in lines {
@@ -853,8 +888,13 @@ pub fn run(
                 if done.ok {
                     r.went.count += 1;
                 } else {
+                    // only `store` brings one of those this far
                     let why = std::mem::take(&mut hands.unsaid);
-                    r.failed(&at, &why);
+                    if fine(&why) {
+                        r.went.why.get_or_insert(why);
+                    } else {
+                        r.failed(&at, &why);
+                    }
                 }
             }
             let (jobs, beside) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.beside));
@@ -1031,11 +1071,11 @@ impl Run {
     /// As a player who did something, where it was.
     fn of(id: u32, at: Option<Vec3>, here: &[Player]) -> Run {
         let Some(p) = here.iter().find(|p| p.id == id) else { return Run { who: Who::Player(id), ..Run::nowhere() } };
-        Run { who: Who::Player(id), at: Some(at.unwrap_or(p.pos)), way: p.way, eyes: false, hidden: p.quiet.then(|| p.name.clone()) }
+        Run { who: Who::Player(id), at: Some(at.unwrap_or(p.pos)), way: p.way, eyes: false, hidden: p.quiet.then(|| p.name.clone()), store: vec![] }
     }
 
     /// As nobody, from nowhere: a function that runs by itself.
     fn nowhere() -> Run {
-        Run { who: Who::Player(CONSOLE), at: None, way: (std::f32::consts::PI, 0.0), eyes: false, hidden: None }
+        Run { who: Who::Player(CONSOLE), at: None, way: (std::f32::consts::PI, 0.0), eyes: false, hidden: None, store: vec![] }
     }
 }

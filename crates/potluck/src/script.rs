@@ -292,6 +292,8 @@ pub fn xp_for(level: u32) -> u32 {
     let l = level as u64;
     (5 * l * (l + 1)).min(u32::MAX as u64) as u32
 }
+/// How long after a player's hit someone's fall is their doing, in seconds.
+const THEIR_DOING: f64 = 10.0;
 /// The most `world.digging` speeds a kind of block up by.
 pub const MAX_DIGGING: f64 = 10.0;
 /// Panels waiting on one player's screen, from every creation together.
@@ -370,7 +372,7 @@ pub struct KindDef {
     pub hitch_back: Option<f32>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct PlayerInfo {
     pub id: u32,
     pub name: String,
@@ -1351,6 +1353,9 @@ pub struct Scripts {
     fell_events: Vec<(u32, Vec3)>,
     /// Players who hit another player (`player_hit`): (who hit, who was hit).
     hit_events: Vec<(u32, u32)>,
+    /// Who last hit each player where that can hurt, when, and the creations
+    /// it's only for: whose doing it is when they fall.
+    last_hit: BTreeMap<u32, (u32, f64, Vec<String>)>,
     /// Commands players typed that creations answer (`command`, world 0.39):
     /// (who, the command's name).
     command_events: Vec<(u32, String)>,
@@ -6357,6 +6362,9 @@ impl Scripts {
         if let (Some(id), Some(p)) = (creature, players.iter().find(|p| s.shooter != 0 && p.id == s.shooter)) {
             self.event_with(voxels, herd, id, "hit", &p.clone(), Some(&s));
         }
+        if let Some(p) = player.as_ref().filter(|_| s.shooter != 0) {
+            self.last_hit.insert(p.id, (s.shooter, self.time, voxels.arena.owner_at(p.pos).map(str::to_string).into_iter().collect()));
+        }
         let Some(vm) = self.vms.get_mut(&s.creation) else { return };
         let f = {
             let mut w = vm.waiting.lock().unwrap();
@@ -6428,6 +6436,31 @@ impl Scripts {
             let function = format!("{}:{f}", crate::commands::functions::WORLD);
             self.due.push(crate::commands::functions::Due { function, player, at });
         }
+    }
+
+    /// What objectives count by themselves, from what happened since the
+    /// last tick.
+    pub(crate) fn count_falls<'a>(&mut self, players: &[PlayerInfo], left: &[PlayerInfo], fell: &[(u32, Vec3)], hits: impl Iterator<Item = (&'a (u32, u32), &'a Vec<String>)>) {
+        let now = self.time;
+        let mut sh = self.shared.lock().unwrap();
+        for ((by, to), owners) in hits {
+            // out in the world, only where players can hurt each other
+            if sh.rules.pvp || !owners.is_empty() {
+                self.last_hit.insert(*to, (*by, now, owners.clone()));
+            }
+        }
+        let name = |id: u32| players.iter().chain(left).find(|p| p.id == id).map(|p| p.name.as_str());
+        for (who, _) in fell {
+            let by = self.last_hit.remove(who).filter(|(_, at, _)| now - at <= THEIR_DOING);
+            let by = by.as_ref().and_then(|(by, _, only)| Some((name(*by)?, only.as_slice())));
+            if let Some(n) = name(*who) {
+                sh.count_fall(n, by);
+            }
+        }
+        for p in left {
+            self.last_hit.remove(&p.id);
+        }
+        sh.count_levels();
     }
 
     /// Ticks every creation's creatures, ten times a second.
@@ -6516,8 +6549,9 @@ impl Scripts {
             sh.ui.time = time;
             sh.run_effects();
         }
+        self.count_falls(&players, &left, &fell_events, hit_events.iter().zip(&hit_owners));
         // functions that run on any of that
-        if self.vms.values().any(|vm| !vm.functions.on.is_empty()) {
+        if !self.own.functions.on.is_empty() || self.vms.values().any(|vm| !vm.functions.on.is_empty()) {
             let middle = |p: &IVec3| Some(p.as_vec3() + Vec3::new(0.5, 0.0, 0.5));
             joined.iter().for_each(|p| self.happened("player_joined", p.id, None, &[]));
             block_events.iter().for_each(|(p, e, at, _)| self.happened(e, *p, middle(at), &[]));

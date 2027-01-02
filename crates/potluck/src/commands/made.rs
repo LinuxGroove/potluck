@@ -179,7 +179,7 @@ impl Env for Named<'_> {
 }
 
 fn named<'a>(players: &'a [String], everyone: bool) -> Named<'a> {
-    Named(Words { players, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone, given: None })
+    Named(Words { players, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone, given: None, kept: &super::marks::NO_NAMES })
 }
 
 /// What could come next in a line: only ours, only a creation's, or both

@@ -20,7 +20,24 @@ const MOST_KEPT: usize = 10_000;
 /// Scores stop here either way.
 pub const MAX_SCORE: i64 = i32::MAX as i64;
 
-pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), open: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
+pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), counting: BTreeMap::new(), open: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
+
+/// What these names are of, in errors and for Tab.
+pub const OBJECTIVE: &str = "an objective";
+pub const TEAM: &str = "a team";
+pub const TAG: &str = "a tag";
+
+/// What an objective can count by itself: falls, players they beat, and the
+/// level they're at.
+pub const COUNTS: [(&str, &[&str]); 3] = [(DEATHS, &["deathcount"]), (KILLS, &["playerkillcount"]), (LEVEL, &[])];
+pub const DEATHS: &str = "deaths";
+pub const KILLS: &str = "player_kills";
+const LEVEL: &str = "level";
+
+/// What's kept here by name, for Tab: by what it's a name of.
+#[derive(Clone, Debug, Default)]
+pub struct Names(pub BTreeMap<&'static str, Vec<String>>);
+pub static NO_NAMES: Names = Names(BTreeMap::new());
 
 /// Everything commands keep here, by who has it (`Holder::key`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -37,6 +54,9 @@ pub struct Marks {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     made: BTreeMap<String, Marks>,
     objectives: BTreeMap<String, BTreeMap<String, i64>>,
+    /// What an objective counts by itself (`COUNTS`), where it does.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    counting: BTreeMap<String, String>,
     /// Who may change a score of their own once, with `/trigger`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     open: BTreeMap<String, BTreeSet<String>>,
@@ -85,7 +105,8 @@ pub enum What {
 }
 
 /// One thing a command changed. What's kept is None where there's nothing;
-/// a score is its number, a member's their team, and the rest "".
+/// a score is its number, a member's their team, an objective what it counts
+/// by itself, and the rest "".
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Mark {
     /// The creation whose it is, or "" for the world's own.
@@ -218,6 +239,64 @@ impl Marks {
         Holder { key, name: format!("the {}", c.kind) }
     }
 
+    /// The names of all that's here, a creation's with its id before them.
+    pub fn names(&self) -> Names {
+        let once = |all: Vec<String>| all.into_iter().collect::<BTreeSet<String>>().into_iter().collect::<Vec<_>>();
+        let made_up = self.objectives.values().flat_map(BTreeMap::keys).filter(|k| k.starts_with('#')).cloned().collect();
+        Names(BTreeMap::from([
+            (OBJECTIVE, self.with_made(|m| m.objectives.keys().cloned().collect())),
+            (TEAM, self.with_made(|m| m.teams.iter().cloned().collect())),
+            (TAG, once(self.with_made(|m| m.tags.values().flatten().cloned().collect()))),
+            ("stored", self.with_made(|m| m.stored().map(str::to_string).collect())),
+            ("#", once(made_up)),
+        ]))
+    }
+
+    /// Whether someone may set a score of this, or why not.
+    pub fn may_set(&self, of: &str, objective: &str) -> Result<(), String> {
+        if !self.has_objective(objective) {
+            return Err(no_objective(of, objective));
+        }
+        if self.counting.get(objective).is_some_and(|c| c == LEVEL) {
+            return Err(format!("{objective} is always each player's level, so nothing else can set it."));
+        }
+        Ok(())
+    }
+
+    /// Whether any objective counts this by itself.
+    fn counts(&self, what: &str) -> bool {
+        self.counting.values().any(|c| c == what) || self.made.values().any(|m| m.counts(what))
+    }
+
+    /// Whether that would leave all of them as they are.
+    fn is_counted(&self, what: &str, player: &str, to: i64) -> bool {
+        let who = Holder { key: format!("p:{}", player.trim()), name: String::new() };
+        self.counting.iter().filter(|(_, c)| *c == what).all(|(o, _)| self.score(&who, o) == Some(to)) && self.made.values().all(|m| m.is_counted(what, player, to))
+    }
+
+    /// Changes this player's score in every objective that counts this (only
+    /// in these creations' own, where it's only theirs to know of).
+    /// Returns whether that changed any.
+    fn count(&mut self, what: &str, player: &str, only: &[String], to: &dyn Fn(i64) -> i64) -> bool {
+        let mut changed = false;
+        if only.is_empty() || only.contains(&self.home) {
+            let who = Holder { key: format!("p:{}", player.trim()), name: String::new() };
+            let all: Vec<String> = self.counting.iter().filter(|(_, c)| *c == what).map(|(o, _)| o.clone()).collect();
+            for o in all {
+                let (was, score) = (self.score(&who, &o), What::Score(o));
+                let now = to(was.unwrap_or(0)).clamp(-MAX_SCORE, MAX_SCORE);
+                if was != Some(now) && self.full(&score, &who.key).is_none() {
+                    self.put(&score, &who.key, Some(&now.to_string()));
+                    changed = true;
+                }
+            }
+        }
+        for m in self.made.values_mut() {
+            changed |= m.count(what, player, only, to);
+        }
+        changed
+    }
+
     pub fn has_objective(&self, name: &str) -> bool {
         self.objectives.contains_key(name)
     }
@@ -300,7 +379,7 @@ impl Marks {
         let key = norm(who);
         let there = |on: bool| on.then(String::new);
         match what {
-            What::Objective(o) => there(self.objectives.contains_key(o)),
+            What::Objective(o) => self.objectives.get(o).map(|_| self.counting.get(o).cloned().unwrap_or_default()),
             What::Score(o) => self.objectives.get(o)?.get(&key).map(i64::to_string),
             What::Open(o) => there(self.open.get(o).is_some_and(|all| all.contains(&key))),
             What::Team(t) => there(self.teams.contains(t)),
@@ -318,8 +397,17 @@ impl Marks {
     fn put(&mut self, what: &What, who: &str, to: Option<&str>) {
         let key = norm(who);
         match (what, to) {
-            (What::Objective(o), Some(_)) => _ = self.objectives.entry(o.clone()).or_default(),
-            (What::Objective(o), None) => _ = self.objectives.remove(o),
+            (What::Objective(o), Some(counts)) => {
+                self.objectives.entry(o.clone()).or_default();
+                match counts {
+                    "" => _ = self.counting.remove(o),
+                    c => _ = self.counting.insert(o.clone(), c.to_string()),
+                }
+            }
+            (What::Objective(o), None) => {
+                self.objectives.remove(o);
+                self.counting.remove(o);
+            }
             (What::Score(o), to) => {
                 if let Some(all) = self.objectives.get_mut(o) {
                     match to.and_then(|n| n.parse().ok()) {
@@ -489,7 +577,8 @@ pub fn compare(sign: &str, a: i64, b: i64) -> bool {
 /// whoever runs it).
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
-    Objective { name: String, on: bool },
+    /// Made, counting one of `COUNTS` or "", or taken away.
+    Objective { name: String, on: bool, counts: &'static str },
     Objectives,
     Set { who: String, objective: String, to: i64 },
     Add { who: String, objective: String, by: i64 },
@@ -567,6 +656,37 @@ impl crate::script::GameShared {
             Arc::make_mut(&mut self.store.marks).set_run(self.herd_run);
         }
         self.store.marks.clone()
+    }
+
+    /// Something happened that objectives count by themselves.
+    fn count(&mut self, what: &str, player: &str, only: &[String], to: &dyn Fn(i64) -> i64) {
+        // most worlds count nothing, and nothing is copied there
+        if self.store.marks.counts(what) {
+            self.store.dirty |= Arc::make_mut(&mut self.store.marks).count(what, player, only, to);
+        }
+    }
+
+    /// A player fell in survival, and maybe another had just hit them, which
+    /// may be only these creations' to know of.
+    pub fn count_fall(&mut self, who: &str, by: Option<(&str, &[String])>) {
+        self.count(DEATHS, who, &[], &|n| n + 1);
+        if let Some((by, only)) = by {
+            self.count(KILLS, by, only, &|n| n + 1);
+        }
+    }
+
+    /// Everyone's level, as it is now.
+    pub fn count_levels(&mut self) {
+        if !self.store.marks.counts(LEVEL) {
+            return;
+        }
+        let all: Vec<(String, i64)> = self.names.values().map(|n| (n.clone(), crate::script::xp_level(self.store.xp.get(n).copied().unwrap_or(0)).0 as i64)).collect();
+        for (name, level) in all {
+            let is = self.store.marks.is_counted(LEVEL, &name, level);
+            if !is {
+                self.count(LEVEL, &name, &[], &|_| level);
+            }
+        }
     }
 
     /// Keeps something, or no longer, and gives what that changed. Why not,
@@ -658,6 +778,28 @@ impl Hands<'_> {
         }
     }
 
+    /// Puts what came of a command in these scores.
+    pub(super) fn keep(&mut self, by: u32, done: Done, to: Vec<super::execute::Keep>) -> Done {
+        let worked = done.ok as i64;
+        let came_to = if done.ok { self.value.unwrap_or(done.count as i64) } else { 0 };
+        for k in to {
+            let all = self.marks();
+            let marks = all.at(&k.of);
+            let what = What::Score(k.objective.clone());
+            let before = marks.score(&k.who, &k.objective).filter(|_| k.more).unwrap_or(0);
+            let n = if k.result { before.saturating_add(came_to) } else { before.max(worked) };
+            let why = marks.may_set(&k.of, &k.objective).err().or_else(|| marks.full(&what, &k.who.key));
+            drop(all);
+            if let Some(why) = why {
+                self.tell(by, why);
+                return Done::not();
+            }
+            let name = if k.who.key.starts_with(['s', 'w']) { k.who.name.clone() } else { String::new() };
+            self.put_marks(vec![Mark { of: k.of, what, who: k.who.key, name, was: None, now: Some(n.clamp(-MAX_SCORE, MAX_SCORE).to_string()) }]);
+        }
+        done
+    }
+
     /// Does what one of these commands asks for. `who` and `from` are the
     /// ones it's about.
     pub(super) fn mark(&mut self, by: u32, of: &str, how: How, who: Option<Holder>, from: Option<Holder>) -> Done {
@@ -693,14 +835,22 @@ impl Hands<'_> {
         let one = |what: What, h: &Holder, now: Option<String>| Mark { of: of.to_string(), what, name: if h.key.starts_with(['s', 'w']) { h.name.clone() } else { String::new() }, who: h.key.clone(), was: None, now };
         let score = |h: &Holder, o: &str, n: i64| one(What::Score(o.to_string()), h, Some(n.clamp(-MAX_SCORE, MAX_SCORE).to_string()));
         let (text, changes) = match how {
-            How::Objective { name, on } => {
+            How::Objective { name, on, counts } => {
                 let what = What::Objective(name.clone());
                 match (marks.get(&what, "").is_some(), on) {
                     (true, true) => return Err(format!("There's an objective called {name} already.")),
                     (false, false) => return Err(no_objective(of, &name)),
                     _ => {}
                 }
-                (format!("{} the objective {name}.", if on { "Made" } else { "Removed" }), all_of(marks, of, what, on))
+                let mut all = all_of(marks, of, what, on);
+                all.iter_mut().filter(|m| m.now.is_some()).for_each(|m| m.now = Some(counts.to_string()));
+                let by_itself = match counts {
+                    "" => "",
+                    DEATHS => ", which counts each player's falls in survival",
+                    KILLS => ", which counts the players each one beats",
+                    _ => ", which is each player's level",
+                };
+                (format!("{} the objective {name}{by_itself}.", if on { "Made" } else { "Removed" }), all)
             }
             How::Team { name, on } => {
                 let what = What::Team(name.clone());
@@ -711,7 +861,7 @@ impl Hands<'_> {
                 }
                 (format!("{} team {name}.", if on { "Made" } else { "Removed" }), all_of(marks, of, what, on))
             }
-            How::Objectives => return Ok((list("Objectives", marks.with_made(|m| m.objectives.keys().cloned().collect())), 0)),
+            How::Objectives => return Ok((list("Objectives", marks.with_made(|m| m.objectives.keys().map(|o| m.counting.get(o).map_or(o.clone(), |c| format!("{o} ({c})"))).collect())), 0)),
             How::Teams => return Ok((list("Teams", marks.with_made(|m| m.teams.iter().map(|t| format!("{t} ({})", m.members.values().filter(|m| *m == t).count())).collect())), 0)),
             How::Members { name } => {
                 if !marks.teams.contains(&name) {
@@ -722,6 +872,7 @@ impl Hands<'_> {
             How::Get { objective, .. } => {
                 known(&objective)?;
                 let n = marks.score(&who, &objective).ok_or_else(|| format!("{name} has no {objective} score."))?;
+                self.value = Some(n);
                 return Ok((format!("{name}'s {objective} is {n}."), 0));
             }
             How::Scores { .. } => {
@@ -730,16 +881,16 @@ impl Hands<'_> {
             }
             How::Tags { .. } => return Ok((list(&format!("{name}'s tags"), marks.with_made(|m| m.tags.get(&norm(&who.key)).into_iter().flatten().cloned().collect())), 0)),
             How::Set { objective, to, .. } => {
-                known(&objective)?;
+                marks.may_set(of, &objective)?;
                 (format!("{name}'s {objective} is {to}."), vec![score(&who, &objective, to)])
             }
             How::Add { objective, by, .. } => {
-                known(&objective)?;
+                marks.may_set(of, &objective)?;
                 let n = (marks.score(&who, &objective).unwrap_or(0) + by).clamp(-MAX_SCORE, MAX_SCORE);
                 (format!("{name}'s {objective} is {n}."), vec![score(&who, &objective, n)])
             }
             How::Open { objective, .. } => {
-                known(&objective)?;
+                marks.may_set(of, &objective)?;
                 if !who.key.starts_with("p:") {
                     return Err("Only a player can answer.".into());
                 }
@@ -762,8 +913,8 @@ impl Hands<'_> {
             }
             How::Operate { objective, sign, other, .. } => {
                 let from = from.ok_or("Say whose score to go by.")?;
-                known(&objective)?;
-                known(&other)?;
+                marks.may_set(of, &objective)?;
+                if sign == "><" { marks.may_set(of, &other)? } else { known(&other)? }
                 let b = marks.score(&from, &other).ok_or_else(|| format!("{} has no {other} score.", from.name))?;
                 let a = marks.score(&who, &objective).unwrap_or(0);
                 let n = match sign {

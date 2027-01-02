@@ -70,6 +70,12 @@ pub trait Env {
     fn creatures(&self) -> Vec<String> {
         vec![]
     }
+    /// What commands keep here that goes by this kind of name, for Tab to
+    /// offer: what a `Kind::Label` says it is, `functions`, `stored`, or `#`
+    /// for made-up names that have scores. Only for those who may ask.
+    fn kept(&self, _what: &str) -> Vec<String> {
+        vec![]
+    }
     /// What `$name` stands for in this line, in a function a declared
     /// command runs (`made`). It's only ever read as one argument, or put in
     /// words, never as a command, a selector or anything else of the line.

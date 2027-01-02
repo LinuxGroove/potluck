@@ -18,7 +18,7 @@ pub const EVENTS: &[&str] = &["player_joined", "player_left", "player_fell", "pl
 
 /// What a function can't do: what's about who may be here or do what, and
 /// what answers a person.
-pub const NOT_IN_ONE: &[&str] = &["op", "deop", "staff", "kick", "ban", "pardon", "allow", "log", "undo", "msg", "r", "p", "help", "find", "home", "worlds", "spectate", "ai", "trigger"];
+pub const NOT_IN_ONE: &[&str] = &["op", "deop", "staff", "kick", "ban", "pardon", "allow", "log", "undo", "msg", "r", "p", "help", "find", "home", "worlds", "spectate", "ai", "trigger", "reload"];
 
 /// `[functions]` in potluck.toml: which of a creation's functions run by
 /// themselves.

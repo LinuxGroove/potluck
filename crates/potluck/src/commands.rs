@@ -132,6 +132,10 @@ pub enum Command {
     Step(Step),
     /// A line that only tested something: how many times it was so.
     Passed(usize),
+    /// Nothing, and why, for a `store` to keep as 0.
+    Nothing(String),
+    /// `/reload`.
+    Reload,
     /// One block (`to` is None), or all of them between two places.
     Blocks { from: At, to: Option<At>, block: String, how: Fill },
     /// Copies the box between two places to another, whose lowest corner is
@@ -361,6 +365,7 @@ static TREE: LazyLock<Tree<Does>> = LazyLock::new(|| {
             .then(word("function").then(arg("FUNCTION", Kind::Function).then(end("TIME", Span { min: 1.0, max: 1e8 }, |a| Command::Schedule { name: a.text("FUNCTION"), after: Some(a.ticks("TIME").unwrap_or(1.0) / 20.0) }))))
             .then(word("clear").then(end("FUNCTION", Kind::Function, |a| Command::Schedule { name: a.text("FUNCTION"), after: None })))
             .then(word("list").runs(|_| Command::Timers)),
+        ops("reload", "reads the world's own functions and commands again, runs the ones that go as it starts, and turns back on any that stopped for doing too much").runs(|_| Command::Reload),
         made("undo", "says what putting back what a command changed would do; confirm then does it")
             .then(word("last").runs((|_| Command::Undo(undo::Which::Last { force: false })) as Does).then(word("force").about("what's changed since too").runs(|_| Command::Undo(undo::Which::Last { force: true }))))
             .then(word("confirm").runs((|_| Command::Undo(undo::Which::Confirm(None))) as Does).then(end("ID", Kind::Whole { min: 1, max: i64::MAX, offer: &[] }, |a| Command::Undo(undo::Which::Confirm(a.whole("ID").map(|n| n as u64)))).about("only if that's the one it last told you of")))
@@ -440,7 +445,7 @@ fn on_page(a: &Args, force: bool) -> Command {
 }
 
 const SCORE: Kind = Kind::Whole { min: -marks::MAX_SCORE, max: marks::MAX_SCORE, offer: &["0", "1", "10"] };
-const OBJECTIVE: Kind = Kind::Label("an objective");
+const OBJECTIVE: Kind = Kind::Label(marks::OBJECTIVE);
 
 /// An argument that ends a command.
 fn end(label: &'static str, kind: Kind, does: Does) -> Node<Does> {
@@ -453,15 +458,16 @@ fn scoreboard() -> Node<Does> {
     use Kind::{Choice, Holder, Holders};
     let add: Does = |a| Command::Marks(How::Add { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), by: a.whole("SCORE").unwrap_or(0) });
     let less: Does = |a| Command::Marks(How::Add { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), by: -a.whole("SCORE").unwrap_or(0) });
+    let make: Does = |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: true, counts: a.choice("deaths|player_kills|level").unwrap_or("") });
     let reset: Does = |a| Command::Marks(How::Reset { who: a.text("HOLDER"), objective: Some(a.text("OBJECTIVE")).filter(|o| !o.is_empty()) });
     word("scoreboard")
         .needs(Gate::World)
         .cheat()
         .then(
             word("objectives")
-                .about("what scores are kept of; removing one takes every score of it away")
-                .then(word("add").then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: true }))))
-                .then(word("remove").then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: false }))))
+                .about("what scores are kept of, set by hand, or counting every player's deaths, the players they beat or their level; removing one takes every score of it away")
+                .then(word("add").then(end("OBJECTIVE", Kind::Label("a new objective"), make).then(end("deaths|player_kills|level", Choice(&marks::COUNTS), make))))
+                .then(word("remove").then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: false, counts: "" }))))
                 .then(word("list").runs(|_| Command::Marks(How::Objectives))),
         )
         .then(
@@ -552,7 +558,7 @@ fn data() -> Node<Does> {
 /// `/tag`.
 fn tag() -> Node<Does> {
     use marks::How;
-    const TAG: Kind = Kind::Label("a tag");
+    const TAG: Kind = Kind::Label(marks::TAG);
     word("tag").about("short labels on players and creatures, for selectors to find them by").needs(Gate::World).cheat().then(
         arg("NAME", Kind::Entities)
             .then(word("add").then(end("TAG", TAG, |a| Command::Marks(How::Tag { who: a.text("NAME"), tag: a.text("TAG"), on: true }))))
@@ -564,7 +570,7 @@ fn tag() -> Node<Does> {
 /// `/team`.
 fn team() -> Node<Does> {
     use marks::How;
-    const TEAM: Kind = Kind::Label("a team");
+    const TEAM: Kind = Kind::Label(marks::TEAM);
     let join: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: Some(a.text("TEAM")) });
     let teams: Does = |_| Command::Marks(How::Teams);
     let leave: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: None });
@@ -572,7 +578,7 @@ fn team() -> Node<Does> {
         .about("puts players and creatures (or you) in teams, one each, for selectors to find them by")
         .needs(Gate::World)
         .cheat()
-        .then(word("add").then(end("TEAM", TEAM, |a| Command::Marks(How::Team { name: a.text("TEAM"), on: true }))))
+        .then(word("add").then(end("TEAM", Kind::Label("a new team"), |a| Command::Marks(How::Team { name: a.text("TEAM"), on: true }))))
         .then(word("remove").then(end("TEAM", TEAM, |a| Command::Marks(How::Team { name: a.text("TEAM"), on: false }))))
         .then(word("join").then(arg("TEAM", TEAM).runs(join).then(arg("NAME", Kind::Entities).runs(join))))
         .then(word("leave").runs(leave).then(arg("NAME", Kind::Entities).runs(leave)))
@@ -658,6 +664,14 @@ fn execute() -> Node<Does> {
         })))
         .then(test::<false>("if", "goes on only if that block is there, someone is found, or a score or data is so"))
         .then(test::<true>("unless", "goes on only if not"))
+        .then({
+            fn keep(a: &Args) -> Command {
+                let who = a.get("HOLDER").cloned().unwrap_or(Value::Player(String::new()));
+                Command::Step(Step::Store { result: a.choice("result|success") == Some("result"), who, objective: a.text("OBJECTIVE") })
+            }
+            part("store", "keeps in a score how much the command came to (how many it found or gave, or the number it asked for), or 1 if it worked and 0 if not")
+                .then(arg("result|success", Choice(&[("result", &[]), ("success", &[])])).then(word("score").then(arg("HOLDER", Kind::Holders).then(step("OBJECTIVE", OBJECTIVE, keep)))))
+        })
         .then(part("run", "the command, by your own rights whoever it runs as").before_any())
 }
 
@@ -738,6 +752,8 @@ pub struct Words<'a> {
     pub everyone: bool,
     /// What `$name` stands for, in a function a creation's command runs.
     pub given: Option<&'a made::Given>,
+    /// What commands keep here, by name, as far as this game knows.
+    pub kept: &'a marks::Names,
 }
 
 impl Env for Words<'_> {
@@ -781,6 +797,9 @@ impl Env for Words<'_> {
     fn given(&self, name: &str) -> Option<&str> {
         self.given?.get(name).map(String::as_str)
     }
+    fn kept(&self, what: &str) -> Vec<String> {
+        if self.op || self.staff { self.kept.0.get(what).cloned().unwrap_or_default() } else { vec![] }
+    }
     fn blocks(&self, typed: &str) -> Vec<String> {
         item_names(typed).into_iter().filter(|n| self.is_block(n)).collect()
     }
@@ -794,7 +813,7 @@ pub fn read(text: &str, w: &Words) -> Option<Result<Command, Failure>> {
 
 /// The commands a player may type, and what each does, for `/help`.
 pub fn help(op: bool, owner: bool) -> Vec<Help> {
-    TREE.help(&Words { players: &[], op, owner, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None })
+    TREE.help(&Words { players: &[], op, owner, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None, kept: &marks::NO_NAMES })
 }
 
 /// Every command there is, for the website's field guide.
@@ -874,7 +893,7 @@ pub fn kept_line(survival: bool) -> &'static str {
 /// What a command's words are for the party alone: they go through the
 /// market, so this world's host never gets them.
 pub fn party(text: &str) -> Option<String> {
-    let w = Words { players: &[], op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None };
+    let w = Words { players: &[], op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None, kept: &marks::NO_NAMES };
     match read(text, &w) {
         Some(Ok(Command::Party(words))) => Some(words),
         _ => None,
@@ -887,13 +906,13 @@ pub const VOUCH_AGAIN: f64 = 15.0 * 60.0;
 
 /// Whether this needs the market's word that a Potluck developer typed it.
 pub fn asks_for_staff(text: &str) -> bool {
-    let w = Words { players: &[], op: false, owner: false, staff: true, maker: false, cheats: true, creatures: &[], everyone: false, given: None };
+    let w = Words { players: &[], op: false, owner: false, staff: true, maker: false, cheats: true, creatures: &[], everyone: false, given: None, kept: &marks::NO_NAMES };
     matches!(read(text, &w), Some(Ok(Command::Staff(Some(_)))))
 }
 
 /// Whether the answer to this may be a trip this game takes.
 pub fn asks_to_go(text: &str) -> bool {
-    let w = Words { players: &[], op: true, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None };
+    let w = Words { players: &[], op: true, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: false, given: None, kept: &marks::NO_NAMES };
     matches!(read(text, &w), Some(Ok(Command::Tp(..) | Command::TpTo(_))))
 }
 
@@ -1155,6 +1174,15 @@ pub enum Answer {
     Portal { who: u32, to: String },
     /// A player asked which worlds there are.
     Worlds { who: u32 },
+    /// The world's functions and commands are read again, and those that run
+    /// as it starts do.
+    Reload { by: u32 },
+    /// What a question's answer is as a number, for `store`.
+    Value(i64),
+    /// It wasn't done, and why, where the next answer keeps that.
+    Refused { who: u32, why: String },
+    /// What came of the answers before it goes in these scores.
+    Keep { by: u32, to: Vec<execute::Keep> },
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -1263,14 +1291,15 @@ pub fn hear(ask: &Asked) -> Option<Heard> {
     let own = ask.here.iter().find(|p| p.id == ask.who.id);
     let (op, staff) = (own.is_some_and(Player::may_run), own.is_some_and(|p| p.staff));
     let vouched = staff || own.is_some_and(|p| p.vouched);
-    let r = match TREE.read(ask.text, &Words { players: &players, op: op || ask.inside.is_some(), owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true, given: ask.inside.and_then(|i| i.given) })? {
+    let r = match TREE.read(ask.text, &Words { players: &players, op: op || ask.inside.is_some(), owner: staff || ask.owner == Some(ask.who.id), staff: vouched, maker: own.is_some_and(|p| p.scope.is_some()), cheats: ask.cheats || staff, creatures: ask.kinds, everyone: true, given: ask.inside.and_then(|i| i.given), kept: &marks::NO_NAMES })? {
         Ok(r) => r,
         Err(f) => return Some(Heard { name: f.name, gated: f.gated, about: vec![], what: Err(f.to_string()), keep: if matches!(f.why, Why::Alone(_)) { f.at.start } else { ask.text.len() }, made: false }),
     };
     let steps: Vec<Step> = r.steps.iter().filter_map(|(f, a)| if let Command::Step(s) = f(a) { Some(s) } else { None }).collect();
     // a test at the end of a line is asked as well, and says it passed
     let last = if let Command::Step(s) = (r.run)(&r.args) { Some(s) } else { None };
-    let what = execute::runs(steps.iter().chain(&last), ask).and_then(|runs| if last.is_some() { Ok((vec![(Run::new(ask), Command::Passed(runs.len()))], vec![])) } else { execute::spread(runs, &r.args, r.run, ask) });
+    let counts = steps.iter().any(|s| matches!(s, Step::Store { .. }));
+    let what = if let Some(last) = last.as_ref().filter(|_| counts) { execute::runs(&steps, ask).map(|runs| (execute::counted(runs, last, ask), vec![])) } else { execute::runs(steps.iter().chain(&last), ask).and_then(|runs| if last.is_some() { Ok((vec![(Run::new(ask), Command::Passed(runs.len()))], vec![])) } else { execute::spread(runs, &r.args, r.run, ask) }) };
     let (what, about) = match what {
         Ok((lines, about)) => (Ok(lines), about),
         Err(why) => (Err(why), vec![]),
@@ -1292,7 +1321,22 @@ pub fn host(chat: &mut Chat, ask: Asked) -> Result<Vec<Answer>, String> {
 
 /// What the host does about a command it has read, or why not.
 pub fn decide(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<Answer>, String> {
-    let out = decided(chat, ask, run, cmd)?;
+    let out = if run.store.is_empty() {
+        decided(chat, ask, run, cmd)?
+    } else {
+        // what it runs doesn't keep anything there again
+        let once = Run { store: vec![], ..run.clone() };
+        let later = |a: &Answer| matches!(a, Answer::Blocks { .. } | Answer::Function { .. } | Answer::Made { .. } | Answer::Undo { .. });
+        let passed = if let Command::Passed(n) = cmd { Some(n as i64) } else { None };
+        let mut out = match decided(chat, ask, &once, cmd) {
+            Ok(out) if run.store.iter().any(|k| k.result) && out.iter().any(later) => return Err("What that comes to is known only later, so store result can't keep it: store success can, and a function can set a score.".into()),
+            Ok(out) => out,
+            Err(why) => vec![Answer::Refused { who: ask.who.id, why }],
+        };
+        out.extend(passed.map(Answer::Value));
+        out.push(Answer::Keep { by: ask.who.id, to: run.store.clone() });
+        out
+    };
     // a creation's maker, who's no op: only what's their creation's
     if let Some(s) = ask.scope() {
         out.iter().try_for_each(|a| s.lets(a, &ask))?;
@@ -1433,9 +1477,9 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             may_go(&Goal::Spot, own.trips.0, own.trips.1, false, 0.0)?;
             Ok(vec![Answer::Go { who: who.id, going: Going { name, at, exact: y.is_some(), by: None } }])
         }
-        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false, given: None }).into_iter().map(|h| (h.how, h.what.into())).chain(ask.made.help(&ask, None)).collect()) }]),
+        Command::Help => Ok(vec![Answer::Own { who: who.id, what: Do::Lines(TREE.help(&Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false, given: None, kept: &marks::NO_NAMES }).into_iter().map(|h| (h.how, h.what.into())).chain(ask.made.help(&ask, None)).collect()) }]),
         Command::HelpOf(name) => {
-            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false, given: None };
+            let w = Words { players: &[], op, owner: owns, staff: own.is_some_and(|p| p.staff || p.vouched), maker: own.is_some_and(|p| p.scope.is_some()), cheats: true, creatures: &[], everyone: false, given: None, kept: &marks::NO_NAMES };
             let name = name.trim().trim_start_matches('/').to_lowercase();
             let mut lines: Vec<(String, String)> = TREE.help(&w).into_iter().filter(|h| h.how[1..].split(' ').next() == Some(&name)).map(|h| (h.how, h.what.into())).collect();
             if lines.is_empty() {
@@ -1493,6 +1537,8 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             }
             Ok(vec![Answer::Log { who: who.id, find: find.look(run.at)? }])
         }
+        Command::Nothing(why) => Err(why),
+        Command::Reload => Ok(vec![Answer::Reload { by: who.id }]),
         Command::Passed(n) => Ok(vec![Answer::Tell { who: who.id, text: if n == 1 { "That's so.".into() } else { format!("That's so {n} times.") } }]),
         // never decided: a line's steps are taken as it's read
         Command::Step(_) => Err("Say what to run.".into()),
@@ -1639,10 +1685,10 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             };
             Ok(vec![Answer::Kill { who: them, by: who.id }])
         }
-        Command::Data(what) => Ok(vec![match data::decide(what, run, &ask, chat)? {
-            Ok(change) => Answer::Data { by: who.id, change },
-            Err(text) => Answer::Tell { who: who.id, text },
-        }]),
+        Command::Data(what) => Ok(match data::decide(what, run, &ask, chat)? {
+            Ok(change) => vec![Answer::Data { by: who.id, change }],
+            Err((text, n)) => vec![Answer::Value(n), Answer::Tell { who: who.id, text }],
+        }),
         Command::Marks(mut how) => {
             if let marks::How::Answer { .. } = how {
                 return marks::answer(how, &ask, me()?).map(|a| vec![a]);

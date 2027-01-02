@@ -7400,7 +7400,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
 fn slash_commands_read_what_players_type() {
     use crate::commands::{Command, Coord};
     let names: Vec<String> = ["Ken", "Ken V", "Kaden", "Bo", "bo"].map(String::from).to_vec();
-    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone, given: None });
+    let parse = |t: &str, everyone: bool| crate::commands::read(t, &crate::commands::Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone, given: None, kept: &crate::commands::marks::NO_NAMES });
     let ok = |t: &str| parse(t, false).unwrap().unwrap();
     let err = |t: &str| parse(t, true).unwrap().unwrap_err().to_string();
     assert!(parse("hello / goodbye", false).is_none(), "a line, not a command");
@@ -7881,6 +7881,162 @@ fn type_command(app: &mut App, line: &str) -> Vec<String> {
         }
     }
     app.world().resource::<crate::ui::Toasts>().0.iter().map(|(t, _)| t.clone()).collect()
+}
+
+/// Objectives that count by themselves, what a command came to kept with
+/// `store`, `/reload`, and the names Tab knows.
+#[test]
+fn objectives_count_and_commands_store_what_they_came_to() {
+    use crate::chat::Chat;
+    use crate::cmdlog::CommandLog;
+    use crate::commands::marks::Holder;
+    use crate::script::{Scripts, WorldRules};
+    home();
+    let world = std::env::temp_dir().join(format!("potluck-counts-{}", std::process::id()));
+    std::fs::create_dir_all(world.join("functions")).unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.insert_resource(CommandLog::server(world.clone()));
+    app.update();
+    let run = |app: &mut App, line: &str| type_command(app, line).join(" | ");
+    let score = |app: &App, who: &str, o: &str| app.world().resource::<Scripts>().shared.lock().unwrap().store.marks.score(&Holder { key: who.into(), name: who.into() }, o);
+    let wait = |app: &mut App| {
+        for _ in 0..6 {
+            std::thread::sleep(Duration::from_millis(60));
+            app.update();
+        }
+    };
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    wait(&mut app);
+    let me = app.world().resource::<crate::net::Net>().my_id;
+
+    // falls, whoever beat them, and levels
+    for (o, c) in [("falls", "deaths"), ("beat", "player_kills"), ("lvl", "level")] {
+        assert!(run(&mut app, &format!("/scoreboard objectives add {o} {c}")).starts_with(&format!("Made the objective {o}, which")));
+    }
+    run(&mut app, "/scoreboard objectives add n");
+    assert_eq!(run(&mut app, "/scoreboard objectives list"), "Objectives: beat (player_kills), falls (deaths), lvl (level), n.");
+    wait(&mut app);
+    assert_eq!((score(&app, "p:Ken", "lvl"), score(&app, "p:Ken", "falls")), (Some(0), None));
+    run(&mut app, "/xp set Ken 3 levels");
+    wait(&mut app);
+    assert_eq!(score(&app, "p:Ken", "lvl"), Some(3));
+    for line in ["players set Ken lvl 9", "players add Ken lvl 9", "players enable Ken lvl", "players operation Ken n >< Ken lvl"] {
+        assert!(run(&mut app, &format!("/scoreboard {line}")).contains("always each player's level"), "{line}");
+    }
+    app.world_mut().resource_mut::<Scripts>().fell(me, Vec3::new(200.0, 70.0, 200.0));
+    wait(&mut app);
+    assert_eq!((score(&app, "p:Ken", "falls"), score(&app, "p:Ken", "beat")), (Some(1), None));
+    // a hit just before a fall is whose doing it was, where players can hurt each other
+    {
+        use crate::script::{GameShared, PlayerInfo};
+        let mut s = Scripts::default();
+        let there = |id: u32, name: &str| PlayerInfo { id, name: name.into(), pos: Vec3::ZERO, ..Default::default() };
+        let all = [there(1, "Ada"), there(2, "Bo")];
+        let beat = |s: &Scripts| s.shared.lock().unwrap().marks().score(&Holder { key: "p:ada".into(), name: String::new() }, "beat");
+        {
+            let mut sh = s.shared.lock().unwrap();
+            let sh: &mut GameShared = &mut sh;
+            sh.put_mark(crate::commands::marks::Mark { of: String::new(), what: crate::commands::marks::What::Objective("beat".into()), who: String::new(), name: String::new(), was: None, now: Some("player_kills".into()) }).unwrap();
+            sh.rules = WorldRules { pvp: false, ..Default::default() };
+        }
+        let hit = ((1, 2), vec![]);
+        s.count_falls(&all, &[], &[(2, Vec3::ZERO)], [(&hit.0, &hit.1)].into_iter());
+        assert_eq!(beat(&s), None, "nobody can hurt anyone here");
+        s.set_rules(WorldRules { pvp: true, ..Default::default() });
+        s.count_falls(&all, &[], &[(2, Vec3::ZERO)], [(&hit.0, &hit.1)].into_iter());
+        assert_eq!(beat(&s), Some(1));
+        s.count_falls(&all, &[], &[(2, Vec3::ZERO)], std::iter::empty());
+        assert_eq!(beat(&s), Some(1), "the next fall is their own");
+        // one in a mini game's area is the game's to count
+        let hit = ((1, 2), vec!["bedwars".to_string()]);
+        s.count_falls(&all, &[], &[(2, Vec3::ZERO)], [(&hit.0, &hit.1)].into_iter());
+        assert_eq!(beat(&s), Some(1));
+    }
+    // taking one away and putting it back keeps what it counts
+    run(&mut app, "/scoreboard objectives remove falls");
+    run(&mut app, "/undo last");
+    run(&mut app, "/undo confirm");
+    app.world_mut().resource_mut::<Scripts>().fell(me, Vec3::new(200.0, 70.0, 200.0));
+    wait(&mut app);
+    assert_eq!(score(&app, "p:Ken", "falls"), Some(2));
+
+    // what a command came to, and whether it worked
+    run(&mut app, "/give Ken Dirt 7");
+    wait(&mut app);
+    let mut kept = |line: &str| {
+        run(&mut app, "/scoreboard players set #n n -5");
+        let said = run(&mut app, &format!("/execute store {line}"));
+        (score(&app, "#n", "n").unwrap(), said)
+    };
+    for (line, n) in [
+        ("result score #n n run clear Ken Dirt 5", 5),
+        ("success score #n n run clear Ken Dirt 1", 1),
+        ("success score #n n run clear Ken Stone", 0),
+        ("result score #n n run clear Ken Stone", 0),
+        ("result score #n n run scoreboard players get Ken lvl", 3),
+        ("result score #n n run xp query Ken", 60),
+        ("result score #n n if entity @a", 1),
+        ("result score #n n if entity @a[tag=nobody]", 0),
+        ("success score #n n if score Ken lvl matches 9..", 0),
+        ("success score #n n unless score Ken lvl matches 9..", 1),
+        // a selector that finds nobody is 0 too
+        ("result score #n n run kill @e[tag=nobody]", 0),
+    ] {
+        let (is, said) = kept(line);
+        assert_eq!(is, n, "{line}: {said}");
+    }
+    let (is, said) = kept("result score #n n run fill 1 90 1 2 90 2 stone");
+    assert!(is == -5 && said.contains("known only later"), "{is} {said}");
+    assert!(kept("result score #n lvl run time query").1.contains("always each player's level"));
+    assert!(kept("result score #n none run time query").1.contains("There's no objective called none"));
+    // several commands of one line add up, and it's put back as one
+    run(&mut app, "/summon woolly 200 90 200");
+    run(&mut app, "/summon woolly 202 90 200");
+    run(&mut app, "/tag @e[type=woolly,limit=2] add two");
+    let (is, said) = { run(&mut app, "/scoreboard players set #n n -5"); let said = run(&mut app, "/execute store result score #n n run tag @e[tag=two] add more"); (score(&app, "#n", "n").unwrap(), said) };
+    assert_eq!(is, 2, "{said}");
+    run(&mut app, "/undo last");
+    run(&mut app, "/undo confirm");
+    assert_eq!(score(&app, "#n", "n"), Some(-5));
+
+    // in a function, where finding nobody is no mistake
+    std::fs::write(world.join("functions/count.txt"), "execute store result score #n n run tag @e[tag=nobody] add x\n").unwrap();
+    app.world_mut().resource_mut::<Chat>().functions.look_again();
+    let said = run(&mut app, "/function count");
+    assert!(said.starts_with("Ran count: 1 command."), "{said}");
+    assert_eq!(score(&app, "#n", "n"), Some(0));
+    std::fs::write(world.join("functions/no.txt"), "reload\n").unwrap();
+    app.world_mut().resource_mut::<Chat>().functions.look_again();
+    assert!(run(&mut app, "/function no").contains("a function can't use /reload"));
+
+    // read again, those that run as it starts run
+    let own = crate::commands::own::Own { functions: potluck_commands::functions::ByItself { load: vec!["setup".into()], ..Default::default() }, ..Default::default() };
+    std::fs::write(world.join("functions/setup.txt"), "scoreboard players add #loaded n 1\n").unwrap();
+    app.world_mut().resource_mut::<Scripts>().set_own(own);
+    wait(&mut app);
+    assert_eq!(score(&app, "#loaded", "n"), Some(1));
+    assert_eq!(run(&mut app, "/reload"), "Read the world's functions again: 1 that runs as it starts will now.");
+    wait(&mut app);
+    assert_eq!(score(&app, "#loaded", "n"), Some(2));
+
+    // Tab knows what there is, for those who may ask
+    run(&mut app, "/team add red");
+    app.world_mut().resource_mut::<Chat>().kinds_at = 0.0;
+    wait(&mut app);
+    let chat = app.world().resource::<Chat>();
+    let offers = |line: &str| crate::commands::candidates(line, &chat.command_words()).1;
+    assert_eq!(offers("/scoreboard players get Ken "), ["beat", "falls", "lvl", "n"]);
+    assert_eq!(offers("/scoreboard players get #l"), ["#loaded"]);
+    assert_eq!(offers("/scoreboard objectives add "), Vec::<String>::new());
+    assert_eq!(offers("/team join "), ["red"]);
+    assert_eq!(offers("/tag Ken add "), ["two"]);
+    assert!(offers("/function ").contains(&"count".to_string()));
+    let plain = crate::commands::Words { op: false, staff: false, ..chat.command_words() };
+    assert_eq!(crate::commands::candidates("/trigger ", &plain).1, Vec::<String>::new());
+    _ = std::fs::remove_dir_all(world);
 }
 
 /// `/clone` copies a box whole, onto itself too, with what's written and
@@ -8696,7 +8852,9 @@ fn a_world_has_functions_and_commands_of_its_own() {
     assert_eq!(score(&app, "#n"), Some(0));
     assert!(score(&app, "#t").is_some_and(|n| n >= 3), "{:?}", score(&app, "#t"));
     let me = app.world().resource::<crate::net::Net>().my_id;
-    app.world_mut().resource_mut::<Scripts>().due.push(crate::commands::functions::Due { function: "world:fell".into(), player: me, at: None });
+    // no creation here hears of it, and the world's own do all the same
+    assert!(app.world().resource::<Scripts>().vms.values().all(|vm| vm.functions.on.is_empty()));
+    app.world_mut().resource_mut::<Scripts>().fell(me, Vec3::new(200.0, 70.0, 200.0));
     wait(&mut app);
     assert_eq!(score(&app, "p:Ken"), Some(5));
     // typed whole, or by its short name
@@ -8824,7 +8982,7 @@ fn a_creation_has_commands_of_its_own() {
     // `/help` and Tab have them
     use crate::commands::{candidates_with, Words};
     let names = ["Ken".to_string()];
-    let w = Words { players: &names, op: true, owner: true, staff: false, maker: false, cheats: false, creatures: &[], everyone: true, given: None };
+    let w = Words { players: &names, op: true, owner: true, staff: false, maker: false, cheats: false, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES };
     let all = made::Commands::of(app.world().resource::<Library>(), &Default::default(), None);
     assert!(candidates_with("/st", &w, &all).1.contains(&"/start".to_string()));
     assert_eq!(candidates_with("/games ", &w, &all).1, ["fix", "note", "ready", "start"]);
@@ -9746,7 +9904,7 @@ fn a_command_about_many_answers_once() {
     let (mut clock, mut heard, log) = (crate::render::Clock::default(), crate::sound::Heard::default(), crate::cmdlog::CommandLog::default());
     let (mut voxels, mut herd) = (Voxels::empty(1), Herd::default());
     let mut each = |lines: Vec<Vec<Answer>>, refused: &[&str]| {
-        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: Default::default(), world: None, server: false };
+        let mut hands = Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &[], owner: Some(1), quiet: None, unsaid: String::new(), now: 0.0, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: Default::default(), world: None, value: None, server: false };
         let done = hands.each(1, lines, refused.iter().map(|w| w.to_string()).collect());
         (done, std::mem::take(&mut toasts.0).into_iter().map(|(t, _)| t).collect::<Vec<_>>())
     };
@@ -14642,15 +14800,15 @@ fn base_goals_chain_up_without_loops() {
 fn give_and_fly_parse_complete_and_check_who_may() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, host, picked, read, tab, Answer, Command, Player, Tab, Words};
-    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None });
+    let parse = |t: &str| read(t, &Words { players: &["Ken".to_string(), "Drew".to_string()], op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES });
     assert_eq!(parse("/give ken Stone 5"), Some(Ok(Command::Give { to: "Ken".into(), item: "Stone".into(), n: 5 })));
     assert!(matches!(parse("/give"), Some(Err(_))));
     assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
     assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "Drew".into(), on: Some(false) })));
     assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
     let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None };
-    let plain = Words { players: &names, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: true, given: None };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES };
     // tab: one way finishes, many open the selector, ops' commands stay hidden
     assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
     assert_eq!(tab("/gi", &plain), Tab::Nothing);
@@ -14698,7 +14856,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     use crate::chat::{Chat, Speaker};
     use crate::commands::{candidates, clock_of, host, read, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
     use crate::sky::{Kind, Season};
-    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None });
+    let parse = |t: &str| read(t, &Words { players: &[], op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES });
     assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
     assert!(matches!(parse("/time"), Some(Err(_))));
     assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather { .. }))));
@@ -14737,8 +14895,8 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert!(ask(2, "Drew", "/season query").is_err());
     // tab
     let names = vec!["Ken".to_string()];
-    let ops = Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None };
-    let plain = Words { players: &names, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: true, given: None };
+    let ops = Words { players: &names, op: true, owner: true, staff: true, maker: false, cheats: true, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES };
+    let plain = Words { players: &names, op: false, owner: false, staff: false, maker: false, cheats: true, creatures: &[], everyone: true, given: None, kept: &crate::commands::marks::NO_NAMES };
     assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
     assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
     assert_eq!(candidates("/season set w", &ops).1, ["winter"]);
@@ -18306,7 +18464,7 @@ fn a_younger_players_words_go_only_to_friends_whatever_the_command() {
     ];
     // and those that take none
     let wordless = [
-        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "clear", "xp", "effect", "spawnpoint", "summon", "kill", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "time", "weather", "season", "ai",
+        "tp", "gamemode", "fly", "find", "home", "lobby", "worlds", "help", "deop", "kit", "clear", "xp", "effect", "spawnpoint", "summon", "kill", "heal", "feed", "pardon", "allow", "playsound", "setblock", "fill", "clone", "gamerule", "difficulty", "undo", "log", "reload", "time", "weather", "season", "ai",
     ];
     let named: Vec<&str> = lines.iter().map(|l| l[1..].split(' ').next().unwrap()).chain(wordless).collect();
     for c in crate::commands::list() {

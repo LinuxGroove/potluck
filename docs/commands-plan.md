@@ -292,7 +292,10 @@ Everything is saved in `commands.json` beside `store.json`, and goes into kept w
 - A world keeps 256 KB of data in all. A shared world carries what's stored under names, not what's on players.
 - Where someone incognito is isn't in what `/data get` says of them, or of what they ride, but for the world's host. Words go through chat's filter on the way in, and a younger player can keep single words but no sentences, since other ops read this.
 - An undo of `/data` puts back only the place that command changed, so what others changed beside it stays.
-- Still to come: `setdisplay`, objectives that count by themselves, team colors, `store result`, Tab for the names in use, and these by hand for a creation's makers (its functions have them, section 8).
+- Objectives count `deaths` (falls in survival), `player_kills` (a fall within 10 seconds of another player's hit, where they can hurt each other; in a mini game's area only that game's objectives count it) and `level`. They start at nothing and count from when they're made. Nothing else may set a `level` one. `trigger` needs no kind of its own: `enable` works on any.
+- `/execute store result|success score HOLDER OBJECTIVE` goes before `if` or `run`. A command that finds nobody, isn't allowed or doesn't work stores 0. A line that comes to several commands adds them up. What `/fill`, `/clone`, `/undo` and functions come to is known only later, so `store result` refuses them. It stores in scores only, not in `/data`.
+- Tab offers the objectives, teams, tags, stored names, made-up holders and functions there are, to ops in a world this game hosts. In someone else's world an op types them whole, since only the host's game knows them.
+- Still to come: `setdisplay`, team colors, and these by hand for a creation's makers (its functions have them, section 8).
 
 ## 8. Functions and triggers
 
@@ -344,7 +347,8 @@ Each run of `/execute as @a run ...` counts once per target. At a limit the trig
 - A test that doesn't pass and a selector that finds nobody aren't failures. What else goes wrong is told with its file and line: the first in full, the rest counted.
 - `/schedule` replaces a time that's waiting, is kept with the world, stands still while cheats are off, and goes by the function's own rights. 64 can wait at once. A world shared on the market takes its functions along, and not what was waiting to run.
 - A creation's functions reach what its maker's commands do, and its own scores, tags, teams and data.
-- Still to come: `if function`, `/reload` (files are read again within a second as it is), and Tab for functions' names.
+- `/reload` is for the world's own: it reads `[functions]` and `[commands]` in a kept world's `world.toml` again, runs its load functions, and turns back on any tick function that stopped at its limit. Files are read again within a second without it. A creation's load functions run again when its files change, as its code does. A server reads `server.toml` only as it starts.
+- There's no `if function`: a function goes on over several frames, and a line can't wait for one. A function sets a score, and the next line asks `if score`.
 
 **What came out of load, tick and event functions, and creations' own names:**
 
