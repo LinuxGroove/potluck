@@ -20,7 +20,7 @@ const MOST_KEPT: usize = 10_000;
 /// Scores stop here either way.
 pub const MAX_SCORE: i64 = i32::MAX as i64;
 
-pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), counting: BTreeMap::new(), open: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
+pub static NONE: Marks = Marks { run: 0, home: String::new(), made: BTreeMap::new(), objectives: BTreeMap::new(), counting: BTreeMap::new(), open: BTreeMap::new(), shown: None, colors: BTreeMap::new(), teams: BTreeSet::new(), members: BTreeMap::new(), tags: BTreeMap::new(), data: BTreeMap::new() };
 
 /// What these names are of, in errors and for Tab.
 pub const OBJECTIVE: &str = "an objective";
@@ -33,6 +33,21 @@ pub const COUNTS: [(&str, &[&str]); 3] = [(DEATHS, &["deathcount"]), (KILLS, &["
 pub const DEATHS: &str = "deaths";
 pub const KILLS: &str = "player_kills";
 const LEVEL: &str = "level";
+
+/// A team's colors, in the order of `waypoints::COLORS`, which has how each
+/// looks. Games tell each other the place in it, so add at the end only.
+pub const COLORS: [(&str, &[&str]); 8] = [("mint", &["aqua", "cyan"]), ("gold", &["yellow", "orange"]), ("red", &[]), ("violet", &["purple"]), ("blue", &[]), ("pink", &["magenta"]), ("green", &["lime"]), ("white", &[])];
+
+/// How one of them looks, by its place from 1 (0 is none).
+pub fn color(team: u8) -> Option<[u8; 3]> {
+    crate::waypoints::COLORS.get((team as usize).checked_sub(1)?).map(|c| c.1)
+}
+
+/// Whose the scores on the screen are, as a creation's lines are somebody's.
+pub const FROM: &str = "commands/scores";
+const SIDEBAR: &str = "sidebar";
+/// The most scores on the screen at once.
+const MOST_SHOWN: usize = 10;
 
 /// What's kept here by name, for Tab: by what it's a name of.
 #[derive(Clone, Debug, Default)]
@@ -60,6 +75,12 @@ pub struct Marks {
     /// Who may change a score of their own once, with `/trigger`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     open: BTreeMap<String, BTreeSet<String>>,
+    /// The objective whose scores everyone sees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown: Option<String>,
+    /// Teams' colors, of those that have one.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    colors: BTreeMap<String, String>,
     teams: BTreeSet<String>,
     members: BTreeMap<String, String>,
     tags: BTreeMap<String, BTreeSet<String>>,
@@ -96,7 +117,11 @@ pub enum What {
     Score(String),
     /// Whether they may answer one with `/trigger`, by its objective.
     Open(String),
+    /// The objective whose scores everyone sees.
+    Shown,
     Team(String),
+    /// A team's color.
+    Color(String),
     /// Which team someone's in.
     Member,
     Tag(String),
@@ -105,8 +130,9 @@ pub enum What {
 }
 
 /// One thing a command changed. What's kept is None where there's nothing;
-/// a score is its number, a member's their team, an objective what it counts
-/// by itself, and the rest "".
+/// a score is its number, a member's their team, a team's color and the
+/// objective shown their names, an objective what it counts by itself, and
+/// the rest "".
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Mark {
     /// The creation whose it is, or "" for the world's own.
@@ -156,6 +182,10 @@ impl Mark {
             (What::Score(o), None) => format!("{} {name}'s {}", verb("clears", "cleared"), full(o)),
             (What::Open(o), Some(_)) => format!("{} {name} answer {}", verb("lets", "let"), full(o)),
             (What::Open(o), None) => format!("{} {name} answering {}", verb("stops", "stopped"), full(o)),
+            (What::Shown, Some(o)) => format!("{} {} on the screen", verb("shows", "showed"), full(o)),
+            (What::Shown, None) => format!("{} the scores off the screen", verb("takes", "took")),
+            (What::Color(t), Some(c)) => format!("{} team {} {c}", verb("makes", "made"), full(t)),
+            (What::Color(t), None) => format!("{} team {}'s color away", verb("takes", "took"), full(t)),
             (What::Team(t), Some(_)) => format!("{} team {}", verb("makes", "made"), full(t)),
             (What::Team(t), None) => format!("{} team {}", verb("removes", "removed"), full(t)),
             (What::Member, Some(t)) => format!("{} {name} in team {}", verb("puts", "put"), full(t)),
@@ -309,6 +339,19 @@ impl Marks {
         self.get(&What::Tag(tag.into()), &who.key).is_some()
     }
 
+    /// The scores shown, as lines under their name: those of players here and
+    /// of made-up names, the highest first.
+    fn sidebar<'a>(&self, here: impl Iterator<Item = &'a str>) -> Option<String> {
+        let shown = self.shown.as_ref()?;
+        let scores = self.objectives.get(shown)?;
+        let plain = |n: &str| n.replace('_', " ");
+        let made_up = scores.range("#".to_string()..).take_while(|(k, _)| k.starts_with('#')).map(|(k, n)| (plain(&k[1..]), *n));
+        let mut all: Vec<(String, i64)> = here.filter_map(|p| Some((p.trim().to_string(), *scores.get(&norm(&format!("p:{}", p.trim())))?))).chain(made_up).collect();
+        all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        all.truncate(MOST_SHOWN);
+        Some(std::iter::once(plain(shown)).chain(all.into_iter().map(|(who, n)| format!("{who}  {n}"))).collect::<Vec<_>>().join("\n"))
+    }
+
     /// Whether this one has these scores, tags and team.
     pub fn fits(&self, who: &Holder, s: &potluck_commands::Selector) -> bool {
         let key = norm(&who.key);
@@ -382,6 +425,8 @@ impl Marks {
             What::Objective(o) => self.objectives.get(o).map(|_| self.counting.get(o).cloned().unwrap_or_default()),
             What::Score(o) => self.objectives.get(o)?.get(&key).map(i64::to_string),
             What::Open(o) => there(self.open.get(o).is_some_and(|all| all.contains(&key))),
+            What::Shown => self.shown.clone(),
+            What::Color(t) => self.colors.get(t).cloned(),
             What::Team(t) => there(self.teams.contains(t)),
             What::Member => self.members.get(&key).cloned(),
             What::Data(p) => {
@@ -407,6 +452,7 @@ impl Marks {
             (What::Objective(o), None) => {
                 self.objectives.remove(o);
                 self.counting.remove(o);
+                self.shown.take_if(|s| s == o);
             }
             (What::Score(o), to) => {
                 if let Some(all) = self.objectives.get_mut(o) {
@@ -426,8 +472,15 @@ impl Marks {
                     }
                 }
             }
+            (What::Shown, to) => self.shown = to.filter(|o| self.objectives.contains_key(*o)).map(str::to_string),
+            (What::Color(t), Some(c)) if self.teams.contains(t) => _ = self.colors.insert(t.clone(), c.to_string()),
+            (What::Color(_), Some(_)) => {}
+            (What::Color(t), None) => _ = self.colors.remove(t),
             (What::Team(t), Some(_)) => _ = self.teams.insert(t.clone()),
-            (What::Team(t), None) => _ = self.teams.remove(t),
+            (What::Team(t), None) => {
+                self.teams.remove(t);
+                self.colors.remove(t);
+            }
             (What::Member, Some(t)) if self.teams.contains(t) => _ = self.members.insert(key, t.to_string()),
             (What::Member, Some(_)) => {}
             (What::Member, None) => _ = self.members.remove(&key),
@@ -454,8 +507,8 @@ impl Marks {
     /// Everything that goes with an objective or a team, then itself.
     fn whole(&self, what: &What) -> Vec<(What, String)> {
         let with: Vec<(What, String)> = match what {
-            What::Objective(o) => self.objectives.get(o).into_iter().flatten().map(|(k, _)| (What::Score(o.clone()), k.clone())).chain(self.open.get(o).into_iter().flatten().map(|k| (What::Open(o.clone()), k.clone()))).collect(),
-            What::Team(t) => self.members.iter().filter(|(_, m)| *m == t).map(|(k, _)| (What::Member, k.clone())).collect(),
+            What::Objective(o) => self.objectives.get(o).into_iter().flatten().map(|(k, _)| (What::Score(o.clone()), k.clone())).chain(self.open.get(o).into_iter().flatten().map(|k| (What::Open(o.clone()), k.clone()))).chain(self.shown.iter().filter(|s| *s == o).map(|_| (What::Shown, String::new()))).collect(),
+            What::Team(t) => self.members.iter().filter(|(_, m)| *m == t).map(|(k, _)| (What::Member, k.clone())).chain(self.colors.get(t).map(|_| (What::Color(t.clone()), String::new()))).collect(),
             _ => vec![],
         };
         with.into_iter().chain([(what.clone(), String::new())]).collect()
@@ -593,7 +646,11 @@ pub enum How {
     Scores { who: String },
     Tag { who: String, tag: String, on: bool },
     Tags { who: String },
-    Team { name: String, on: bool },
+    /// The scores everyone sees, or none.
+    Show { objective: Option<String> },
+    /// Made, in this color or "", or taken away.
+    Team { name: String, on: bool, color: &'static str },
+    Color { name: String, color: &'static str },
     /// Into a team, or out of the one they're in.
     Join { who: String, team: Option<String> },
     Teams,
@@ -689,6 +746,37 @@ impl crate::script::GameShared {
         }
     }
 
+    /// Puts the scores that are shown on everyone's screen, and finds the
+    /// color of each player's team. Inside a creation's own area they're the
+    /// creation's, where it has any, and of the players there.
+    pub fn show_marks(&mut self, players: &[crate::script::PlayerInfo], arena: &crate::arena::Arena) {
+        let all = self.store.marks.clone();
+        let at = |p: &crate::script::PlayerInfo| arena.deciding(p.pos.floor().as_ivec3()).map(|a| a.key.split_once('/').map_or(a.key.as_str(), |(c, _)| c));
+        let any = |has: fn(&Marks) -> bool| has(&all) || all.made.values().any(has);
+        let (scores, colors) = (any(|m| m.shown.is_some()), any(|m| !m.colors.is_empty()));
+        self.team_colors.clear();
+        for p in players {
+            let own = at(p).and_then(|c| all.made.get_key_value(c));
+            if colors {
+                let of = |m: &Marks| {
+                    let color = m.colors.get(m.members.get(&norm(&format!("p:{}", p.name.trim())))?)?;
+                    Some(COLORS.iter().position(|c| c.0 == color)? as u8 + 1)
+                };
+                if let Some(c) = own.and_then(|(_, m)| of(m)).or_else(|| of(&all)) {
+                    self.team_colors.insert(p.id, c);
+                }
+            }
+            let text = scores.then(|| match own.filter(|(_, m)| m.shown.is_some()) {
+                Some((c, m)) => m.sidebar(players.iter().filter(|q| at(q) == Some(c)).map(|q| q.name.as_str())),
+                None => all.sidebar(players.iter().map(|q| q.name.as_str())),
+            });
+            let piece = text.flatten().map(|text| crate::script::Piece { text, at: "right".into(), meter: None, icon: None, food: None });
+            if piece.is_some() || self.ui.pieces.contains_key(&(Some(p.id), FROM.to_string(), SIDEBAR.to_string())) {
+                let _ = self.ui.set_piece(Some(p.id), FROM, SIDEBAR, piece);
+            }
+        }
+    }
+
     /// Keeps something, or no longer, and gives what that changed. Why not,
     /// where there's no room.
     pub fn put_mark(&mut self, mut m: Mark) -> Result<Mark, String> {
@@ -725,8 +813,8 @@ impl How {
     /// The names in it of what's kept.
     fn names(&mut self) -> Vec<&mut String> {
         match self {
-            How::Objective { name, .. } | How::Team { name, .. } | How::Members { name } => vec![name],
-            How::Set { objective, .. } | How::Add { objective, .. } | How::Get { objective, .. } | How::Open { objective, .. } | How::Answer { objective, .. } | How::Reset { objective: Some(objective), .. } => vec![objective],
+            How::Objective { name, .. } | How::Team { name, .. } | How::Color { name, .. } | How::Members { name } => vec![name],
+            How::Set { objective, .. } | How::Add { objective, .. } | How::Get { objective, .. } | How::Open { objective, .. } | How::Answer { objective, .. } | How::Reset { objective: Some(objective), .. } | How::Show { objective: Some(objective) } => vec![objective],
             How::Operate { objective, other, .. } => vec![objective, other],
             How::Tag { tag, .. } => vec![tag],
             How::Join { team: Some(team), .. } => vec![team],
@@ -852,17 +940,46 @@ impl Hands<'_> {
                 };
                 (format!("{} the objective {name}{by_itself}.", if on { "Made" } else { "Removed" }), all)
             }
-            How::Team { name, on } => {
+            How::Show { objective } => {
+                if let Some(o) = &objective {
+                    known(o)?;
+                }
+                match (&objective, &marks.shown) {
+                    (None, None) => return Err("No scores are on the screen.".into()),
+                    (Some(a), Some(b)) if a == b => return Err(format!("{a} is on the screen already.")),
+                    _ => {}
+                }
+                let text = match &objective {
+                    Some(o) if of.is_empty() => format!("Everyone here sees the {o} scores now."),
+                    Some(o) => format!("Everyone in {of}'s areas sees its {o} scores now."),
+                    None => "Took the scores off the screen.".into(),
+                };
+                (text, vec![Mark { of: of.to_string(), what: What::Shown, who: String::new(), name: String::new(), was: None, now: objective }])
+            }
+            How::Color { name, color } => {
+                if !marks.teams.contains(&name) {
+                    return Err(format!("There's no team called {name}: /team add {name} makes it."));
+                }
+                if marks.colors.get(&name).is_some_and(|c| c == color) {
+                    return Err(format!("Team {name} is {color} already."));
+                }
+                (format!("Team {name} is {color}."), vec![Mark { of: of.to_string(), what: What::Color(name), who: String::new(), name: String::new(), was: None, now: Some(color.into()) }])
+            }
+            How::Team { name, on, color } => {
                 let what = What::Team(name.clone());
                 match (marks.get(&what, "").is_some(), on) {
                     (true, true) => return Err(format!("There's a team called {name} already.")),
                     (false, false) => return Err(format!("There's no team called {name}.")),
                     _ => {}
                 }
-                (format!("{} team {name}.", if on { "Made" } else { "Removed" }), all_of(marks, of, what, on))
+                let mut all = all_of(marks, of, what, on);
+                if on && !color.is_empty() {
+                    all.push(Mark { of: of.to_string(), what: What::Color(name.clone()), who: String::new(), name: String::new(), was: None, now: Some(color.into()) });
+                }
+                (format!("{} team {name}.", if on { "Made" } else { "Removed" }), all)
             }
             How::Objectives => return Ok((list("Objectives", marks.with_made(|m| m.objectives.keys().map(|o| m.counting.get(o).map_or(o.clone(), |c| format!("{o} ({c})"))).collect())), 0)),
-            How::Teams => return Ok((list("Teams", marks.with_made(|m| m.teams.iter().map(|t| format!("{t} ({})", m.members.values().filter(|m| *m == t).count())).collect())), 0)),
+            How::Teams => return Ok((list("Teams", marks.with_made(|m| m.teams.iter().map(|t| format!("{t} ({}{})", m.colors.get(t).map_or(String::new(), |c| format!("{c}, ")), m.members.values().filter(|m| *m == t).count())).collect())), 0)),
             How::Members { name } => {
                 if !marks.teams.contains(&name) {
                     return Err(format!("There's no team called {name}."));

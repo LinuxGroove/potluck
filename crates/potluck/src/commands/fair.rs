@@ -78,7 +78,8 @@ fn changed(jobs: &[Job], beside: &Beside, here: &[Player], arena: &Arena) -> (BT
         games.insert(s.creation.clone());
         games.extend(arena.deciding(s.pos.floor().as_ivec3()).map(|a| whose(a).to_string()));
     }
-    games.extend(beside.marks.iter().map(|m| m.of.clone()));
+    // how things look changes no game
+    games.extend(beside.marks.iter().filter(|m| !matches!(m.what, super::marks::What::Shown | super::marks::What::Color(_))).map(|m| m.of.clone()));
     let reaches = |a: &Area, lo: IVec3, hi: IVec3| lo.cmple(a.max).all() && hi.cmpge(a.min).all();
     for a in &arena.areas {
         let hit = jobs.iter().any(|j| match j {
