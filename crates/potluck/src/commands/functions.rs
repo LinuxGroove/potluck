@@ -14,7 +14,8 @@
 //!
 //! A creation's `[functions]` in potluck.toml has some run by themselves: as
 //! it starts (`load`), 20 times a second (`tick`) and on what players do
-//! (`on`). They do no more than its code could, so they need no cheats.
+//! (`on`). They do no more than its code could, so they need no cheats. A
+//! world's own can too (`own`), and those do.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use potluck_commands::functions::{self, ByItself, FOLDER, NOT_IN_ONE};
 
 use super::creatures::Creature;
 use super::execute::{Run, Who};
+use super::code::{Line, Said, Went};
 use super::made::{Given, Made};
 use super::scope::Scope;
 use super::undo::Work;
@@ -34,7 +36,7 @@ use crate::cmdlog::{CommandLog, Person, Ran, Sent};
 use crate::creations::Library;
 
 /// Whose functions are the world's own.
-const WORLD: &str = "world";
+pub const WORLD: &str = "world";
 /// The most commands one run comes to.
 const MOST: u32 = 1000;
 /// Functions inside functions.
@@ -48,7 +50,7 @@ const MOST_RUNNING: usize = 16;
 const MOST_TIMERS: usize = 64;
 /// A world's own files.
 const MOST_FILES: usize = 256;
-const MOST_LETTERS: u64 = 128 * 1024;
+use super::own::{Own, MOST_LETTERS};
 /// How long runs nobody typed share an entry, in seconds, and how many
 /// changes end it sooner.
 const SHARED: f64 = 60.0;
@@ -66,8 +68,13 @@ pub const MOST_DUE: usize = 256;
 /// What a function that ran by itself was started by, as the log says it.
 const TIMER: &str = "a timer";
 const START: &str = "its creation starting";
+const WORLD_START: &str = "the world starting";
 const TICK: &str = "a tick";
 const EVENT: &str = "something a player did";
+const FROM_CODE: &str = "its creation's code";
+/// What lines of a creation's code go by, in place of a function's name: no
+/// file is called that.
+const CODE: &str = "its code";
 
 /// Something a player did that a creation's function runs on.
 #[derive(Clone, Debug)]
@@ -88,14 +95,26 @@ pub struct Function {
     hash: String,
     /// Each command, and which line of the file it's on.
     lines: Vec<(usize, String)>,
+    /// It's a line of a creation's code, and which.
+    ask: Option<u64>,
 }
 
 impl Function {
     fn new(name: String, text: String) -> Function {
-        use sha2::{Digest, Sha256};
         let lines = functions::lines(&text);
-        Function { hash: Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect(), name, lines, text }
+        Function { hash: hash(&text), name, lines, text, ask: None }
     }
+
+    /// One line of a creation's code, which waits for what comes of it.
+    fn code(l: &Line) -> Function {
+        Function { name: format!("{}:{CODE}", l.home), hash: String::new(), lines: vec![(1, format!("/{}", l.text))], text: l.text.clone(), ask: Some(l.ask) }
+    }
+}
+
+/// What a file's text is kept by.
+pub fn hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Whose a function is: a creation's id, or `world`.
@@ -176,6 +195,11 @@ struct Running {
     since: f64,
     /// People the log knows by number already.
     known: HashSet<u32>,
+    /// For lines of a creation's code: the one that's running, how that goes,
+    /// and all there were.
+    ask: Option<u64>,
+    went: Went,
+    said: Said,
 }
 
 impl Running {
@@ -186,6 +210,7 @@ impl Running {
     /// One of its commands didn't work.
     fn failed(&mut self, at: &str, why: &str) {
         self.ran().failed += 1;
+        self.went.why.get_or_insert_with(|| why.to_string());
         if self.work.why.is_none() {
             self.work.why = Some(format!("{at}: {why}"));
         }
@@ -207,6 +232,8 @@ impl Running {
     /// Runs once more, sharing its entry.
     fn again(&mut self, function: Arc<Function>, run: Run) {
         self.ran().runs += 1;
+        self.ask = function.ask;
+        self.went = Went { home: home_of(&function.name).to_string(), ask: function.ask.unwrap_or_default(), ok: true, count: 0, why: None };
         (self.left, self.blocks, self.limited) = (MOST, 0, false);
         self.stack.push(Frame { function, next: 0, run, deep: 1 });
     }
@@ -219,7 +246,19 @@ impl Running {
     /// Writes down all it did.
     fn end(mut self, voxels: &crate::world::Voxels) {
         self.work.settle(voxels);
+        self.close();
+    }
+
+    fn close(mut self) {
+        self.said.keep(&self.name, &mut self.work);
         self.work.end();
+    }
+
+    /// One line of code is over: what came of it, for the code.
+    fn told(&mut self) -> Option<Went> {
+        self.ask.take()?;
+        self.went.ok = self.went.count > 0;
+        Some(self.went.clone())
     }
 
     fn went(&mut self) {
@@ -248,21 +287,24 @@ pub struct Functions {
     runaway: HashMap<String, u32>,
     /// Nothing new starts till then: the log couldn't be written.
     held_till: f64,
+    /// What went wrong in the world's own that ran by themselves, for
+    /// whoever's world it is.
+    notes: Vec<String>,
     /// What a command just asked to run, for `begin` or the run it's in.
     pub calls: Vec<Call>,
 }
 
 impl Functions {
     /// Reads the files again, when it's been a moment.
-    pub fn look(&mut self, lib: &Library, log: &CommandLog, now: f64) {
+    pub fn look(&mut self, lib: &Library, own: &Own, log: &CommandLog, now: f64) {
         if now < self.looked + 1.0 && self.looked > 0.0 {
             return;
         }
         self.looked = now.max(f64::MIN_POSITIVE);
-        self.read(lib, log);
+        self.read(lib, own, log);
     }
 
-    fn read(&mut self, lib: &Library, log: &CommandLog) {
+    fn read(&mut self, lib: &Library, own: &Own, log: &CommandLog) {
         let mut old = std::mem::take(&mut self.all);
         let mut stamps = HashMap::new();
         let mut put = |name: String, text: Option<&str>| {
@@ -292,6 +334,12 @@ impl Functions {
             stamps.insert(n.clone(), stamp);
             put(n, text.as_deref());
         }
+        // what it came with, where its folder has nothing by that name
+        for (file, text) in &own.files {
+            if let Some(n) = named(WORLD, &file[FOLDER.len().min(file.len())..]).filter(|n| !stamps.contains_key(n)) {
+                put(n, Some(text));
+            }
+        }
         self.stamps = stamps;
     }
 
@@ -300,7 +348,7 @@ impl Functions {
         let all: Vec<Running> = self.running.drain(..).chain(self.resting.drain().map(|(_, r)| r)).collect();
         for mut r in all {
             r.went();
-            r.work.end();
+            r.close();
         }
         self.all.clear();
         self.calls.clear();
@@ -333,7 +381,7 @@ impl Functions {
         work.ran = Some(Ran { runs: 1, ..default() });
         let (name, lent) = (first.function.name.clone(), first.lent.take());
         let stack = calls.into_iter().rev().map(|Call { function, run, .. }| Frame { function, next: 0, run, deep: 1 }).collect();
-        self.running.push_back(Running { name, by: Some(by), lent, stack, waiting: default(), via: "", limited: false, told: false, left: MOST, blocks: 0, work, since: 0.0, known: default() });
+        self.running.push_back(Running { name, by: Some(by), lent, stack, waiting: default(), via: "", limited: false, told: false, left: MOST, blocks: 0, work, since: 0.0, known: default(), ask: None, went: default(), said: default() });
     }
 
     /// A creation started, maybe with other files than it had.
@@ -366,9 +414,21 @@ impl Functions {
     /// Runs one by itself. False when that can't be written down yet.
     fn alone(&mut self, name: &str, run: Run, via: &'static str, log: &CommandLog, now: f64) -> bool {
         let Some(function) = self.all.get(name).cloned() else { return true };
+        self.alone_with(function, run, via, log, now)
+    }
+
+    /// How many lines of a creation's code wait behind the one running.
+    fn code_waiting(&self, home: &str) -> usize {
+        let name = format!("{home}:{CODE}");
+        self.running.iter().chain(self.resting.values()).find(|r| r.by.is_none() && r.name == name).map_or(0, |r| r.waiting.len())
+    }
+
+    fn alone_with(&mut self, function: Arc<Function>, run: Run, via: &'static str, log: &CommandLog, now: f64) -> bool {
+        let name = function.name.clone();
+        let name = name.as_str();
         if let Some(r) = self.running.iter_mut().find(|r| r.by.is_none() && r.name == name) {
             // each thing a player did is heard, and the rest come round again
-            if via == EVENT && r.waiting.len() < MOST_WAITING {
+            if via == FROM_CODE || via == EVENT && r.waiting.len() < MOST_WAITING {
                 r.waiting.push_back((function, run));
             } else {
                 r.ran().skipped += 1;
@@ -382,13 +442,13 @@ impl Functions {
             Some(r) => r,
             None => {
                 let by = Person { key: "functions".into(), name: "A function".into() };
-                let line = format!("/function {name}");
+                let line = if via == FROM_CODE { format!("Commands from the code of {}", home_of(name)) } else { format!("/function {name}") };
                 let Ok(id) = log.start(&Sent { by: by.clone(), via, command: Some("function"), gated: true, line: &line, pos: None, to: vec![] }) else {
                     self.held_till = now + 1.0;
                     return false;
                 };
                 let work = Work::new(id, log.clone(), by, CONSOLE, None, Done::all(0), vec![], vec![], default());
-                Running { name: name.to_string(), by: None, lent: None, stack: vec![], waiting: default(), via, limited: false, told: false, left: 0, blocks: 0, work, since: now, known: default() }
+                Running { name: name.to_string(), by: None, lent: None, stack: vec![], waiting: default(), via, limited: false, told: false, left: 0, blocks: 0, work, since: now, known: default(), ask: None, went: default(), said: default() }
             }
         };
         r.again(function, run);
@@ -425,6 +485,10 @@ impl Hands<'_> {
 
     /// A creation's own command.
     pub(super) fn call_made(&mut self, by: u32, asked: Made, run: Run) -> Done {
+        if asked.in_code() {
+            let who = if let Who::Player(id) = run.who { Some(id).filter(|id| *id != CONSOLE) } else { None };
+            return self.answered(by, &asked, who);
+        }
         let done = self.call(by, &asked.function, run);
         if let Some(c) = self.chat.functions.calls.last_mut().filter(|_| done.ok) {
             c.lent = Some(Lent { how: asked.how, given: asked.given, playing: asked.playing });
@@ -567,19 +631,27 @@ pub fn run(
         }
         due
     };
+    let own = scripts.own.clone();
+    let shared = own.shared;
     for id in std::mem::take(&mut scripts.started) {
-        if let Some(vm) = scripts.vms.get(&id) {
+        if id == WORLD {
+            chat.functions.started(WORLD, &own.functions);
+        } else if let Some(vm) = scripts.vms.get(&id) {
             chat.functions.started(&id, &vm.functions);
         }
     }
-    let happened = std::mem::take(&mut scripts.due);
+    let mut happened = std::mem::take(&mut scripts.due);
+    // the world's own wait for cheats, and miss what happens till then
+    happened.retain(|d| cheats || home_of(&d.function) != WORLD);
     let ticks = chat.functions.ticks(time.delta_secs());
-    let tick: Vec<String> = scripts.vms.iter().filter(|(_, vm)| ticks > 0 && !vm.paused).flat_map(|(id, vm)| vm.functions.tick.iter().map(move |n| format!("{id}:{n}"))).collect();
+    let mut tick: Vec<String> = scripts.vms.iter().filter(|(_, vm)| ticks > 0 && !vm.paused).flat_map(|(id, vm)| vm.functions.tick.iter().map(move |n| format!("{id}:{n}"))).collect();
+    tick.extend(own.functions.tick.iter().filter(|_| ticks > 0 && cheats).map(|n| format!("{WORLD}:{n}")));
     if !(due.is_empty() && happened.is_empty() && tick.is_empty() && chat.functions.loads.is_empty()) {
-        chat.functions.look(&lib, &log, now);
+        chat.functions.look(&lib, &own, &log, now);
     }
     for name in std::mem::take(&mut chat.functions.loads) {
-        if !chat.functions.alone(&name, Run::nowhere(), START, &log, now) {
+        let world = home_of(&name) == WORLD;
+        if world && !cheats || !chat.functions.alone(&name, Run::nowhere(), if world { WORLD_START } else { START }, &log, now) {
             chat.functions.loads.push(name);
         }
     }
@@ -618,6 +690,23 @@ pub fn run(
             chat.functions.alone(&d.function, run, EVENT, &log, now);
         }
     }
+    let code = std::mem::take(&mut scripts.shared.lock().unwrap().code.lines);
+    if !code.is_empty() {
+        let here = crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), false);
+        for l in code {
+            // lines come faster than they run: the code is told, as it is of any that can't
+            if chat.functions.code_waiting(&l.home) >= MOST_WAITING {
+                let why = Some("too many commands are waiting to run".to_string());
+                scripts.shared.lock().unwrap().code.went.push(Went { home: l.home, ask: l.ask, ok: false, count: 0, why });
+                continue;
+            }
+            let run = l.player.map_or_else(|| Run { at: l.at, ..Run::nowhere() }, |p| Run::of(p, l.at, &here));
+            if !chat.functions.alone_with(Arc::new(Function::code(&l)), run, FROM_CODE, &log, now) {
+                let why = Some("the command log can't be written".to_string());
+                scripts.shared.lock().unwrap().code.went.push(Went { home: l.home, ask: l.ask, ok: false, count: 0, why });
+            }
+        }
+    }
     for name in tick {
         chat.functions.tick(&name, ticks, &log, now);
     }
@@ -640,6 +729,9 @@ pub fn run(
             if !r.work.jobs.is_empty() && !r.work.go(&mut voxels) {
                 break;
             }
+            if r.stack.is_empty() && let Some(w) = r.told() {
+                scripts.shared.lock().unwrap().code.went.push(w);
+            }
             let Some(frame) = r.stack.last_mut() else {
                 // for the next thing a player did
                 if r.full(now) {
@@ -653,16 +745,24 @@ pub fn run(
                 r.stack.pop();
                 continue;
             };
-            if frame.next == 0 {
+            let code = frame.function.ask.is_some();
+            if frame.next == 0 && !code {
                 log.keep_text(&frame.function.hash, &frame.function.text);
             }
             frame.next += 1;
             let (function, run, deep) = (frame.function.clone(), frame.run.clone(), frame.deep);
-            r.ran().files.entry(function.name.clone()).or_insert_with(|| function.hash.clone());
-            let at = format!("{} line {n}", function.name.strip_prefix("world:").unwrap_or(&function.name));
+            let at = if code {
+                r.said.hear(&line);
+                line.clone()
+            } else {
+                r.ran().files.entry(function.name.clone()).or_insert_with(|| function.hash.clone());
+                format!("{} line {n}", function.name.strip_prefix("world:").unwrap_or(&function.name))
+            };
             let home = home_of(&function.name);
             // a creation's command is run for whoever typed it, and not by them
-            let (by, for_whom) = if r.lent.is_some() { (None, r.by) } else { (r.by, None) };
+            // (or as, in /execute)
+            let typed_as = if let Who::Player(id) = run.who { Some(id).filter(|id| *id != CONSOLE) } else { None };
+            let (by, for_whom) = if r.lent.is_some() { (None, typed_as.or(r.by)) } else { (r.by, None) };
             let pid = by.unwrap_or(CONSOLE);
             let here = seen.here.get_or_insert_with(|| crate::chat::everyone(&net, &scripts, me.as_deref().map(|m| (m, name_of_me.as_str(), settings.as_deref())), r.by == Some(CONSOLE)));
             if seen.held.as_ref().is_none_or(|(h, whose, _)| h != home || *whose != (by, for_whom)) {
@@ -713,7 +813,7 @@ pub fn run(
             };
             // what's an answer, and not something gone wrong
             let fine = |why: &str| matches!(why, super::execute::NOT_SO | super::execute::NOBODY);
-            let what = decided(&mut chat, ask);
+            let what = decided(&mut chat, ask, shared);
             drop(world);
             let (lines, refused) = match what {
                 Ok((about, lines, refused)) => {
@@ -724,7 +824,9 @@ pub fn run(
                 Err(why) => {
                     r.ran().commands += 1;
                     r.left = r.left.saturating_sub(1);
-                    if !fine(&why) {
+                    if fine(&why) {
+                        r.went.why.get_or_insert(why);
+                    } else {
                         r.failed(&at, &why);
                     }
                     if r.left == 0 && !r.stack.is_empty() {
@@ -747,7 +849,10 @@ pub fn run(
             for answers in lines {
                 hands.unsaid.clear();
                 changed |= answers.iter().any(changes);
-                if !hands.carry(answers).ok {
+                let done = hands.carry(answers);
+                if done.ok {
+                    r.went.count += 1;
+                } else {
                     let why = std::mem::take(&mut hands.unsaid);
                     r.failed(&at, &why);
                 }
@@ -772,6 +877,9 @@ pub fn run(
             } else {
                 r.stack.extend(calls.into_iter().rev().map(|Call { function, run, .. }| Frame { function, next: 0, run, deep: deep + 1 }));
             }
+        }
+        if r.stack.is_empty() && r.work.jobs.is_empty() && let Some(w) = r.told() {
+            scripts.shared.lock().unwrap().code.went.push(w);
         }
         if !r.stack.is_empty() || !r.work.jobs.is_empty() || !r.waiting.is_empty() && !r.full(now) {
             chat.functions.running.push_back(r);
@@ -816,6 +924,13 @@ pub fn run(
             None => net.tell(by, &text),
         }
     }
+    for text in std::mem::take(&mut chat.functions.notes) {
+        if me.is_some() {
+            toasts.push(format!("Something went wrong in {text}."));
+        } else {
+            warn!("Something went wrong in {text}");
+        }
+    }
     scripts.commands_took += start.elapsed();
 }
 
@@ -823,21 +938,24 @@ impl Functions {
     /// One that ran by itself is done for now.
     fn rest(&mut self, mut r: Running, scripts: &mut crate::script::Scripts, log: &CommandLog, voxels: &crate::world::Voxels, now: f64) {
         let home = home_of(&r.name);
+        let notes = &mut self.notes;
         let mut tell = |text: String| {
-            if let Some(vm) = scripts.vms.get_mut(home) {
+            if home == WORLD {
+                notes.push(text.replace("world:", ""));
+            } else if let Some(vm) = scripts.vms.get_mut(home) {
                 vm.log.push(text);
             }
         };
         // its maker reads what went wrong in Look inside
         if let Some(why) = r.work.why.as_ref().filter(|_| !r.told) {
             r.told = true;
-            tell(format!("function {why}"));
+            tell(if r.via == FROM_CODE { format!("command {why}") } else { format!("function {why}") });
         }
         if r.via == TICK {
             let n = self.runaway.entry(r.name.clone()).or_default();
             *n = if r.limited { *n + 1 } else { 0 };
             if *n == RUNAWAY {
-                tell(format!("function {} stopped at a limit {RUNAWAY} times in a row, so it's off until the creation starts again", r.name));
+                tell(format!("function {} stopped at a limit {RUNAWAY} times in a row, so it's off until {} starts again", r.name, if home == WORLD { "the world" } else { "the creation" }));
             }
         }
         let (name, via) = (r.name.clone(), r.via);
@@ -848,8 +966,12 @@ impl Functions {
         }
         // its entry is full, and the rest go in another
         r.end(voxels);
-        for (_, run) in rest {
-            self.alone(&name, run, via, log, now);
+        for (function, run) in rest {
+            // a file may have changed since, and a line of code is as it was
+            let function = if function.ask.is_some() { Some(function) } else { self.all.get(&name).cloned() };
+            if let Some(f) = function {
+                self.alone_with(f, run, via, log, now);
+            }
         }
     }
 }
@@ -858,7 +980,7 @@ type Decided = (Vec<u32>, Vec<Vec<Answer>>, Vec<String>);
 
 /// Reads and decides one line of a function: whom it's about, what to do,
 /// and why some of it was refused.
-fn decided(chat: &mut Chat, ask: Asked) -> Result<Decided, String> {
+fn decided(chat: &mut Chat, ask: Asked, shared: bool) -> Result<Decided, String> {
     if ask.text.chars().count() > MAX_COMMAND {
         return Err(format!("a command has at most {MAX_COMMAND} letters"));
     }
@@ -869,6 +991,8 @@ fn decided(chat: &mut Chat, ask: Asked) -> Result<Decided, String> {
     let (mut lines, mut refused) = (vec![], vec![]);
     for (run, cmd) in heard.what? {
         match super::decide(chat, ask, &run, cmd) {
+            // whoever shared the world is a stranger to those who play it
+            Ok(answers) if shared && ask.inside.is_some_and(|i| i.home == WORLD) && answers.iter().any(|a| matches!(a, Answer::Portal { .. })) => refused.push("a shared world's functions can't send players to another world".into()),
             Ok(answers) => lines.push(answers),
             Err(why) => refused.push(why),
         }

@@ -49,7 +49,9 @@ pub struct Declared {
     /// with ` = 4` after it for what it is when it's left out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    /// The function that does it: `start` is functions/start.txt.
+    /// The function that does it: `start` is functions/start.txt. Left out,
+    /// the creation's code answers it (`command.on`).
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub run: String,
     pub who: Who,
     /// Also by its own name alone: `/start`.
@@ -91,6 +93,9 @@ pub fn check(all: &BTreeMap<String, Declared>, has: impl Fn(&str) -> bool) -> Re
     }
     for (name, d) in all {
         d.read(name)?;
+        if d.run.is_empty() {
+            continue;
+        }
         let file = crate::functions::file(&d.run);
         if !has(&file) {
             return Err(format!("[commands.{name}] in potluck.toml runs \"{}\", but there's no {file}.", d.run));
@@ -209,8 +214,8 @@ impl Declared {
         if self.about.trim().is_empty() || self.about.chars().count() > MOST_ABOUT || self.about.chars().any(char::is_control) {
             return Err(bad(format!("about says what it does, in {MOST_ABOUT} letters at most")));
         }
-        if !path::is_function(&self.run) || self.run.contains(':') {
-            return Err(bad("run names one of the creation's functions, like \"start\"".into()));
+        if !self.run.is_empty() && (!path::is_function(&self.run) || self.run.contains(':')) {
+            return Err(bad("run names one of the creation's functions, like \"start\", or is left out for its code to answer".into()));
         }
         if self.args.len() > MOST_ARGS {
             return Err(bad(format!("a command takes {MOST_ARGS} arguments at most")));

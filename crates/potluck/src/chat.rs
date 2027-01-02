@@ -782,8 +782,11 @@ pub fn run(
     if now >= chat.made_at {
         use crate::commands::made::{Asker, Commands};
         chat.made_at = now + 1.0;
-        let to = Asker { op: net.owns() || chat.op, staff: chat.staff, own: me.is_some(), young, makes: &chat.makes };
-        chat.offered = Commands::of(&lib, Some(&to));
+        let to = Asker { op: net.owns() || chat.op, staff: chat.staff, own: me.is_some(), owner: net.owns(), young, makes: &chat.makes };
+        let client = matches!(net.role, crate::net::Role::Client(_));
+        // a world's own are known where it's hosted, and need cheats
+        let none = crate::commands::own::Own::default();
+        chat.offered = Commands::of(&lib, if client || !net.cheats { &none } else { &scripts.own }, Some(&to));
     }
     // and which creatures: a guest's game knows those it can see
     if (chat.op || chat.staff || !chat.makes.is_empty()) && now >= chat.kinds_at {
@@ -843,8 +846,8 @@ pub fn run(
             }
             let console_line = console.as_ref().map(|c| c.0);
             if !asked.is_empty() {
-                chat.functions.look(&lib, &log, now);
-                chat.made = std::sync::Arc::new(crate::commands::made::Commands::of(&lib, None));
+                chat.functions.look(&lib, &scripts.own, &log, now);
+                chat.made = std::sync::Arc::new(crate::commands::made::Commands::of(&lib, &scripts.own, None));
             }
             let made_here = chat.made.clone();
             let toasts_before = toasts.0.len();

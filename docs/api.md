@@ -29,6 +29,7 @@ store = "0.1"
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
 | `@potluck/saves` | 0.2 | What a game keeps for each player, which follows them to the next round, copy and version |
 | `@potluck/shop` | 0.1 | Things players have for good in a game, which Potluck asks them about on a screen of its own |
+| `@potluck/command` | 0.1 | Answering the creation's own commands with code, running commands by its rights, and its scores, tags and data |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
 | `@potluck/portals` | 0.3 | The worlds a server of several worlds leads to, and sending a player to one (a Lobby's own design) |
@@ -311,6 +312,12 @@ For mini games that take a world over: Bed Wars, Sky Wars, Build Battle, Wrangle
 - `arena.mode(player, mode)` keeps a player in `"survival"`, `"creative"` or `"spectator"`, as a server's `mode` does; nil gives them back to the world's. A spectator floats through everything, changes nothing, and other players don't see them. It's false for a player who isn't here, and applies to guests (alone, the player at the keyboard keeps their own mode).
 - Where either player stands in an area, only the creation that made it hears them hit each other (`player_hit`) and only its shots hit them, so the world's own fighting (Sparring, Ranged) stays out of mini games. `arena.area(key, { ..., pvp = true })` (0.3) lets it back in for that area: there players hit and shoot each other as anywhere else when the world has pvp on, and the game hears it too.
 - `arena.confine(player, min, max)` (0.2) keeps a player inside the box between two corners: a guest's moves out of it are refused and put back, the host's own player is held in it, and a confined player pushes no creatures, so nobody shoves a game's pieces by walking into them. `arena.confine(player)` lets them go. It is false for a player who isn't here. Pair it with a box whose floor is at their feet to keep a watcher above the ground.
+
+### `@potluck/command` 0.1
+
+- `command.on(name, fn)` answers `[commands.name]` in `potluck.toml` when it has no `run`: `fn(player, args)` returns nothing, words for whoever typed it, or false and why it didn't work. `player` is nil from a server's console.
+- `command.run(line, { player?, at? }?, done?)` runs a command on the next frame by the creation's own rights, as a line of its functions, and then calls `done(ok, count, why)`. At most 64 of a creation's wait at once; it's false past that.
+- `command.score`, `set_score`, `add_score`, `tagged`, `tag`, `data` and `set_data` read and keep the creation's own scores, tags and data, which its functions use too, with the same limits.
 
 ### `@potluck/power` 0.1
 

@@ -26,6 +26,7 @@
 //! a `Do`, for `own`.
 
 mod carry;
+pub mod code;
 pub mod creatures;
 pub mod data;
 pub mod execute;
@@ -33,6 +34,7 @@ pub mod fair;
 pub mod functions;
 pub mod made;
 pub mod marks;
+pub mod own;
 pub mod players;
 pub mod pockets;
 pub mod scope;

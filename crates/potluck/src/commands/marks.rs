@@ -226,6 +226,10 @@ impl Marks {
         self.objectives.get(objective)?.get(&norm(&who.key)).copied()
     }
 
+    pub fn has_tag(&self, who: &Holder, tag: &str) -> bool {
+        self.get(&What::Tag(tag.into()), &who.key).is_some()
+    }
+
     /// Whether this one has these scores, tags and team.
     pub fn fits(&self, who: &Holder, s: &potluck_commands::Selector) -> bool {
         let key = norm(&who.key);
@@ -563,6 +567,24 @@ impl crate::script::GameShared {
             Arc::make_mut(&mut self.store.marks).set_run(self.herd_run);
         }
         self.store.marks.clone()
+    }
+
+    /// Keeps something, or no longer, and gives what that changed. Why not,
+    /// where there's no room.
+    pub fn put_mark(&mut self, mut m: Mark) -> Result<Mark, String> {
+        let all = self.marks();
+        if let Some(why) = m.now.as_ref().and_then(|_| all.at(&m.of).full(&m.what, &m.who)) {
+            return Err(why);
+        }
+        m.was = all.at(&m.of).get(&m.what, &m.who);
+        drop(all);
+        if m.was != m.now {
+            let marks = Arc::make_mut(&mut self.store.marks).at_mut(&m.of);
+            marks.put(&m.what, &m.who, m.now.as_deref());
+            m.now = marks.get(&m.what, &m.who);
+            self.store.dirty |= m.was != m.now;
+        }
+        Ok(m)
     }
 }
 

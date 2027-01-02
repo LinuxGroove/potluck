@@ -101,6 +101,12 @@ pub struct Kept {
     /// Creations that never run here, by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disable: Vec<String>,
+    /// The functions it has run by themselves, and commands of its own
+    /// (`commands::own`); the files are in its `functions/` folder.
+    #[serde(default, skip_serializing_if = "potluck_commands::functions::ByItself::is_empty")]
+    pub functions: potluck_commands::functions::ByItself,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub commands: std::collections::BTreeMap<String, potluck_commands::made::Declared>,
 }
 
 fn yes() -> bool {
@@ -137,6 +143,8 @@ impl Default for Kept {
             start_biome: String::new(),
             enable: vec![],
             disable: vec![],
+            functions: Default::default(),
+            commands: Default::default(),
         }
     }
 }
@@ -207,6 +215,10 @@ pub struct Applied {
     pub store: Option<String>,
     /// The creations it runs, to fetch from the market.
     pub wants: Vec<Want>,
+    /// Its functions' files, and whether its functions and commands are
+    /// the ones the server has.
+    pub functions: std::collections::BTreeMap<String, String>,
+    pub own: bool,
 }
 
 /// Puts a market world's setup into a server's settings. The server's own
@@ -257,10 +269,17 @@ pub fn apply_to_server(cfg: &mut crate::hosting::ServerConfig, p: &Payload) -> R
         cfg.base_only = plan.base_only.clone();
         cfg.base_off = plan.base_off.clone();
     }
+    // all of its own or none, as they're made for each other
+    let own = cfg.functions.is_empty() && cfg.commands.is_empty();
+    let functions: std::collections::BTreeMap<_, _> = p.files.iter().filter(|(n, _)| own && crate::commands::own::is_file(n)).map(|(n, t)| (n.clone(), t.clone())).collect();
+    if own {
+        cfg.functions = p.manifest.functions.clone();
+        cfg.commands = p.manifest.commands.clone();
+    }
     // a world's words are someone else's: only what the server's own check accepts
     cfg.check()?;
     let store = p.files.get("store.json").filter(|s| serde_json::from_str::<serde_json::Value>(s).is_ok()).cloned();
-    Ok(Applied { blocks, store, wants: plan.creations.into_iter().take(64).collect() })
+    Ok(Applied { blocks, store, wants: plan.creations.into_iter().take(64).collect(), functions, own })
 }
 
 /// Blocks are packed into files of at most this many letters.
@@ -731,7 +750,7 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
     let game = kind == "game";
     let story = kind == "story";
     let d = dir(id).ok_or("no such world")?;
-    let kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    let kept = read_kept(&d)?;
     let ran: Vec<Ran> = read_json(&d.join("creations.json")).unwrap_or_default();
     let mut wants = vec![];
     let mut missing = vec![];
@@ -778,7 +797,15 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
         start_biome: kept.start_biome.clone(),
         ..Default::default()
     };
+    // what it has of its own goes where a creation's does, so the market
+    // reads it the same way; a story has no cheats, and so none
+    let functions = if story { Default::default() } else { crate::commands::own::files_in(&d)? };
+    if !story {
+        crate::commands::own::check(&kept.functions, &kept.commands, worldcfg::FILE, |f| functions.contains_key(f))?;
+    }
     let manifest = crate::creations::Manifest {
+        functions: if story { Default::default() } else { kept.functions.clone() },
+        commands: if story { Default::default() } else { kept.commands.clone() },
         name: kept.name.clone(),
         by: by.to_string(),
         kind: kind.into(),
@@ -786,7 +813,7 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
         main: "world.toml".into(),
         ..Default::default()
     };
-    let mut files = std::collections::BTreeMap::new();
+    let mut files = functions;
     files.insert("potluck.toml".to_string(), toml::to_string(&manifest).map_err(|e| e.to_string())?);
     files.insert("world.toml".to_string(), toml::to_string(&plan).map_err(|e| e.to_string())?);
     if let (false, Ok(store)) = (story, std::fs::read_to_string(d.join("store.json"))) {
@@ -806,7 +833,7 @@ fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload
                 }
                 None => {}
             }
-            // and so do the world's functions, with what waits to run
+            // and so does what waits to run, which goes by who asked
             if let Some(o) = all.as_object_mut() {
                 o.remove("timers");
                 o.remove("timer_by");
@@ -867,6 +894,8 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     if story && plan.generator > crate::world::GEN {
         return Err("This story needs a newer Potluck".into());
     }
+    // someone else's words: only what the settings file would accept
+    crate::commands::own::check(&p.manifest.functions, &p.manifest.commands, "potluck.toml", |f| p.files.contains_key(f))?;
     let mut kept = make(Some(plan.seed))?;
     let d = dir(&kept.id).ok_or("no such world")?;
     let name: String = p.manifest.name.trim().chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
@@ -898,6 +927,14 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     kept.game = plan.game || p.manifest.kind == "game";
     kept.from = Some(code.to_string());
     kept.wants = plan.creations.into_iter().take(64).collect();
+    if !story {
+        kept.functions = p.manifest.functions.clone();
+        kept.commands = p.manifest.commands.clone();
+        for (name, text) in p.files.iter().filter(|(n, _)| crate::commands::own::is_file(n)) {
+            let _ = std::fs::create_dir_all(d.join(potluck_commands::functions::FOLDER));
+            write(&d.join(name), text.as_bytes())?;
+        }
+    }
     if let Some(b) = blocks {
         write(&d.join("world.potluck"), &b)?;
     }
@@ -1005,6 +1042,15 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         settings.spectator = false;
     }
     crate::game::start_world_without(lib, scripts, herd, net, toasts, &kept.disable, &kept.enable);
+    if kept.story {
+        scripts.set_own(Default::default());
+    } else {
+        let own = crate::commands::own::Own { functions: kept.functions.clone(), commands: kept.commands.clone(), files: Default::default(), shared: kept.from.is_some() };
+        if let Some(f) = crate::commands::own::missing(&own, dir(&kept.id).as_deref()) {
+            toasts.push(format!("{} names {f}, which isn't in the world's folder.", worldcfg::FILE));
+        }
+        scripts.set_own(own);
+    }
     for r in loaded.ran {
         if r.mine {
             if !kept.disable.contains(&r.id) && lib.list.get(&r.id).is_some_and(|c| c.origin == Origin::Mine) {

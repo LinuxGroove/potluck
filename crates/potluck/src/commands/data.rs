@@ -448,6 +448,27 @@ fn differs<'a>(was: &'a Json, now: &'a Json) -> (Vec<Into>, Option<&'a Json>, Op
     (path, a, b)
 }
 
+/// What a creation's own code sets at a place in something it stores: where
+/// that is among the marks, and what's there then.
+pub fn set(all: &Marks, of: &str, key: &str, name: &str, at: &[Into], to: Option<Json>) -> Result<(String, Option<String>), String> {
+    let none = Marks::new(of, 0);
+    let marks = if all.keeps(of) { all.at(of) } else { &none };
+    let was = marks.data(key);
+    // taking away what isn't there changes nothing
+    if to.is_none() && was.and_then(|w| self::at(w, at)).is_none() {
+        return Ok((path::write(at), None));
+    }
+    if let Some(v) = &to {
+        fine(v, at.len())?;
+    }
+    let c = Change { of: of.into(), key: key.into(), name: name.into(), path: at.to_vec(), to: to.map(|v| (How::Set, v)) };
+    let now = changed(was, &c)?;
+    marks.room(key, &now)?;
+    let empty = json!({});
+    let (path, _, new) = differs(was.unwrap_or(&empty), &now);
+    Ok((path::write(&path), new.map(Json::to_string)))
+}
+
 impl Hands<'_> {
     /// Changes what's kept, and notes what it was.
     pub(super) fn data(&mut self, by: u32, c: Change) -> Done {
