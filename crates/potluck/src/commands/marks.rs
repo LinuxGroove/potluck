@@ -750,11 +750,17 @@ impl crate::script::GameShared {
     /// color of each player's team. Inside a creation's own area they're the
     /// creation's, where it has any, and of the players there.
     pub fn show_marks(&mut self, players: &[crate::script::PlayerInfo], arena: &crate::arena::Arena) {
-        let all = self.store.marks.clone();
+        let mine = |id: u32| (Some(id), FROM.to_string(), SIDEBAR.to_string());
+        // worked out from a borrow, so a tick with nothing shown copies nothing
+        let all = &self.store.marks;
         let at = |p: &crate::script::PlayerInfo| arena.deciding(p.pos.floor().as_ivec3()).map(|a| a.key.split_once('/').map_or(a.key.as_str(), |(c, _)| c));
-        let any = |has: fn(&Marks) -> bool| has(&all) || all.made.values().any(has);
+        let any = |has: fn(&Marks) -> bool| has(all) || all.made.values().any(has);
         let (scores, colors) = (any(|m| m.shown.is_some()), any(|m| !m.colors.is_empty()));
-        self.team_colors.clear();
+        if !scores && !colors && self.team_colors.is_empty() && !self.ui.pieces.keys().any(|k| k.1 == FROM) {
+            return;
+        }
+        let mut team_colors = BTreeMap::new();
+        let mut pieces = vec![];
         for p in players {
             let own = at(p).and_then(|c| all.made.get_key_value(c));
             if colors {
@@ -762,17 +768,20 @@ impl crate::script::GameShared {
                     let color = m.colors.get(m.members.get(&norm(&format!("p:{}", p.name.trim())))?)?;
                     Some(COLORS.iter().position(|c| c.0 == color)? as u8 + 1)
                 };
-                if let Some(c) = own.and_then(|(_, m)| of(m)).or_else(|| of(&all)) {
-                    self.team_colors.insert(p.id, c);
+                if let Some(c) = own.and_then(|(_, m)| of(m)).or_else(|| of(all)) {
+                    team_colors.insert(p.id, c);
                 }
             }
             let text = scores.then(|| match own.filter(|(_, m)| m.shown.is_some()) {
                 Some((c, m)) => m.sidebar(players.iter().filter(|q| at(q) == Some(c)).map(|q| q.name.as_str())),
                 None => all.sidebar(players.iter().map(|q| q.name.as_str())),
             });
-            let piece = text.flatten().map(|text| crate::script::Piece { text, at: "right".into(), meter: None, icon: None, food: None });
-            if piece.is_some() || self.ui.pieces.contains_key(&(Some(p.id), FROM.to_string(), SIDEBAR.to_string())) {
-                let _ = self.ui.set_piece(Some(p.id), FROM, SIDEBAR, piece);
+            pieces.push((p.id, text.flatten().map(|text| crate::script::Piece { text, at: "right".into(), meter: None, icon: None, food: None })));
+        }
+        self.team_colors = team_colors;
+        for (id, piece) in pieces {
+            if piece.is_some() || self.ui.pieces.contains_key(&mine(id)) {
+                let _ = self.ui.set_piece(Some(id), FROM, SIDEBAR, piece);
             }
         }
     }
