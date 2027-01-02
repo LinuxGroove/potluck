@@ -586,6 +586,8 @@ pub struct GameShared {
     /// The summoned creatures that have been here since the world started.
     pub arrived: BTreeSet<u64>,
     pub summoned_look: u64,
+    /// The color of each player's team, where it has one (`marks::COLORS`, from 1).
+    pub team_colors: BTreeMap<u32, u8>,
     /// What `/effect` gave each player here: (player, effect).
     pub effects: BTreeMap<(u32, &'static str), crate::commands::players::Effect>,
     /// Players whose goals changed since the host last looked.
@@ -6029,6 +6031,11 @@ impl Scripts {
         items::Rules { digging: self.digging().into_iter().collect(), drops: self.drops().into_iter().collect() }
     }
 
+    /// The color of a player's team (`/team color`), 0 for none.
+    pub fn team_color(&self, player: u32) -> u8 {
+        self.shared.lock().unwrap().team_colors.get(&player).copied().unwrap_or(0)
+    }
+
     /// What a player is seen wearing (`world.wear`), in `WEAR_SLOTS` order,
     /// 0 for nothing: for each game to draw on them.
     pub fn worn(&self, player: u32) -> [Thing; 5] {
@@ -6550,6 +6557,7 @@ impl Scripts {
             sh.run_effects();
         }
         self.count_falls(&players, &left, &fell_events, hit_events.iter().zip(&hit_owners));
+        self.shared.lock().unwrap().show_marks(&players, &voxels.arena);
         // functions that run on any of that
         if !self.own.functions.on.is_empty() || self.vms.values().any(|vm| !vm.functions.on.is_empty()) {
             let middle = |p: &IVec3| Some(p.as_vec3() + Vec3::new(0.5, 0.0, 0.5));

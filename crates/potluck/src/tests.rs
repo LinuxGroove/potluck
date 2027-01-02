@@ -3294,7 +3294,7 @@ fn friends_hear_your_look_once_and_again_when_it_changes() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     use crate::skins::SkinId;
     let herd = Herd::default();
-    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), sneak: None, pieces: None, tag: None };
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), sneak: None, pieces: None, tag: None, team: None };
     let mut seen = Seen::default();
     let mut hear = |seen: &mut Seen, p: PlayerSnap| {
         news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
@@ -7885,6 +7885,92 @@ fn type_command(app: &mut App, line: &str) -> Vec<String> {
 
 /// Objectives that count by themselves, what a command came to kept with
 /// `store`, `/reload`, and the names Tab knows.
+#[test]
+fn scores_show_on_the_screen_and_teams_have_colors() {
+    use crate::arena::{Area, Arena};
+    use crate::cmdlog::CommandLog;
+    use crate::commands::marks::{color, Mark, What, COLORS, FROM};
+    use crate::script::{PlayerInfo, Scripts};
+    home();
+    assert!(COLORS.iter().zip(crate::waypoints::COLORS).all(|(a, b)| a.0 == b.0.to_lowercase()) && COLORS.len() == crate::waypoints::COLORS.len(), "each has a look");
+    let world = std::env::temp_dir().join(format!("potluck-shown-{}", std::process::id()));
+    std::fs::create_dir_all(&world).unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.insert_resource(CommandLog::server(world.clone()));
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    app.update();
+    let run = |app: &mut App, line: &str| {
+        let said = type_command(app, line).join(" | ");
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(60));
+            app.update();
+        }
+        said
+    };
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    let shown = |app: &App| app.world().resource::<Scripts>().shared.lock().unwrap().ui.pieces.get(&(Some(me), FROM.to_string(), "sidebar".to_string())).map(|p| p.text.clone());
+    let team = |app: &App| app.world().resource::<Scripts>().team_color(me);
+
+    assert_eq!(run(&mut app, "/scoreboard objectives setdisplay sidebar"), "No scores are on the screen.");
+    assert!(run(&mut app, "/scoreboard objectives setdisplay sidebar points").contains("no objective called points"));
+    run(&mut app, "/scoreboard objectives add team_points");
+    run(&mut app, "/scoreboard players set Ken team_points 3");
+    run(&mut app, "/scoreboard players set #blue_side team_points 12");
+    assert_eq!(shown(&app), None);
+    assert_eq!(run(&mut app, "/scoreboard objectives setdisplay sidebar team_points"), "Everyone here sees the team_points scores now.");
+    assert_eq!(shown(&app).as_deref(), Some("team points\nblue side  12\nKen  3"));
+    assert!(app.world().resource::<crate::player::Me>().pieces.values().any(|p| p.at == "right" && p.text.starts_with("team points")), "it reaches the screen");
+    run(&mut app, "/scoreboard players add Ken team_points 20");
+    assert_eq!(shown(&app).as_deref(), Some("team points\nKen  23\nblue side  12"), "and keeps up");
+    // gone with its objective, and back with it
+    run(&mut app, "/scoreboard objectives remove team_points");
+    assert_eq!(shown(&app), None);
+    run(&mut app, "/undo last");
+    run(&mut app, "/undo confirm");
+    assert_eq!(shown(&app).as_deref(), Some("team points\nKen  23\nblue side  12"));
+    assert_eq!(run(&mut app, "/scoreboard objectives setdisplay sidebar"), "Took the scores off the screen.");
+    assert_eq!(shown(&app), None);
+
+    run(&mut app, "/team add reds red");
+    run(&mut app, "/team join reds");
+    assert_eq!(color(team(&app)), Some([255, 115, 107]));
+    assert_eq!(run(&mut app, "/team color reds purple"), "Team reds is violet.");
+    assert_eq!((team(&app), run(&mut app, "/team list")), (4, "Teams: reds (violet, 1).".into()));
+    assert_eq!(run(&mut app, "/team color reds violet"), "Team reds is violet already.");
+    run(&mut app, "/team remove reds");
+    assert_eq!(team(&app), 0);
+    run(&mut app, "/undo last");
+    run(&mut app, "/undo confirm");
+    assert_eq!(team(&app), 4, "its color and its players come back with it");
+
+    // a creation's are for the players in its areas, and of them
+    let s = Scripts::default();
+    let mut sh = s.shared.lock().unwrap();
+    for (of, what, who, now) in [
+        ("bedwars", What::Objective("beds".into()), "", ""),
+        ("bedwars", What::Score("beds".into()), "p:ada", "2"),
+        ("bedwars", What::Score("beds".into()), "p:bo", "5"),
+        ("bedwars", What::Shown, "", "beds"),
+        ("bedwars", What::Team("gold".into()), "", ""),
+        ("bedwars", What::Color("gold".into()), "", "gold"),
+        ("bedwars", What::Member, "p:ada", "gold"),
+        ("bedwars", What::Member, "p:bo", "gold"),
+    ] {
+        sh.put_mark(Mark { of: of.into(), what, who: who.into(), name: String::new(), was: None, now: Some(now.into()) }).unwrap();
+    }
+    let area = Area { key: "bedwars/map".into(), min: IVec3::ZERO, max: IVec3::splat(20), rule: crate::arena::Rule::Open, players: None, breaks: Default::default(), pvp: false };
+    let arena = Arena { areas: vec![area], ..Default::default() };
+    let all = [("Ada", 5.0), ("Bo", 50.0)].iter().zip(1..).map(|((n, x), id)| PlayerInfo { id, name: n.to_string(), pos: Vec3::splat(*x), ..Default::default() }).collect::<Vec<_>>();
+    sh.show_marks(&all, &arena);
+    let seen = |sh: &crate::script::GameShared, id| sh.ui.pieces.get(&(Some(id), FROM.to_string(), "sidebar".to_string())).map(|p| p.text.clone());
+    assert_eq!((seen(&sh, 1).as_deref(), seen(&sh, 2)), (Some("beds\nAda  2"), None));
+    assert_eq!((sh.team_colors.get(&1), sh.team_colors.get(&2)), (Some(&2), None));
+    std::fs::remove_dir_all(&world).ok();
+}
+
 #[test]
 fn objectives_count_and_commands_store_what_they_came_to() {
     use crate::chat::Chat;
@@ -13078,7 +13164,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), sneak: None, pieces: None, tag: None };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), sneak: None, pieces: None, tag: None, team: None };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -15336,7 +15422,7 @@ fn a_worn_piece_is_relayed_only_as_the_small_checked_file_its_id_says() {
 #[test]
 fn what_others_wear_goes_to_a_guest_as_a_change_in_their_snap() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
-    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), sneak: None, pieces, tag: None };
+    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), sneak: None, pieces, tag: None, team: None };
     let herd = Herd::default();
     let mut seen = Seen::default();
     let id = "a".repeat(64);
@@ -18495,17 +18581,17 @@ fn nobody_sends_a_phone_number_or_an_address() {
 fn a_servers_log_leaves_out_what_younger_players_type() {
     use crate::chat::{Chat, Line, Say, Speaker};
     home();
-    let path = crate::settings::data_dir().join("log-of-everyone.jsonl");
-    let _ = std::fs::remove_file(&path);
+    let world = crate::settings::data_dir().join("log-of-everyone");
+    let _ = std::fs::remove_dir_all(&world);
     let mut chat = Chat::default();
-    chat.log = Some(path.clone());
+    chat.log = Some(crate::chatlog::ChatLog::new(world.clone()));
     for (i, (young, text)) in [(true, "come see my farm"), (true, crate::chat::QUICK[0]), (false, "call 555-123-4567")].into_iter().enumerate() {
         let who = Speaker { id: 2 + young as u32, name: if young { "Cy" } else { "Ada" }, young };
         if let Ok(l) = chat.hear(who, Say { text: text.into(), place: None }, true, i as f64) {
             chat.keep(l, i as f64);
         }
     }
-    let kept: Vec<Line> = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let kept: Vec<Line> = std::fs::read_dir(world.join(crate::chatlog::FOLDER)).unwrap().flat_map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Line>>()).collect();
     assert_eq!(kept.iter().map(|l| (l.name.as_str(), l.young, l.text.as_str())).collect::<Vec<_>>(), [("Cy", true, crate::chat::QUICK[0]), ("Ada", false, "call ************")]);
 }
 

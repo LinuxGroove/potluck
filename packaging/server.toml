@@ -55,7 +55,7 @@ build = true
 teleport = true
 
 # Whether players may chat. Every line goes through this server, which
-# filters it and writes it to chat.jsonl (private messages, /msg, too, and
+# filters it and keeps it in chat/ for 90 days (private messages, /msg, too, and
 # what was typed where the filter hid some of it, but never a phone number
 # or an address, which are starred out for everyone, and never what a
 # younger player typed). Younger players always

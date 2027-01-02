@@ -16,8 +16,6 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::f32::consts::FRAC_PI_2;
-use std::io::Write;
-use std::path::PathBuf;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -364,8 +362,8 @@ pub struct Chat {
     pub inbox: Vec<Line>,
     /// Lines that may leave the world, for a bridge to take, oldest first.
     pub outbox: VecDeque<Line>,
-    /// A server writes every line here as JSON, one a line, for its operator.
-    pub log: Option<PathBuf>,
+    /// A server writes every line here, for its operator.
+    pub log: Option<crate::chatlog::ChatLog>,
     next: u64,
     /// When each player last spoke (the host's), for keeping order.
     said: HashMap<u32, VecDeque<f64>>,
@@ -659,8 +657,8 @@ impl Chat {
         }
         // what a younger player typed is free text that may hold personal
         // details: a world doesn't keep it (quick lines are a known list)
-        if let Some(path) = self.log.as_ref().filter(|_| !line.young || QUICK.contains(&line.text.as_str())) {
-            write_log(path, &line);
+        if let Some(log) = self.log.as_ref().filter(|_| !line.young || QUICK.contains(&line.text.as_str())) {
+            log.write(&line);
         }
         if line.may_leave() {
             self.outbox.push_back(line.filtered());
@@ -709,16 +707,6 @@ fn one_more(times: &mut VecDeque<f64>, rate: (usize, f64), now: f64) -> bool {
     room
 }
 
-fn write_log(path: &std::path::Path, line: &Line) {
-    // keep it to a few megabytes: the older half moves aside
-    if std::fs::metadata(path).is_ok_and(|m| m.len() > 4 << 20) {
-        let _ = std::fs::rename(path, path.with_extension("old.jsonl"));
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{}", serde_json::to_string(line).unwrap_or_default());
-    }
-}
-
 /// Chat each frame: on the host (or alone), what players said becomes lines
 /// for everyone; on a guest, what this player said goes to the host and
 /// the host's lines arrive.
@@ -740,6 +728,9 @@ pub fn run(
     mut herd: ResMut<crate::creatures::Herd>,
 ) {
     let now = time.elapsed_secs_f64();
+    if let Some(log) = &mut chat.log {
+        log.tidy(crate::hosting::now());
+    }
     // a new world starts its chat afresh
     if chat.world != lib.world {
         chat.world = lib.world;
