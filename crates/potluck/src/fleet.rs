@@ -28,6 +28,10 @@ const MAP_BATCH: usize = 64;
 /// Bytes of the command log in one call, and calls for a world in a beat.
 const LOG_BATCH: usize = 1024 * 1024;
 const LOG_CALLS: usize = 16;
+/// Seconds one world's copying may take, and all worlds' in one beat, so
+/// catching up never holds back the heartbeat.
+const LOG_TIME: u64 = 5;
+const LOG_TIME_ALL: u64 = 10;
 /// People named in one call.
 const LOG_PEOPLE: usize = 1000;
 /// Seconds before a world's log the market didn't take is tried again.
@@ -350,8 +354,11 @@ impl Node {
             had.place = copy::find(folder, &last).map_err(broken)?;
             had.asked = true;
         }
-        let mut sent = 0;
+        let (mut sent, began) = (0, Instant::now());
         for _ in 0..LOG_CALLS {
+            if began.elapsed() > Duration::from_secs(LOG_TIME) {
+                break;
+            }
             let (lines, place) = copy::after(folder, had.place.as_ref(), LOG_BATCH).map_err(broken)?;
             if lines.is_empty() {
                 break;
@@ -486,7 +493,11 @@ impl Node {
                 }
                 if !failing {
                     let folders = shared.lock().unwrap().folders.clone();
+                    let began = Instant::now();
                     for (id, folder) in folders.iter().filter(|(id, _)| told.contains(*id)) {
+                        if began.elapsed() > Duration::from_secs(LOG_TIME_ALL) {
+                            break;
+                        }
                         if log_waits.get(id).is_some_and(|t| t.elapsed() < Duration::from_secs(LOG_AGAIN)) {
                             continue;
                         }
