@@ -295,7 +295,9 @@ Everything is saved in `commands.json` beside `store.json`, and goes into kept w
 - Objectives count `deaths` (falls in survival), `player_kills` (a fall within 10 seconds of another player's hit, where they can hurt each other; in a mini game's area only that game's objectives count it) and `level`. They start at nothing and count from when they're made. Nothing else may set a `level` one. `trigger` needs no kind of its own: `enable` works on any.
 - `/execute store result|success score HOLDER OBJECTIVE` goes before `if` or `run`. A command that finds nobody, isn't allowed or doesn't work stores 0. A line that comes to several commands adds them up. What `/fill`, `/clone`, `/undo` and functions come to is known only later, so `store result` refuses them. It stores in scores only, not in `/data`.
 - Tab offers the objectives, teams, tags, stored names, made-up holders and functions there are, to ops in a world this game hosts. In someone else's world an op types them whole, since only the host's game knows them.
-- Still to come: `setdisplay`, team colors, and these by hand for a creation's makers (its functions have them, section 8).
+- `/scoreboard objectives setdisplay sidebar OBJECTIVE` shows the ten highest scores at the side of everyone's screen, of players who are here and of made-up names (without the `#`, and with spaces for `_`); leaving the objective out takes them off. Creatures' scores aren't shown. What a creation shows, only the players in its areas see, and only the scores of players there. Streamer mode covers the names.
+- A team can have a color (`/team add reds red`, `/team color reds blue`): mint, gold, red, violet, blue, pink, green or white, the waypoints' colors, which read well on the dark behind a name. It's the color of the name over each player in it, while names show. A creation's team colors count only in its areas.
+- Still to come: these by hand for a creation's makers (its functions have them, section 8).
 
 ## 8. Functions and triggers
 

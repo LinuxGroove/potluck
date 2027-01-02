@@ -5000,7 +5000,7 @@ pub fn update_effects(
 
 /// Things in the world with a label above them: (where, text).
 #[derive(Resource, Default)]
-pub struct Labels(pub Vec<(Vec3, String)>);
+pub struct Labels(pub Vec<(Vec3, String, Option<[u8; 3]>)>);
 
 #[allow(clippy::too_many_arguments)]
 /// The next goal at the top left: the first open goal not done yet, Getting
@@ -5044,7 +5044,7 @@ pub fn update_hud(
         Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
         Query<(&mut Text, &mut Visibility), (With<ToastText>, Without<Hud>)>,
         Query<&mut Text, With<InfoText>>,
-        Query<(&LabelText, &mut Text, &mut Node, &mut Visibility)>,
+        Query<(&LabelText, &mut Text, &mut Node, &mut Visibility, &mut TextColor)>,
         Query<(&PieceText, &mut Text, &mut Visibility), Without<Hud>>,
         Query<(&mut Text, &mut Visibility), (With<CaptionText>, Without<Hud>)>,
         Query<(&mut Text, &mut Visibility), (With<XpText>, Without<Hud>)>,
@@ -5205,7 +5205,7 @@ pub fn update_hud(
     // creations' lines, each place's in the order of their creation and id
     for (place, mut t, mut v) in &mut texts.p5() {
         let at = crate::script::PLACES[place.0];
-        t.0 = me.pieces.values().filter(|p| p.at == at).map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n");
+        t.0 = me.pieces.iter().filter(|(_, p)| p.at == at).map(|(k, p)| if k.0 == crate::commands::marks::FROM { covered(&p.text) } else { p.text.clone() }).collect::<Vec<_>>().join("\n");
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     if let Ok((mut n, mut bg)) = bars.p0().single_mut() {
@@ -5256,18 +5256,19 @@ pub fn update_hud(
     // labels over creatures and players
     let Ok((camera, ct)) = cam.single() else { return };
     let mut q = texts.p4();
-    let mut list: Vec<(Vec2, &String)> = vec![];
-    for (p, text) in labels.0.iter().filter(|_| !info.hides("names")) {
+    let mut list: Vec<(Vec2, &String, Color)> = vec![];
+    for (p, text, color) in labels.0.iter().filter(|_| !info.hides("names")) {
         if (ct.translation() - *p).length() > 40.0 {
             continue;
         }
         if let Ok(v) = camera.world_to_viewport(ct, *p) {
-            list.push((v, text));
+            list.push((v, text, color.map_or(INK, |[r, g, b]| Color::srgb_u8(r, g, b))));
         }
     }
-    for (l, mut t, mut node, mut vis) in &mut q {
-        if let Some((v, text)) = list.get(l.0).filter(|_| show) {
+    for (l, mut t, mut node, mut vis, mut ink) in &mut q {
+        if let Some((v, text, color)) = list.get(l.0).filter(|_| show) {
             t.0 = (*text).clone();
+            ink.0 = *color;
             // centred on its longest line, standing on the point
             let wide = text.lines().map(|l| l.chars().count()).max().unwrap_or(0).min(30);
             node.left = px(v.x - 4.0 * wide as f32);

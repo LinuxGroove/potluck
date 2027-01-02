@@ -38,7 +38,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 101;
+pub const PROTOCOL: u32 = 102;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -79,6 +79,10 @@ pub struct PlayerSnap {
     /// it: `own:ID`, `house:NAME` or empty for none, sent when it changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The color of their team (`commands::marks::COLORS`, from 1, or 0 for
+    /// none, PROTOCOL 102), sent when it changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -481,6 +485,8 @@ pub struct Remote {
     pub gave: u8,
     /// Their swings so far, counting round (`Me::swings`).
     pub swings: u8,
+    /// The color of their team (`PlayerSnap::team`).
+    pub team: u8,
     /// Whether they're crouching.
     pub sneak: bool,
     /// Under 13, as the player said when they joined.
@@ -625,7 +631,7 @@ impl Remote {
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
     let visit = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos() as u64);
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], makes_known: false, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, team: 0, sneak: false, young: false, on_map: false, quiet: false, friends: HashSet::new(), asked_of: vec![], salt: String::new(), link: None, op: false, vouched: None, staff: None, makes: vec![], told_makes: vec![], makes_known: false, kept: None, watch: false, confine: None, fly: None, visit, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -1991,14 +1997,15 @@ pub fn host_net(
             for p in h.players.values_mut() {
                 p.held = scripts.held_by(p.id);
                 p.worn = scripts.worn(p.id);
+                p.team = scripts.team_color(p.id);
             }
         }
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.dress.as_ref().map_or_else(|| settings.skin_id(), |d| d.over(&settings.skin_id()))), swings: Some(me.swings), sneak: Some(me.sneak > 0.5), pieces: Some(net.pieces.iter().filter(|_| settings.dress.is_none()).filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)) });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.dress.as_ref().map_or_else(|| settings.skin_id(), |d| d.over(&settings.skin_id()))), swings: Some(me.swings), sneak: Some(me.sneak > 0.5), pieces: Some(net.pieces.iter().filter(|_| settings.dress.is_none()).filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)), team: Some(scripts.team_color(1)) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.wearing(), swings: Some(p.swings), sneak: Some(p.sneak), pieces: Some(p.pieces.iter().filter(|_| p.dress.is_none()).filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.wearing(), swings: Some(p.swings), sneak: Some(p.sneak), pieces: Some(p.pieces.iter().filter(|_| p.dress.is_none()).filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()), team: Some(p.team) }));
         let bodies = snap_bodies(&herd);
         let mut watchers: HashSet<u32> = net.remote_players().iter().filter(|p| p.watch).map(|p| p.id).collect();
         if net.own_arena.1 {
@@ -3051,7 +3058,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
         if old.is_some() && later(p.id as u64, p.pos) {
             continue;
         }
-        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.sneak != p.sneak || old.pieces != p.pieces || old.tag != p.tag) {
+        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.sneak != p.sneak || old.pieces != p.pieces || old.tag != p.tag || old.team != p.team) {
             let mut snap = p.clone();
             if let Some(o) = old {
                 // only what changed goes again
@@ -3078,6 +3085,9 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
                 }
                 if o.tag == p.tag {
                     snap.tag = None;
+                }
+                if o.team == p.team {
+                    snap.team = None;
                 }
             }
             seen.players.insert(p.id, p.clone());
@@ -3376,6 +3386,9 @@ pub fn client_net(
                             }
                             if let Some(n) = p.swings {
                                 r.swings = n;
+                            }
+                            if let Some(t) = p.team {
+                                r.team = t;
                             }
                             if let Some(c) = p.sneak {
                                 r.sneak = c;
