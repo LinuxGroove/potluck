@@ -67,7 +67,7 @@ section: docs
 <tr><td>Can share creations</td><td>Off</td><td>Your choice</td><td>On</td></tr>
 <tr><td>Can join servers from the market's list</td><td>Off</td><td>Off</td><td>On</td></tr>
 <tr><td>Can chat in a world</td><td>Off</td><td>On</td><td>On</td></tr>
-<tr><td>Can type chat</td><td>On</td><td>Your choice</td><td>Your choice</td></tr>
+<tr><td>Can type chat</td><td>Your choice</td><td>Your choice</td><td>Your choice</td></tr>
 <tr><td>Can share worlds with friends</td><td>Off</td><td>On</td><td>On</td></tr>
 <tr><td>Can join friends' worlds</td><td>Off</td><td>On</td><td>On</td></tr>
 <tr><td>New friends need your OK</td><td>On</td><td>On</td><td>On</td></tr>
@@ -97,7 +97,7 @@ section: docs
 <p>Everyone in the same world can read it, strangers on a server included. A player under 13 types their own words, and reads what everyone else writes with swearing and explicit words starred out. Phone numbers and addresses are starred out for everyone, whatever their age.</p>
 <p>Any line of theirs with bad language, a link, a phone number, an address, an email address, seven or more digits, or the name of some chat apps isn't sent, and the game tells them so. To keep them to <b>quick lines</b> such as “Follow me” and “Nice build!”, turn off <b>Can type chat</b> (with your PIN).</p>
 <h3>Private messages</h3>
-<p>A private message goes to one person. Under 13, they can only be sent to friends and only come from friends, while both are in the same world. That's fixed: no setting opens it up. Typing one doesn't need <b>Can type chat</b>, so the way to stop private messages is to turn off <b>Can chat in a world</b>. Players 13 and older choose who may send them private messages: anyone, friends, or people in their party.</p>
+<p>A private message goes to one person. Under 13, they can only be sent to friends and only come from friends, while both are in the same world. That's fixed: no setting opens it up. Typing one doesn't need <b>Can type chat</b>, so the way to stop private messages is to turn off <b>Can chat in a world</b>. Players 13 and older choose who may send them private messages: anyone, friends, or people in their party. It's <b>Who can send you private messages</b> on the Family page, and it needs no PIN.</p>
 <h3>Party chat</h3>
 <p>A party is a small group of friends who go from game to game together. Party chat is typed and checked the same way as chat in a world, for everyone in it. With <b>Can type chat</b> off, a player under 13 uses quick lines there too.</p>
 <div class="note"><p><b>What a filter can't do.</b> It looks for words and patterns. It doesn't understand what's being said, so “I go to the school by the park” gets through. Treat it as a help, not a guarantee.</p></div>
@@ -157,7 +157,7 @@ section: docs
 <tr><td>Can share creations</td><td>On</td><td>Off: they can't put anything they made on the market, not even by code.</td></tr>
 <tr><td>Can join servers from the market's list</td><td>On</td><td>Off: the list of servers is hidden. An address typed by hand still works.</td></tr>
 <tr><td>Can chat in a world</td><td>On</td><td>Off: they see no chat and send none. Private messages and party chat stop too, and so does writing on signs.</td></tr>
-<tr><td>Can type chat (off: quick lines)</td><td>On</td><td>Off: they use quick lines only, in a world and in a party. Shown only under 13.</td></tr>
+<tr><td>Can type chat (off: quick lines)</td><td>On</td><td>Off: they use quick lines only, in a world and in a party. They can still type private messages to friends. Shown only under 13.</td></tr>
 <tr><td>Can share worlds with friends</td><td>On</td><td>Off: they can't open their world to friends over the internet.</td></tr>
 <tr><td>Can join friends' worlds</td><td>On</td><td>Off: they can't join friends over the internet. Worlds on your home network still work.</td></tr>
 <tr><td>New friends need your OK (this PIN)</td><td>On</td><td>Off: they add friends without you, still by code only.</td></tr>
@@ -193,7 +193,8 @@ section: docs
 <p><b>On your device:</b> settings, worlds and everything your child makes.</p>
 <p><b>On LinuxGroove's market,</b> once your child plays online: a random code that stands for the device, the name they play under, that they're under 13, their friends and privacy choices, what they shared, which games and creations they played, and who they were in a world with.</p>
 <p><b>Chat:</b> a server writes what's said in its world to files that whoever runs the server can read, private messages included, for 90 days. Phone numbers and addresses are starred out before that. What a player under 13 types is left out, and only their quick lines are written down. Worlds played alone or shared from home keep no such file.</p>
-<p><b>Commands:</b> every world keeps a list of the commands typed in it (lines that start with a slash), by whom and when, so that whoever runs it can put right any harm. For a private message it has who wrote to whom, not the words.</p>
+<p><b>Party chat:</b> each party has a small file on LinuxGroove's market with who joined, who left and what was said. Only LinuxGroove can read it, and it's deleted 90 days after the last line. What a player under 13 types is left out of this one too, apart from quick lines.</p>
+<p><b>Commands:</b> every world keeps a list of the commands typed in it (lines that start with a slash), by whom and when, so that whoever runs it can put right any harm. It goes back 90 days. For a private message it has who wrote to whom, not the words.</p>
 <p><b>When the game starts,</b> released versions tell LinuxGroove that it did: a random number for the installation, the game's version and the kind of computer. There's no name in it. Setting <code>DO_NOT_TRACK=1</code> on the computer turns it off.</p>
 <p>The game has no button yet to delete an account from the market.</p>
 
