@@ -158,7 +158,7 @@ All commands in every domain, including worlds with cheats off. Because this is 
 2. **It comes only from the market.** Never from a name, a config file, `/op` or another player.
 3. **It's always logged**, and in someone else's world its owner sees those entries too.
 
-**What it takes to work:** a world the market can name on a pass, which is any with an `address` in `server.toml` and any shared from home. A world with neither can't tell a pass meant for it from one a stranger's server was given and passed on, so it takes none. Staff entries are kept 90 days like the rest until the market keeps its copy (phase 6).
+**What it takes to work:** a world the market can name on a pass, which is any with an `address` in `server.toml` and any shared from home. A world with neither can't tell a pass meant for it from one a stranger's server was given and passed on, so it takes none. Staff entries are kept 90 days like the rest in the world itself, and a year in the market's copy of the worlds on LinuxGroove's servers.
 
 One limit we can't remove: a server or a game somebody has changed can ignore us. The tier is a promise about unmodified Potluck, and on LinuxGroove's own servers it always holds.
 
@@ -499,6 +499,8 @@ Older days are compressed. As an estimate, 100 players each running a command a 
 - **In the game:** `/log`, with filters `by`, `command`, `since`, `near` (gated commands only), `failed` and `id`, and a **Command log** page in the pause menu: a list, an entry's details and an Undo button, all of it usable with a controller.
 - **On the web:** a page in the fleet console for LinuxGroove's servers, across every world. It joins the audit log and roles planned in `docs/multi-world-plan.md`, section 12.
 - **In a terminal:** `potluck-server --log [--by=NAME] [--since=2h]`, which also checks that the chain of hashes is unbroken.
+
+**What came out of building the market's copy:** a node sends the lines as they are, and the market checks that each follows the one before and marks one that doesn't. A world that moves to another node starts a new log there, with numbers of its own, so the copy has a log for each time and only the newest's commands can be undone. An entry says `undo` when what it changed was kept. Functions' texts go along. The console's page is for its operators and admins, and its audit log says who looked. Undoing from the page is the console's own `/undo ID`: the world says what it would put back, which takes up to half a minute, and a second yes does it. The console has ten minutes for that second yes where a player has one.
 
 `/log` and `/undo` are commands, so looking is logged too. Some entries belong to younger players, so none ever go to public pages. An entry holds an account's number, and names and handles are kept beside the log, so they can be removed when an account is deleted without breaking the chain of hashes. The market does the same with its own copy: it removes the name and handle, and what's left is a number that leads to nobody.
 

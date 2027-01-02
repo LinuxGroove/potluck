@@ -9368,7 +9368,7 @@ fn undo_puts_hidden_ores_back_and_says_nothing_of_them() {
     let set = crate::commands::settings::Set { rules: Default::default(), danger: Default::default() };
     let (shown, said) = show(&log, &v, set, crate::commands::undo::Now { marks: &crate::commands::marks::NONE, mine: None, has: &|_, _| Err(String::new()), is: &|_, _| None, stuck: &|_| None, stands: &|_| Default::default(), bars: &|_| None, owns: true }, Which::Last { force: false }, 0.0).unwrap();
     assert!(said.contains("puts back 0 blocks"), "{said}");
-    let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0).unwrap();
+    let Back { jobs, undid, .. } = confirm(&log, Some(shown), set, 1.0, false).unwrap();
     assert!(go(&mut v, jobs, undid).starts_with("There was nothing to put back"));
     assert_eq!(v.at(mid), ore);
     assert!(go(&mut v, find(true), vec![]).starts_with("Changed 1 block."));

@@ -222,6 +222,7 @@ fn what_commands_changed_is_kept_a_month() {
     let all = look(&log, Find::default());
     assert!(all.iter().any(|l| l.contains("undid #1") && l.contains("undone by #4")), "{all:?}");
     assert!(look(&log, Find { id: Some("1".into()), ..Default::default() }).iter().all(|l| !l.contains("undone")));
+    assert_eq!(text(&w).matches("\"undo\":true").count(), 4, "and the log says /undo can reach them");
     drop(log);
     // stopped before it was saved: the last one's gone with what it did
     let log = CommandLog::server(w.clone());
@@ -269,4 +270,54 @@ fn who_was_banned_is_kept_by_number() {
     fs::write(w.join(FOLDER).join(PEOPLE), "{\"people\":[]}").unwrap();
     assert!(CommandLog::server(w.clone()).undo(id).unwrap().doors.is_empty());
     let _ = fs::remove_dir_all(&w);
+}
+
+#[test]
+fn the_markets_copy_carries_on_where_it_left_off() {
+    let w = folder("copy");
+    assert_eq!(copy::after(&w, None, 1000).unwrap(), (vec![], copy::Place::default()));
+    let log = CommandLog::server(w.clone());
+    let run = |n: usize| {
+        for i in 0..n {
+            let id = log.start(&sent("Drew", &format!("/time set {i}"), true, &["Kaden"])).unwrap();
+            log.finish(id, ok());
+        }
+    };
+    run(5);
+    // a few at a time, all of it in the end, each after the one before it
+    let (mut all, mut place) = (vec![], None);
+    loop {
+        let (lines, next) = copy::after(&w, place.as_ref(), 400).unwrap();
+        if lines.is_empty() {
+            break;
+        }
+        assert!(lines.len() < 5, "{}", lines.len());
+        all.extend(lines);
+        place = Some(next);
+    }
+    assert_eq!(all.join("\n") + "\n", text(&w));
+    let place = place.unwrap();
+    assert_eq!(place.last, hash(all.last().unwrap()));
+    // the market knows logs the world had elsewhere too
+    assert_eq!(copy::find(&w, &["nowhere".into(), place.last.clone(), hash(&all[2])]).unwrap(), Some(place.clone()));
+    assert_eq!(copy::find(&w, &["nowhere".into()]).unwrap(), None);
+    // a line that's still being written waits
+    let (_, file) = days(&w.join(FOLDER)).pop().unwrap();
+    let whole = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{whole}{{\"id\":9")).unwrap();
+    assert!(copy::after(&w, Some(&place), 1000).unwrap().0.is_empty());
+    // the day's packed, and a new one begins
+    let (day, _) = days(&w.join(FOLDER)).pop().unwrap();
+    let old = w.join(FOLDER).join(format!("{}.jsonl", date(day - 1)));
+    fs::write(&old, &whole).unwrap();
+    fs::write(&file, "{\"id\":9}\n").unwrap();
+    pack(&old).unwrap();
+    let back = copy::find(&w, &[place.last.clone()]).unwrap().unwrap();
+    assert_eq!(copy::after(&w, Some(&back), 1000).unwrap().0, ["{\"id\":9}"]);
+    assert!(copy::after(&w, Some(&place), 1000).is_err(), "the file it was in is another now");
+    assert!(copy::people(&w).iter().any(|(_, key, name)| name == "Drew" && !key.is_empty()));
+    log.keep_text(&hash("say hi"), "say hi");
+    assert_eq!(copy::text(&w, &hash("say hi")).as_deref(), Some("say hi"));
+    assert_eq!(copy::text(&w, "../people"), None);
+    fs::remove_dir_all(w).unwrap();
 }

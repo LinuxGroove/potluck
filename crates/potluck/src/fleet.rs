@@ -21,10 +21,21 @@ use crate::supervisor::Shared;
 /// Seconds between heartbeats.
 pub const BEAT: u64 = 15;
 
-/// Tiles in one call to the market (about 40 KB each as PNG).
 /// Seconds between a node's looks at its worlds' maps.
 const MAP_EVERY: u64 = 60;
+/// Tiles in one call to the market (about 40 KB each as PNG).
 const MAP_BATCH: usize = 64;
+/// Bytes of the command log in one call, and calls for a world in a beat.
+const LOG_BATCH: usize = 1024 * 1024;
+const LOG_CALLS: usize = 16;
+/// Seconds one world's copying may take, and all worlds' in one beat, so
+/// catching up never holds back the heartbeat.
+const LOG_TIME: u64 = 5;
+const LOG_TIME_ALL: u64 = 10;
+/// People named in one call.
+const LOG_PEOPLE: usize = 1000;
+/// Seconds before a world's log the market didn't take is tried again.
+const LOG_AGAIN: u64 = 300;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -152,6 +163,17 @@ pub struct Node {
     /// The markers last sent for each world, so only a change is sent again.
     markers: Mutex<BTreeMap<String, String>>,
     dots: Mutex<BTreeMap<String, String>>,
+    logs: Mutex<BTreeMap<String, Copied>>,
+}
+
+/// How much of a world's command log the market has, as far as this run of
+/// the node knows.
+#[derive(Default)]
+struct Copied {
+    asked: bool,
+    place: Option<crate::cmdlog::copy::Place>,
+    /// Everyone it was told of, by their numbers.
+    people: BTreeMap<u32, (String, String)>,
 }
 
 impl Node {
@@ -176,7 +198,7 @@ impl Node {
             paths: cfg.multi.world_paths && !cfg.address.is_empty(),
             arcade: f.arcade && cfg.multi.world_paths && !cfg.address.is_empty(),
             agent,
-            dots: Mutex::new(BTreeMap::new()), markers: Mutex::new(BTreeMap::new()),
+            dots: Mutex::new(BTreeMap::new()), markers: Mutex::new(BTreeMap::new()), logs: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -310,6 +332,59 @@ impl Node {
         Ok(())
     }
 
+    /// Copies what's new in a world's command log to the market, which only
+    /// ever adds to its copy. Returns how many lines went.
+    pub fn send_commands(&self, id: &str, folder: &Path) -> Result<usize, String> {
+        let had = self.logs.lock().unwrap().remove(id).unwrap_or_default();
+        // after an error it asks afresh what the market has
+        let (sent, now) = self.copy_commands(id, folder, had)?;
+        self.logs.lock().unwrap().insert(id.to_string(), now);
+        Ok(sent)
+    }
+
+    fn copy_commands(&self, id: &str, folder: &Path, mut had: Copied) -> Result<(usize, Copied), String> {
+        use crate::cmdlog::copy;
+        if !folder.join(crate::cmdlog::FOLDER).is_dir() {
+            return Ok((0, Copied::default()));
+        }
+        let broken = |e: std::io::Error| format!("it can't be read: {e}");
+        if !had.asked {
+            let v = self.get_json(&format!("/api/fleet/commands/{id}"))?;
+            let last: Vec<String> = serde_json::from_value(v["last"].clone()).map_err(|_| "the market's answer didn't read")?;
+            had.place = copy::find(folder, &last).map_err(broken)?;
+            had.asked = true;
+        }
+        let (mut sent, began) = (0, Instant::now());
+        for _ in 0..LOG_CALLS {
+            if began.elapsed() > Duration::from_secs(LOG_TIME) {
+                break;
+            }
+            let (lines, place) = copy::after(folder, had.place.as_ref(), LOG_BATCH).map_err(broken)?;
+            if lines.is_empty() {
+                break;
+            }
+            // read after the lines, so everyone in them is there
+            let new: Vec<_> = copy::people(folder).into_iter().filter(|(n, key, name)| had.people.get(n) != Some(&(key.clone(), name.clone()))).collect();
+            let who = |p: &[(u32, String, String)]| p.iter().map(|(n, key, name)| serde_json::json!({ "n": n, "key": key, "name": name })).collect::<Vec<_>>();
+            let after = had.place.as_ref().map(|p| p.last.clone()).unwrap_or_default();
+            let v = self.post("/api/fleet/commands", &serde_json::json!({ "world": id, "after": after, "lines": lines, "people": who(&new[..new.len().min(LOG_PEOPLE)]) }))?;
+            sent += lines.len();
+            for more in new.get(LOG_PEOPLE..).unwrap_or_default().chunks(LOG_PEOPLE) {
+                self.post("/api/fleet/commands", &serde_json::json!({ "world": id, "after": place.last, "people": who(more) }))?;
+            }
+            had.people.extend(new.into_iter().map(|(n, key, name)| (n, (key, name))));
+            // what the functions in them said, which it keeps by hash
+            let want: Vec<String> = serde_json::from_value(v["texts"].clone()).unwrap_or_default();
+            for hash in want {
+                if let Some(text) = copy::text(folder, &hash) {
+                    self.post("/api/fleet/commands", &serde_json::json!({ "world": id, "after": place.last, "texts": { hash: text } }))?;
+                }
+            }
+            had.place = Some(place);
+        }
+        Ok((sent, had))
+    }
+
     fn get_json(&self, path: &str) -> Result<serde_json::Value, String> {
         let mut r = self.agent.get(&format!("{}{path}", self.market)).header("Authorization", &self.auth()).call().map_err(|e| e.to_string())?;
         let status = r.status().as_u16();
@@ -396,6 +471,7 @@ impl Node {
         std::thread::spawn(move || {
             let mut last_backup: BTreeMap<String, Instant> = BTreeMap::new();
             let mut failing = false;
+            let mut log_waits: BTreeMap<String, Instant> = BTreeMap::new();
             let mut last_map = Instant::now() - Duration::from_secs(MAP_EVERY);
             while !stop.load(Ordering::SeqCst) {
                 // the market takes a backup only of worlds it has heard of, and
@@ -413,6 +489,26 @@ impl Node {
                             eprintln!("potluck-server: the fleet's registry didn't answer ({e}); worlds keep running");
                         }
                         failing = true;
+                    }
+                }
+                if !failing {
+                    let folders = shared.lock().unwrap().folders.clone();
+                    let began = Instant::now();
+                    for (id, folder) in folders.iter().filter(|(id, _)| told.contains(*id)) {
+                        if began.elapsed() > Duration::from_secs(LOG_TIME_ALL) {
+                            break;
+                        }
+                        if log_waits.get(id).is_some_and(|t| t.elapsed() < Duration::from_secs(LOG_AGAIN)) {
+                            continue;
+                        }
+                        match self.send_commands(id, folder) {
+                            Ok(_) => drop(log_waits.remove(id)),
+                            Err(e) => {
+                                if log_waits.insert(id.clone(), Instant::now()).is_none() {
+                                    eprintln!("potluck-server: couldn't copy {id}'s command log to the market ({e}); trying again every few minutes");
+                                }
+                            }
+                        }
                     }
                 }
                 if self.backups && !failing {
@@ -480,5 +576,87 @@ pub fn state_word(s: State) -> &'static str {
     match s {
         State::Unknown => "unknown",
         s => s.word(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmdlog::{CommandLog, Person, Sent, Went};
+    use std::io::{Read, Write};
+
+    /// A market that keeps what it's sent, and says what it has.
+    fn market(got: Arc<Mutex<Vec<serde_json::Value>>>, last: Arc<Mutex<Vec<String>>>) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                let mut text = vec![];
+                let mut b = [0; 4096];
+                let (head, body) = loop {
+                    let n = s.read(&mut b).unwrap();
+                    text.extend_from_slice(&b[..n]);
+                    let t = String::from_utf8_lossy(&text).into_owned();
+                    let Some((head, body)) = t.split_once("\r\n\r\n") else { continue };
+                    let want = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length: ").map(|n| n.parse::<usize>().unwrap())).unwrap_or(0);
+                    if body.len() >= want {
+                        break (head.to_string(), body.to_string());
+                    }
+                };
+                let answer = if head.starts_with("GET") {
+                    serde_json::json!({ "last": *last.lock().unwrap() })
+                } else {
+                    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    let wants = body.contains("\"files\\\":{\\\"");
+                    got.lock().unwrap().push(v);
+                    serde_json::json!({ "texts": if wants { vec![crate::share::sha256_hex(b"say hi")] } else { vec![] } })
+                }
+                .to_string();
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_worlds_command_log_is_copied_to_the_market() {
+        let dir = std::env::temp_dir().join(format!("potluck-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (got, last) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let mut cfg = crate::hosting::ServerConfig::default();
+        cfg.multi.fleet.token = "t".into();
+        cfg.multi.fleet.market = market(got.clone(), last.clone());
+        let node = Node::new(&cfg, &dir, String::new()).unwrap();
+        assert_eq!(node.send_commands("meadow", &dir), Ok(0), "nothing's been run");
+        let log = CommandLog::server(dir.clone());
+        let run = |who: &str, ran| {
+            let id = log.start(&Sent { by: Person::new(who, Some(who)), via: "chat", command: Some("function"), gated: true, line: "/function hi", pos: None, to: vec![] }).unwrap();
+            log.finish(id, Went { ok: true, count: 1, why: None, ran });
+        };
+        let said = crate::share::sha256_hex(b"say hi");
+        log.keep_text(&said, "say hi");
+        run("Drew", Some(crate::cmdlog::Ran { runs: 1, commands: 1, files: [("hi".to_string(), said.clone())].into(), ..Default::default() }));
+        assert_eq!(node.send_commands("meadow", &dir), Ok(3), "opened, started and done");
+        assert_eq!(node.send_commands("meadow", &dir), Ok(0), "once is enough");
+        {
+            let got = got.lock().unwrap();
+            assert_eq!(got.len(), 2, "{got:?}");
+            assert_eq!((&got[0]["world"], &got[0]["after"]), (&"meadow".into(), &"".into()));
+            assert_eq!(got[0]["people"].as_array().unwrap().len(), 1);
+            assert_eq!(got[1]["texts"][&said], "say hi");
+        }
+        // only what's new, and who's new
+        run("Ken", None);
+        assert_eq!(node.send_commands("meadow", &dir), Ok(2));
+        let sent = got.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(sent["people"][0]["name"], "Ken");
+        let first = crate::share::sha256_hex(got.lock().unwrap()[0]["lines"][2].as_str().unwrap().as_bytes());
+        assert_eq!(sent["after"], first.as_str());
+        // a node that starts again carries on from what the market has
+        *last.lock().unwrap() = vec![first];
+        let node = Node::new(&cfg, &dir, String::new()).unwrap();
+        assert_eq!(node.send_commands("meadow", &dir), Ok(2));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
