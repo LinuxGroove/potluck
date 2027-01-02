@@ -885,6 +885,12 @@ fn tidy(dir: PathBuf, today: i64) {
 }
 
 fn pack(path: &Path) -> io::Result<()> {
+    // one at a time: another may be at the same day, and have it packed by now
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if !path.exists() && path.with_extension("jsonl.gz").exists() {
+        return Ok(());
+    }
     let bytes = fs::read(path)?;
     let tmp = path.with_extension("tmp");
     let mut gz = flate2::write::GzEncoder::new(File::create(&tmp)?, flate2::Compression::default());
