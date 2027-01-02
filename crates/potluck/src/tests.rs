@@ -8741,7 +8741,7 @@ fn a_creation_has_commands_of_its_own() {
 fn a_creations_functions_run_by_themselves() {
     use crate::chat::Chat;
     use crate::cmdlog::{CommandLog, Find};
-    use crate::commands::functions::ByItself;
+    use potluck_commands::functions::ByItself;
     use crate::commands::marks::Holder;
     use crate::creations::{Creation, Library, Manifest, Origin};
     use crate::script::Scripts;
@@ -8765,12 +8765,12 @@ fn a_creations_functions_run_by_themselves() {
         ("functions/placed.txt", "execute if block ~ ~ ~ Stone if data storage counter:doors open run scoreboard players add #placed counter:n 1"),
     ];
     let c = Creation { id: "counter".into(), manifest, files: files.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect(), dir: None, origin: Origin::Mine, stamp: 0, knobs: Default::default(), code: None, all_ages: false };
-    assert!(ByItself::check(&c).is_ok());
+    assert!(c.manifest.functions.check(|f| c.files.contains_key(f)).is_ok());
     let mut wrong = c.clone();
     wrong.manifest.functions.on.insert("player_slept".into(), "fell".into());
-    assert!(ByItself::check(&wrong).unwrap_err().contains("doesn't know \"player_slept\""));
+    assert!(wrong.manifest.functions.check(|f| wrong.files.contains_key(f)).unwrap_err().contains("doesn't know \"player_slept\""));
     wrong.manifest.functions = ByItself { tick: vec!["lop".into()], ..Default::default() };
-    assert!(ByItself::check(&wrong).unwrap_err().contains("names \"lop\", but there's no functions/lop.txt"));
+    assert!(wrong.manifest.functions.check(|f| wrong.files.contains_key(f)).unwrap_err().contains("names \"lop\", but there's no functions/lop.txt"));
 
     // it needs no cheats, as its code doesn't
     app.world_mut().resource_mut::<crate::net::Net>().cheats = false;

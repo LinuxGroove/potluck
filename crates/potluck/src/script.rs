@@ -1285,7 +1285,7 @@ pub struct Vm {
     /// Its actions, from potluck.toml.
     pub actions: BTreeMap<String, ActionDef>,
     /// Its functions that run by themselves, from there too.
-    pub functions: crate::commands::functions::ByItself,
+    pub functions: potluck_commands::functions::ByItself,
     /// Where `print` writes, read after every call into the creation.
     state: Arc<Mutex<LoadState>>,
     pub kinds: Vec<KindDef>,
@@ -5183,7 +5183,7 @@ impl Scripts {
             }
         }
         let saved = creation.knobs.clone();
-        crate::commands::functions::ByItself::check(creation)?;
+        creation.manifest.functions.check(|f| creation.files.contains_key(f))?;
         crate::commands::made::check(creation)?;
         let mut vm = Vm::load(creation, &saved, self.shared.clone())?;
         if !vm.functions.is_empty() || !creation.manifest.commands.is_empty() {

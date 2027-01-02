@@ -26,17 +26,7 @@ pub static NONE: LazyLock<Commands> = LazyLock::new(Commands::default);
 
 /// What's wrong with a creation's `[commands]`, if anything is.
 pub fn check(c: &Creation) -> Result<(), String> {
-    let all = &c.manifest.commands;
-    if all.len() > made::MOST {
-        return Err(format!("[commands] in potluck.toml has {} commands at most.", made::MOST));
-    }
-    for (name, d) in all {
-        d.args(name)?;
-        if !c.files.contains_key(&format!("functions/{}.txt", d.run)) {
-            return Err(format!("[commands.{name}] in potluck.toml runs \"{}\", but there's no functions/{}.txt.", d.run, d.run));
-        }
-    }
-    Ok(())
+    made::check(&c.manifest.commands, |f| c.files.contains_key(f))
 }
 
 /// One of them, here.

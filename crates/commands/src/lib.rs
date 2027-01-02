@@ -9,6 +9,7 @@
 //! can read creations' command lines with the same code.
 
 mod args;
+pub mod functions;
 pub mod made;
 mod read;
 mod select;

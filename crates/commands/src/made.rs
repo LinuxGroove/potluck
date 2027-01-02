@@ -8,7 +8,7 @@
 //! put in words as it is. Nobody can type a selector or another command into
 //! one.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,22 @@ pub fn lasting(s: &str) -> Option<&'static str> {
     Some(all)
 }
 
+/// What's wrong with a creation's `[commands]`, if anything is, in one that
+/// `has` these files.
+pub fn check(all: &BTreeMap<String, Declared>, has: impl Fn(&str) -> bool) -> Result<(), String> {
+    if all.len() > MOST {
+        return Err(format!("[commands] in potluck.toml has {MOST} commands at most."));
+    }
+    for (name, d) in all {
+        d.read(name)?;
+        let file = crate::functions::file(&d.run);
+        if !has(&file) {
+            return Err(format!("[commands.{name}] in potluck.toml runs \"{}\", but there's no {file}.", d.run));
+        }
+    }
+    Ok(())
+}
+
 type Choices = &'static [(&'static str, &'static [&'static str])];
 
 /// The same for a list of choices, by how it's written.
@@ -111,29 +127,42 @@ fn is_arg(s: &str) -> bool {
     is_name(s) && !s.contains('-')
 }
 
-impl Arg {
-    /// Reads one as it's written: `count: whole 1..8 = 4`.
-    fn parse(s: &str) -> Result<Arg, String> {
+/// An argument as it's written, checked, with nothing kept for good: the
+/// market reads any number of these.
+struct Written<'a> {
+    name: &'a str,
+    kind: Is<'a>,
+    default: Option<&'a str>,
+}
+
+enum Is<'a> {
+    Words(Vec<&'a str>),
+    Plain(Kind),
+}
+
+impl<'a> Written<'a> {
+    /// Reads one: `count: whole 1..8 = 4`.
+    fn parse(s: &'a str) -> Result<Written<'a>, String> {
         let (name, rest) = s.split_once(':').ok_or_else(|| format!("\"{s}\" should be a name, a colon and what it is, like \"count: whole 1..8\""))?;
         let name = name.trim();
         if !is_arg(name) {
             return Err(format!("\"{name}\" can't be an argument's name: that's small letters, digits and _, {MOST_LETTERS} at most"));
         }
-        let (kind, default) = rest.split_once('=').map_or((rest, None), |(k, d)| (k, Some(d.trim().to_string())));
+        let (kind, default) = rest.split_once('=').map_or((rest, None), |(k, d)| (k, Some(d.trim())));
         let (kind, more) = kind.trim().split_once(char::is_whitespace).unwrap_or((kind.trim(), ""));
         let more = more.trim();
-        let plain = |k: Kind| if more.is_empty() { Ok(k) } else { Err(format!("{name}: \"{more}\" is more than {kind} takes")) };
+        let plain = |k: Kind| if more.is_empty() { Ok(Is::Plain(k)) } else { Err(format!("{name}: \"{more}\" is more than {kind} takes")) };
         let kind = match kind {
             "whole" => {
                 let (min, max) = more.split_once("..").and_then(|(a, b)| Some((a.trim().parse::<i32>().ok()?, b.trim().parse::<i32>().ok()?))).filter(|(a, b)| a <= b).ok_or_else(|| format!("{name}: a whole number says from what to what, like \"whole 1..8\""))?;
-                Kind::Whole { min: min.into(), max: max.into(), offer: &[] }
+                Is::Plain(Kind::Whole { min: min.into(), max: max.into(), offer: &[] })
             }
             "word" => {
                 let words: Vec<&str> = more.split('|').map(str::trim).collect();
                 if words.len() > MOST_CHOICES || !words.iter().all(|w| !w.is_empty() && w.len() <= MOST_LETTERS && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))) {
                     return Err(format!("{name}: the words are small letters, digits, _ and -, with | between them, like \"word red|blue\", {MOST_CHOICES} at most"));
                 }
-                Kind::Choice(choices(&words.join("|"), &words).ok_or(TOO_MANY)?)
+                Is::Words(words)
             }
             "player" => plain(Kind::Player)?,
             "item" => plain(Kind::Item)?,
@@ -142,24 +171,37 @@ impl Arg {
             k => return Err(format!("{name}: there's no kind of argument called \"{k}\": it can be whole, word, player, item, block or text")),
         };
         // the rest are checked as they're used, since only a world knows them
-        if let Some(d) = &default {
+        if let Some(d) = default {
             let fits = match &kind {
-                Kind::Whole { min, max, .. } => d.parse().is_ok_and(|n| (*min..=*max).contains(&n)),
-                Kind::Choice(c) => c.iter().any(|(w, _)| w == d),
-                Kind::Player => return Err(format!("{name}: a player has nothing it can be when it's left out")),
+                Is::Plain(Kind::Whole { min, max, .. }) => d.parse().is_ok_and(|n| (*min..=*max).contains(&n)),
+                Is::Words(all) => all.contains(&d),
+                Is::Plain(Kind::Player) => return Err(format!("{name}: a player has nothing it can be when it's left out")),
                 _ => !d.is_empty() && !d.contains(['\n', '$']),
             };
             if !fits {
                 return Err(format!("{name}: \"{d}\" isn't one it can be"));
             }
         }
-        Ok(Arg { name: lasting(name).ok_or(TOO_MANY)?, kind, default })
+        Ok(Written { name, kind, default })
+    }
+
+    /// It as the tree holds it.
+    fn keep(self) -> Result<Arg, String> {
+        let kind = match self.kind {
+            Is::Words(all) => Kind::Choice(choices(&all.join("|"), &all).ok_or(TOO_MANY)?),
+            Is::Plain(k) => k,
+        };
+        Ok(Arg { name: lasting(self.name).ok_or(TOO_MANY)?, kind, default: self.default.map(str::to_string) })
     }
 }
 
 impl Declared {
     /// What it takes, or what's wrong with it.
     pub fn args(&self, name: &str) -> Result<Vec<Arg>, String> {
+        self.read(name)?.into_iter().map(Written::keep).collect()
+    }
+
+    fn read(&self, name: &str) -> Result<Vec<Written<'_>>, String> {
         let bad = |why: String| format!("[commands.{name}] in potluck.toml: {why}.");
         if !is_name(name) {
             return Err(bad(format!("a command's name is small letters, digits, _ and -, {MOST_LETTERS} at most, and starts with a letter")));
@@ -173,12 +215,12 @@ impl Declared {
         if self.args.len() > MOST_ARGS {
             return Err(bad(format!("a command takes {MOST_ARGS} arguments at most")));
         }
-        let all = self.args.iter().map(|a| Arg::parse(a)).collect::<Result<Vec<Arg>, String>>().map_err(bad)?;
+        let all = self.args.iter().map(|a| Written::parse(a)).collect::<Result<Vec<Written>, String>>().map_err(bad)?;
         for (i, a) in all.iter().enumerate() {
             if all[..i].iter().any(|b| b.name == a.name) {
                 return Err(bad(format!("two arguments are called {}", a.name)));
             }
-            if a.kind == Kind::Text && i + 1 < all.len() {
+            if matches!(a.kind, Is::Plain(Kind::Text)) && i + 1 < all.len() {
                 return Err(bad(format!("{}: text is the rest of the line, so it comes last", a.name)));
             }
             if a.default.is_none() && all[..i].iter().any(|b| b.default.is_some()) {

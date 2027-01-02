@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bevy::prelude::*;
+use potluck_commands::functions::{self, ByItself, FOLDER, NOT_IN_ONE};
 
 use super::creatures::Creature;
 use super::execute::{Run, Who};
@@ -30,12 +31,10 @@ use super::undo::Work;
 use super::{Answer, Asked, Done, Hands, Player};
 use crate::chat::{Chat, Speaker, CONSOLE, MAX_COMMAND};
 use crate::cmdlog::{CommandLog, Person, Ran, Sent};
-use crate::creations::{Creation, Library};
+use crate::creations::Library;
 
 /// Whose functions are the world's own.
 const WORLD: &str = "world";
-/// The folder they're in, a world's and a creation's.
-const FOLDER: &str = "functions/";
 /// The most commands one run comes to.
 const MOST: u32 = 1000;
 /// Functions inside functions.
@@ -57,9 +56,6 @@ const MANY: usize = 5000;
 
 /// How often tick functions run, in a second, whatever the frames do.
 const TICKS: f32 = 20.0;
-/// How many of those one creation has, and how many load ones.
-const MOST_TICK: usize = 8;
-const MOST_LOAD: usize = 16;
 /// A tick function that stops at a limit this often in a row is turned off.
 const RUNAWAY: u32 = 20;
 /// What happened to players that one function waits to hear of.
@@ -67,52 +63,11 @@ const MOST_WAITING: usize = 64;
 /// The same for all of them, between two frames.
 pub const MOST_DUE: usize = 256;
 
-/// What `[functions.on]` can name: what Luau hears with `world.on`.
-pub const EVENTS: &[&str] = &["player_joined", "player_left", "player_fell", "player_hit", "block_placed", "block_broken", "block_used", "item_placed", "item_used"];
-
 /// What a function that ran by itself was started by, as the log says it.
 const TIMER: &str = "a timer";
 const START: &str = "its creation starting";
 const TICK: &str = "a tick";
 const EVENT: &str = "something a player did";
-
-/// `[functions]` in potluck.toml: which of a creation's functions run by
-/// themselves.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct ByItself {
-    /// Once, each time the creation starts.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub load: Vec<String>,
-    /// 20 times a second.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tick: Vec<String>,
-    /// As a player does something (`EVENTS`), by what it is.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub on: BTreeMap<String, String>,
-}
-
-impl ByItself {
-    pub fn is_empty(&self) -> bool {
-        *self == ByItself::default()
-    }
-
-    /// What's wrong with a creation's, if anything is.
-    pub fn check(c: &Creation) -> Result<(), String> {
-        let f = &c.manifest.functions;
-        if f.tick.len() > MOST_TICK || f.load.len() > MOST_LOAD {
-            return Err(format!("[functions] in potluck.toml has at most {MOST_LOAD} in load and {MOST_TICK} in tick."));
-        }
-        if let Some(e) = f.on.keys().find(|e| !EVENTS.contains(&e.as_str())) {
-            return Err(format!("[functions.on] in potluck.toml doesn't know \"{e}\": it can be {}.", EVENTS.join(", ")));
-        }
-        let mut all = f.load.iter().chain(&f.tick).chain(f.on.values());
-        match all.find(|n| !c.files.contains_key(&format!("{FOLDER}{n}.txt"))) {
-            Some(n) => Err(format!("[functions] in potluck.toml names \"{n}\", but there's no {FOLDER}{n}.txt.")),
-            None => Ok(()),
-        }
-    }
-}
 
 /// Something a player did that a creation's function runs on.
 #[derive(Clone, Debug)]
@@ -123,10 +78,6 @@ pub struct Due {
     /// Where it was, if not where they stand; None for both once they left.
     pub at: Option<Vec3>,
 }
-
-/// What a function can't do: what's about who may be here or do what, and
-/// what answers a person.
-const NOT_IN_ONE: &[&str] = &["op", "deop", "staff", "kick", "ban", "pardon", "allow", "log", "undo", "msg", "r", "p", "help", "find", "home", "worlds", "spectate", "ai", "trigger"];
 
 /// One file of commands.
 #[derive(Debug, PartialEq)]
@@ -142,8 +93,7 @@ pub struct Function {
 impl Function {
     fn new(name: String, text: String) -> Function {
         use sha2::{Digest, Sha256};
-        let lines = text.lines().enumerate().map(|(i, l)| (i + 1, l.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
-        let lines = lines.map(|(i, l)| (i, if l.starts_with('/') { l.to_string() } else { format!("/{l}") })).collect();
+        let lines = functions::lines(&text);
         Function { hash: Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect(), name, lines, text }
     }
 }
