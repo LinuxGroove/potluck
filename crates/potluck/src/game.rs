@@ -1192,6 +1192,10 @@ pub fn host_step(
         let mut shared = scripts.shared.lock().unwrap();
         for (creation, board, lower, pid, value, add) in scores {
             let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
+            // a command changed this round
+            if shared.rounds.get(&creation).is_some_and(|r| !r.counts()) {
+                continue;
+            }
             let handle = net.handle_of(pid);
             let kept = crate::portals::Scored { creation, board, lower, add, name: p.name.clone(), handle, value };
             shared.boards.take(&kept);

@@ -8734,6 +8734,106 @@ fn a_creation_has_commands_of_its_own() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An operator's command that changes a mini game's round, or a player in it,
+/// stops that round counting for the boards, and the log says so; the next
+/// one counts again, and so does one only its own commands touched.
+#[test]
+fn a_round_an_operators_command_changed_puts_nothing_on_the_boards() {
+    use crate::cmdlog::{CommandLog, Find};
+    use crate::commands::fair::Round;
+    use crate::creations::{Creation, Library, Manifest, Origin};
+    use crate::script::Scripts;
+    // what was done while it waited goes for the round that comes of it
+    let on = |phases: &[&str]| {
+        let mut r = Round::default();
+        phases.iter().for_each(|p| r.goes(p));
+        r
+    };
+    assert!(on(&["waiting", "playing"]).counts());
+
+    home();
+    let dir = std::env::temp_dir().join(format!("fair-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.insert_resource(CommandLog::server(dir.clone()));
+    app.update();
+    let toml = "name = \"Race\"\nmain = \"main.luau\"\n\
+        [commands.ready]\nabout = \"Says you're ready\"\nrun = \"ready\"\nwho = \"player\"\n\
+        [commands.skip]\nabout = \"Skips this round\"\nrun = \"ready\"\n";
+    let main = "local game = require(\"@potluck/game@0.2\")\ngame.round(\"waiting\")\n";
+    let files = [("main.luau", main), ("functions/ready.txt", "title @s Ready")];
+    let c = Creation { id: "race".into(), manifest: toml::from_str::<Manifest>(toml).unwrap(), files: files.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect(), dir: None, origin: Origin::Friend("Ada".into()), stamp: 0, knobs: Default::default(), code: None, all_ages: false };
+    let mut lib = app.world_mut().resource_mut::<Library>();
+    lib.list.insert(c.id.clone(), c.clone());
+    lib.running.push(c.id.clone());
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| s.start(&c, &mut w.resource_mut::<crate::creatures::Herd>())).unwrap();
+    app.world_mut().resource_mut::<Voxels>().arena.areas.push(crate::arena::Area { key: "race/map".into(), min: IVec3::new(200, 90, 200), max: IVec3::new(240, 120, 240), rule: crate::arena::Rule::All, players: None, breaks: Default::default(), pvp: false });
+    let phase = |app: &App, p: &str| app.world().resource::<Scripts>().shared.lock().unwrap().rounds.get_mut("race").unwrap().goes(p);
+    let counts = |app: &App| app.world().resource::<Scripts>().shared.lock().unwrap().rounds["race"].counts();
+    let stand = |app: &mut App, p: Vec3| app.world_mut().resource_mut::<crate::player::Me>().pos = p;
+    // a win comes to the board only while the round counts
+    let win = |app: &mut App| {
+        let me = app.world().resource::<crate::net::Net>().my_id;
+        if let Some(mut i) = app.world_mut().get_resource_mut::<crate::ui::WorldInfo>() {
+            i.in_world = true;
+        }
+        app.world_mut().resource_mut::<Scripts>().out.scores.push(("race".into(), "wins".into(), false, me, 1.0, true));
+        app.update();
+        app.world().resource::<Scripts>().shared.lock().unwrap().boards.top("race", "wins", 1).first().map_or(0.0, |s| s.value)
+    };
+    let (inside, outside) = (Vec3::new(220.0, 100.0, 220.0), Vec3::new(150.0, 100.0, 150.0));
+
+    stand(&mut app, outside);
+    phase(&app, "playing");
+    type_command(&mut app, "/give Ken Bread 5");
+    assert!(counts(&app), "nobody in it was touched");
+    stand(&mut app, inside);
+    type_command(&mut app, "/list");
+    type_command(&mut app, "/time set noon");
+    assert_eq!(type_command(&mut app, "/race ready"), Vec::<String>::new());
+    assert!(counts(&app), "its own command for everyone is the game");
+    assert_eq!(win(&mut app), 1.0);
+
+    stand(&mut app, inside);
+    let said = type_command(&mut app, "/give Ken Bread 5");
+    assert!(said.iter().any(|t| t.contains("won't count for the boards")), "{said:?}");
+    assert!(!counts(&app));
+    assert_eq!(win(&mut app), 1.0, "it isn't kept");
+    stand(&mut app, inside);
+    let said = type_command(&mut app, "/give Ken Bread 5");
+    assert!(!said.iter().any(|t| t.contains("boards")), "told once: {said:?}");
+    let log = app.world().resource::<CommandLog>().clone();
+    let found = |command: &str| format!("{:?}", log.look(Find { command: Some(command.into()), ..Default::default() }.look(None).unwrap()).recv().unwrap().lines());
+    assert_eq!(found("give").matches("stopped a round of race counting for the boards").count(), 1, "{}", found("give"));
+
+    // the next one counts, until someone steps in again
+    phase(&app, "ending");
+    assert!(!counts(&app));
+    phase(&app, "waiting");
+    assert!(counts(&app));
+    assert_eq!(win(&mut app), 2.0);
+    for line in ["/race skip", "/fill 230 95 230 245 95 232 Stone", "/undo confirm", "/gamerule pvp true", "/heal Ken"] {
+        stand(&mut app, inside);
+        if line == "/undo confirm" {
+            type_command(&mut app, "/undo last");
+            assert!(counts(&app), "it only says what it would do");
+        }
+        let said = type_command(&mut app, line);
+        assert!(!counts(&app), "{line}: {said:?}");
+        phase(&app, "starting");
+        phase(&app, "waiting");
+        assert!(!counts(&app), "{line}: still the same one, waiting");
+        phase(&app, "playing");
+        phase(&app, "waiting");
+    }
+    assert!(found("race").contains("stopped a round of race"), "a function's entry says it too: {}", found("race"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A creation's functions run by themselves: as it starts, 20 times a second
 /// and on what players do, with scores of its own, whether the world has
 /// cheats or not; and one that never ends is turned off.

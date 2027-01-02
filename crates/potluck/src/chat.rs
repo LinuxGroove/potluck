@@ -891,8 +891,12 @@ pub fn run(
                 let mut hands = crate::commands::Hands { chat: &mut chat, net: &mut net, toasts: &mut toasts, scripts: &mut scripts, clock: &mut clock, heard: &mut heard, log: &log, here: &here, owner, quiet: None, unsaid: String::new(), now, voxels: &mut voxels, herd: &mut herd, jobs: vec![], undid: vec![], beside: Default::default(), world: current.as_ref().and_then(|c| c.id.as_deref()), server: me.is_none() };
                 match said {
                     Ok((lines, refused, entry)) => {
+                        let games = crate::commands::fair::about(lines.iter().flatten(), &here, &hands.voxels.arena);
                         let done = hands.each(pid, lines, refused);
                         let (jobs, undid, beside) = (std::mem::take(&mut hands.jobs), std::mem::take(&mut hands.undid), std::mem::take(&mut hands.beside));
+                        if let Entry::Started(id) = entry {
+                            hands.fair(id, games, &jobs, &beside);
+                        }
                         match entry {
                             // nor until the functions it runs are
                             Entry::Started(id) if !hands.chat.functions.calls.is_empty() => {

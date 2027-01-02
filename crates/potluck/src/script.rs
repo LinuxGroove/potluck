@@ -459,6 +459,8 @@ pub struct GameShared {
     pub round: String,
     /// How many a round takes (`game.round`'s `max`), 0 when it hasn't said.
     pub round_max: usize,
+    /// The same by creation, and whether it still counts for the boards.
+    pub rounds: BTreeMap<String, crate::commands::fair::Round>,
     /// Players who came as a party, by a number each party here has
     /// (`game.party`), and how many of any party are still on their way.
     pub parties: BTreeMap<u32, u32>,
@@ -4992,6 +4994,7 @@ impl Vm {
                     None => 0,
                 };
                 let mut sh = sh.lock().unwrap();
+                sh.rounds.entry(c.borrow().creation.to_string()).or_default().goes(&phase);
                 sh.round = phase;
                 sh.round_max = max;
                 Ok(())
@@ -5219,6 +5222,7 @@ impl Scripts {
         sh.healing_changed.extend(slowed);
         // and its armor keeps nothing off, and its bows aim no more
         sh.guard.retain(|k, _| k.1 != id);
+        sh.rounds.remove(id);
         let hasted: Vec<u32> = sh.haste.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.haste.retain(|k, _| k.1 != id);
         sh.power_loads.retain(|_, l| l.by != id);
