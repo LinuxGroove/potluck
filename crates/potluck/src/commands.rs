@@ -54,6 +54,7 @@ use creatures::Creature;
 use execute::{Run, Step, Test, Who};
 use pockets::XpHow;
 
+use crate::settings::Inbox;
 use crate::chat::{tidy, Chat, Line, Source, Speaker, To};
 use crate::waypoints::{may_go, Goal, Travel};
 
@@ -459,16 +460,18 @@ fn scoreboard() -> Node<Does> {
     let add: Does = |a| Command::Marks(How::Add { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), by: a.whole("SCORE").unwrap_or(0) });
     let less: Does = |a| Command::Marks(How::Add { who: a.text("HOLDER"), objective: a.text("OBJECTIVE"), by: -a.whole("SCORE").unwrap_or(0) });
     let make: Does = |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: true, counts: a.choice("deaths|player_kills|level").unwrap_or("") });
+    let show: Does = |a| Command::Marks(How::Show { objective: Some(a.text("OBJECTIVE")).filter(|o| !o.is_empty()) });
     let reset: Does = |a| Command::Marks(How::Reset { who: a.text("HOLDER"), objective: Some(a.text("OBJECTIVE")).filter(|o| !o.is_empty()) });
     word("scoreboard")
         .needs(Gate::World)
         .cheat()
         .then(
             word("objectives")
-                .about("what scores are kept of, set by hand, or counting every player's deaths, the players they beat or their level; removing one takes every score of it away")
+                .about("what scores are kept of, set by hand, or counting every player's deaths, the players they beat or their level; removing one takes every score of it away, and setdisplay sidebar shows one's scores at the side of everyone's screen, or takes them off")
                 .then(word("add").then(end("OBJECTIVE", Kind::Label("a new objective"), make).then(end("deaths|player_kills|level", Choice(&marks::COUNTS), make))))
                 .then(word("remove").then(end("OBJECTIVE", OBJECTIVE, |a| Command::Marks(How::Objective { name: a.text("OBJECTIVE"), on: false, counts: "" }))))
-                .then(word("list").runs(|_| Command::Marks(How::Objectives))),
+                .then(word("list").runs(|_| Command::Marks(How::Objectives)))
+                .then(word("setdisplay").then(word("sidebar").runs(show).then(end("OBJECTIVE", OBJECTIVE, show)))),
         )
         .then(
             word("players")
@@ -572,14 +575,17 @@ fn team() -> Node<Does> {
     use marks::How;
     const TEAM: Kind = Kind::Label(marks::TEAM);
     let join: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: Some(a.text("TEAM")) });
+    const COLOR: Kind = Kind::Choice(&marks::COLORS);
+    let make: Does = |a| Command::Marks(How::Team { name: a.text("TEAM"), on: true, color: a.choice("COLOR").unwrap_or("") });
     let teams: Does = |_| Command::Marks(How::Teams);
     let leave: Does = |a| Command::Marks(How::Join { who: a.text("NAME"), team: None });
     word("team")
-        .about("puts players and creatures (or you) in teams, one each, for selectors to find them by")
+        .about("puts players and creatures (or you) in teams, one each, for selectors to find them by; a team's color is the color of its players' names")
         .needs(Gate::World)
         .cheat()
-        .then(word("add").then(end("TEAM", Kind::Label("a new team"), |a| Command::Marks(How::Team { name: a.text("TEAM"), on: true }))))
-        .then(word("remove").then(end("TEAM", TEAM, |a| Command::Marks(How::Team { name: a.text("TEAM"), on: false }))))
+        .then(word("add").then(end("TEAM", Kind::Label("a new team"), make).then(end("COLOR", COLOR, make))))
+        .then(word("color").then(arg("TEAM", TEAM).then(end("COLOR", COLOR, |a| Command::Marks(How::Color { name: a.text("TEAM"), color: a.choice("COLOR").unwrap_or("white") })))))
+        .then(word("remove").then(end("TEAM", TEAM, |a| Command::Marks(How::Team { name: a.text("TEAM"), on: false, color: "" }))))
         .then(word("join").then(arg("TEAM", TEAM).runs(join).then(arg("NAME", Kind::Entities).runs(join))))
         .then(word("leave").runs(leave).then(arg("NAME", Kind::Entities).runs(leave)))
         .then(word("list").runs(teams).then(end("TEAM", TEAM, |a| Command::Marks(How::Members { name: a.text("TEAM") }))))
@@ -1015,7 +1021,10 @@ pub struct Player {
     pub young: bool,
     /// Incognito: no private messages either way, and nobody goes to them.
     pub quiet: bool,
-    /// A younger player's friends here, by their own game's word (`pals`).
+    /// Who they take private messages from: friends only when younger.
+    pub inbox: crate::settings::Inbox,
+    /// Which players here those are (friends, or their party), by their own
+    /// game's word (`pals`). Empty and unused for `Inbox::Anyone`.
     pub friends: Vec<u32>,
     pub pos: Vec3,
     /// Round and up. Only who typed the command has said how far up or down
@@ -1371,6 +1380,11 @@ fn decided(chat: &mut Chat, ask: Asked, run: &Run, cmd: Command) -> Result<Vec<A
             Err(format!("You can write only to your friends, and {} isn't one the market knows of.", to.name))
         } else if to.young && !to.friends.contains(&who.id) {
             Err(format!("Only {}'s friends can write to them.", to.name))
+        } else if to.inbox != Inbox::Anyone && !to.friends.contains(&who.id) {
+            Err(match to.inbox {
+                Inbox::Party => format!("{} gets private messages only from their party.", to.name),
+                _ => format!("Only {}'s friends can write to them.", to.name),
+            })
         } else {
             Ok(())
         }

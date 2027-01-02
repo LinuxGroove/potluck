@@ -2397,7 +2397,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 v.push(Item { label: "Can join servers from the market's list".into(), kind: Kind::Toggle { key: "servers".into(), value: settings.servers } });
                 v.push(toggle("Can chat in a world", "chat", settings.chat));
                 if settings.young {
-                    v.push(toggle("Can type chat (off: quick lines)", "young_free_chat", settings.young_free_chat));
+                    v.push(toggle("Can type chat (off: quick lines)", "young_typing", !settings.young_quick_lines));
                 }
                 v.push(toggle("Can share worlds with friends", "share_worlds", settings.share_worlds));
                 v.push(toggle("Can join friends' worlds", "join_worlds", settings.join_worlds));
@@ -3696,7 +3696,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                             on(settings.share_worlds),
                             on(settings.join_worlds)
                         )),
-                        if settings.young { note("Bad language in chat is always hidden.") } else { toggle("Hide bad language in chat", "chat_filter", settings.chat_filter) },
+                        if settings.young { note("Bad language, phone numbers and addresses are always hidden in chat.") } else { toggle("Hide bad language in chat", "chat_filter", settings.chat_filter) },
+                        if settings.young { note("Only your friends can send you private messages.") } else { crate::party::inbox(settings) },
                         button("Family", Act::OpenParents),
                         note(if settings.parent_pin.is_empty() { "A parent can set a PIN there, so only they can change these." } else { "Locked with a parent's PIN." }),
                     ]
@@ -4572,7 +4573,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         // younger players' chat is always filtered
         ("chat_filter", KnobValue::Toggle(b)) if !settings.young => settings.chat_filter = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,
-        ("young_free_chat", KnobValue::Toggle(b)) if focus.parents_open => settings.young_free_chat = b,
+        ("young_typing", KnobValue::Toggle(b)) if focus.parents_open => settings.young_quick_lines = !b,
         // a parent's, once unlocked
         ("young", KnobValue::Toggle(b)) if focus.parents_open => {
             settings.young = b;
@@ -5000,7 +5001,7 @@ pub fn update_effects(
 
 /// Things in the world with a label above them: (where, text).
 #[derive(Resource, Default)]
-pub struct Labels(pub Vec<(Vec3, String)>);
+pub struct Labels(pub Vec<(Vec3, String, Option<[u8; 3]>)>);
 
 #[allow(clippy::too_many_arguments)]
 /// The next goal at the top left: the first open goal not done yet, Getting
@@ -5044,7 +5045,7 @@ pub fn update_hud(
         Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
         Query<(&mut Text, &mut Visibility), (With<ToastText>, Without<Hud>)>,
         Query<&mut Text, With<InfoText>>,
-        Query<(&LabelText, &mut Text, &mut Node, &mut Visibility)>,
+        Query<(&LabelText, &mut Text, &mut Node, &mut Visibility, &mut TextColor)>,
         Query<(&PieceText, &mut Text, &mut Visibility), Without<Hud>>,
         Query<(&mut Text, &mut Visibility), (With<CaptionText>, Without<Hud>)>,
         Query<(&mut Text, &mut Visibility), (With<XpText>, Without<Hud>)>,
@@ -5205,7 +5206,7 @@ pub fn update_hud(
     // creations' lines, each place's in the order of their creation and id
     for (place, mut t, mut v) in &mut texts.p5() {
         let at = crate::script::PLACES[place.0];
-        t.0 = me.pieces.values().filter(|p| p.at == at).map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n");
+        t.0 = me.pieces.iter().filter(|(_, p)| p.at == at).map(|(k, p)| if k.0 == crate::commands::marks::FROM { covered(&p.text) } else { p.text.clone() }).collect::<Vec<_>>().join("\n");
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     if let Ok((mut n, mut bg)) = bars.p0().single_mut() {
@@ -5256,18 +5257,19 @@ pub fn update_hud(
     // labels over creatures and players
     let Ok((camera, ct)) = cam.single() else { return };
     let mut q = texts.p4();
-    let mut list: Vec<(Vec2, &String)> = vec![];
-    for (p, text) in labels.0.iter().filter(|_| !info.hides("names")) {
+    let mut list: Vec<(Vec2, &String, Color)> = vec![];
+    for (p, text, color) in labels.0.iter().filter(|_| !info.hides("names")) {
         if (ct.translation() - *p).length() > 40.0 {
             continue;
         }
         if let Ok(v) = camera.world_to_viewport(ct, *p) {
-            list.push((v, text));
+            list.push((v, text, color.map_or(INK, |[r, g, b]| Color::srgb_u8(r, g, b))));
         }
     }
-    for (l, mut t, mut node, mut vis) in &mut q {
-        if let Some((v, text)) = list.get(l.0).filter(|_| show) {
+    for (l, mut t, mut node, mut vis, mut ink) in &mut q {
+        if let Some((v, text, color)) = list.get(l.0).filter(|_| show) {
             t.0 = (*text).clone();
+            ink.0 = *color;
             // centred on its longest line, standing on the point
             let wide = text.lines().map(|l| l.chars().count()).max().unwrap_or(0).min(30);
             node.left = px(v.x - 4.0 * wide as f32);

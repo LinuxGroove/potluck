@@ -150,6 +150,8 @@ pub struct Supervisor {
     boards_busy: Arc<std::sync::atomic::AtomicBool>,
     /// Players' progress on its way to the market, on our own servers.
     desk: Option<crate::saves::Desk>,
+    /// The day worlds' old chat was last let go of, since 1970.
+    chat_day: i64,
 }
 
 /// How often changed boards go to the market.
@@ -197,6 +199,7 @@ impl Supervisor {
             boards_sent: Instant::now(),
             boards_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             desk: None,
+            chat_day: i64::MIN,
         };
         if s.base.ours() {
             let link = crate::share::MarketLink::new(&s.base.market, &s.base.market_token);
@@ -497,6 +500,19 @@ impl Supervisor {
         self.send_boards(now);
         self.fleet_actions();
         self.publish();
+        self.forget_chat(crate::hosting::now());
+    }
+
+    /// Once a day: worlds let go of their own old chat as they run, and this
+    /// does it for those asleep, stopped or moved to another node.
+    fn forget_chat(&mut self, now: i64) {
+        if self.chat_day == now.div_euclid(86400) {
+            return;
+        }
+        self.chat_day = now.div_euclid(86400);
+        let mut folders: Vec<PathBuf> = self.workers.values().map(|w| self.data.join(w.entry.folder())).collect();
+        folders.extend(std::fs::read_dir(self.data.join("worlds")).into_iter().flatten().flatten().map(|f| f.path()));
+        std::thread::spawn(move || folders.iter().for_each(|f| crate::chatlog::forget_old(f, now)));
     }
 
     /// Arcade copies that were asked to go, once they've stopped.

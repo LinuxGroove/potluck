@@ -821,7 +821,7 @@ pub fn host_step(
                 // through chat's word list
                 let young = if me.is_some() && pid == my_id { settings.young } else { net.young_of(pid) };
                 if !young {
-                    let lines: Vec<String> = crate::holders::tidy(&lines).iter().map(|l| chat.mask(l)).collect();
+                    let lines: Vec<String> = crate::holders::without_contacts(&crate::holders::tidy(&lines)).iter().map(|l| chat.mask(l)).collect();
                     crate::holders::write(&mut voxels, at, lines);
                 }
             }
@@ -1252,12 +1252,12 @@ pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Librar
     let showcase = shows_arches(voxels.seed);
     for (i, s) in green.arches(&lib).iter().enumerate().filter(|_| showcase) {
         if let Some(s) = s {
-            labels.0.push((green::arch_at(i) + Vec3::Y * 5.6, green::describe(s, &lib).0));
+            labels.0.push((green::arch_at(i) + Vec3::Y * 5.6, green::describe(s, &lib).0, None));
         }
     }
     for b in herd.bodies.values() {
         if let Some((text, _)) = b.says.as_ref().filter(|_| (settings.name_tags || me.aim_body == Some(b.id)) && seen(b.pos + Vec3::Y * (b.half.y + 0.7))) {
-            labels.0.push((b.pos + Vec3::Y * (b.half.y + 0.7), text.clone()));
+            labels.0.push((b.pos + Vec3::Y * (b.half.y + 0.7), text.clone(), None));
         }
     }
     // looking right at someone shows their name even with names off
@@ -1265,7 +1265,7 @@ pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Librar
         if !seen(p.pos + Vec3::Y * 2.2) {
             continue;
         }
-        labels.0.push((p.pos + Vec3::Y * 2.2, if settings.streamer && !p.ai { crate::streamer::name(p.id) } else { p.name.clone() }));
+        labels.0.push((p.pos + Vec3::Y * 2.2, if settings.streamer && !p.ai { crate::streamer::name(p.id) } else { p.name.clone() }, crate::commands::marks::color(p.team)));
     }
 }
 

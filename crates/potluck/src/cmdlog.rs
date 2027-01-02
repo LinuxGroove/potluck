@@ -30,8 +30,8 @@ use sha2::{Digest, Sha256};
 /// The folder in a world's own.
 pub const FOLDER: &str = "commands";
 const PEOPLE: &str = "people.json";
-/// Days a file is kept.
-const KEEP_DAYS: i64 = 90;
+/// Days a file is kept, here and of a server's chat (`chatlog.rs`).
+pub(crate) const KEEP_DAYS: i64 = 90;
 /// What commands changed, for `/undo`: a folder in `FOLDER`, a file a command.
 const UNDO: &str = "undo";
 /// What the functions that ran said, a file each by its hash.
@@ -800,7 +800,7 @@ fn hash(line: &str) -> String {
 }
 
 /// A day since 1970 as `2026-12-25`.
-fn date(day: i64) -> String {
+pub(crate) fn date(day: i64) -> String {
     let z = day + 719468;
     let era = z.div_euclid(146097);
     let doe = z.rem_euclid(146097);
@@ -827,7 +827,7 @@ fn day_of(date: &str) -> Option<i64> {
 }
 
 /// The log's files, oldest first, one a day.
-fn days(dir: &Path) -> Vec<(i64, PathBuf)> {
+pub(crate) fn days(dir: &Path) -> Vec<(i64, PathBuf)> {
     let mut all: Vec<(i64, PathBuf)> = fs::read_dir(dir)
         .into_iter()
         .flatten()
